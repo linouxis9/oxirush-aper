@@ -14,7 +14,7 @@ All notable changes to `oxirush-aper` are recorded here.
 
 ### Changed
 
-- The feature `inspect` takes oxirush-utils 0.4.
+- The feature `inspect` takes oxirush-utils 0.5.
 
 ## 0.4.0 - 2026-11-16
 
