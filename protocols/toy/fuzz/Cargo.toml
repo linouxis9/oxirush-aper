@@ -31,11 +31,6 @@ features = ["inspect"]
 [workspace]
 members = ["."]
 
-# The revision of oxirush-utils that the walker of the trees needs, as the crate takes
-# it, until its release.
-[patch.crates-io]
-oxirush-utils = { git = "https://github.com/linouxis9/oxirush-utils", rev = "5d22965aee97b66f962dcc72d7fbbd2d682c0a7f" }
-
 [[bin]]
 name = "decode"
 path = "../../fuzz/fuzz_targets/decode.rs"

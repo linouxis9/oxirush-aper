@@ -12,6 +12,10 @@ All notable changes to `oxirush-aper` are recorded here.
   for an initiating message and for a procedure that the specification does not have.
   The protocol crates have it with no change of their generated files.
 
+### Changed
+
+- The feature `inspect` takes oxirush-utils 0.4.
+
 ## 0.4.0 - 2026-11-16
 
 The trees of a protocol crate are read and written by one walker over a table of the
