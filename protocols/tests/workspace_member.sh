@@ -11,7 +11,10 @@
 # the script makes, becomes a workspace whose members are this crate and each other
 # CRATE, the directory of one: they are links, and nothing is written into them. A
 # member named oxirush-aper or oxirush-utils is the one of the others. Without one it
-# comes from the directory that APER or UTILS names, and without from crates.io.
+# comes from the directory that APER or UTILS names, and without from crates.io. The
+# other protocol crate, which the tests take, is the member of that name, and without
+# one comes from the revision that the [patch.crates-io] of the manifest of this crate
+# names, as in the repository.
 set -eu
 directory=$1
 shift
@@ -40,6 +43,15 @@ for crate in oxirush-aper oxirush-utils; do
 $crate = { path = \"$(cd "$directory_of" && pwd)\" }"
     fi
 done
+. "$(dirname "$0")/other_protocol.sh"
+while read -r crate url revision; do
+    if [ -n "$crate" ] && [ ! -e "$directory/$crate" ]; then
+        patches="$patches
+$crate = { git = \"$url\", rev = \"$revision\" }"
+    fi
+done <<PATCHES
+$(other_protocol "$here/Cargo.toml")
+PATCHES
 cat > "$directory/Cargo.toml" <<MANIFEST
 [workspace]
 resolver = "3"
