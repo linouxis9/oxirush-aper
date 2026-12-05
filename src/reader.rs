@@ -517,30 +517,24 @@ impl<'a> Reader<'a> {
     /// normally small length (§11.9.3.4): 64 bits at most have their length, less one,
     /// in six bits, and more bits an unconstrained length.
     ///
-    /// The clauses leave a sender one encoding, and a reader takes no other: the length
-    /// is one at least (§11.9.3.1 a)), 64 bits at most are not counted in the form of
-    /// more, and one addition at least is present, as the extension bit is set for
-    /// nothing else (§19.1).
+    /// The clauses leave a sender one encoding, and a reader takes others and notes
+    /// them: 64 bits at most counted in the form of more (§11.9.3.4), and a bitmap of
+    /// no bit or of which no bit is set, as the extension bit is set for an addition
+    /// that is present and for nothing else (§19.1).
     fn addition_bitmap(&mut self) -> Result<BitString<'a>, Error> {
-        const NONE: &str =
-            "the extension bit of a SEQUENCE is set, and it has no extension addition";
+        let start = self.at;
         let bitmap = if self.bit()? {
             let bitmap = self.bit_string_in_fragments()?;
-            match bitmap.len() {
-                0 => return Err(Error::decode(NONE)),
-                1..=64 => {
-                    return Err(Error::decode(
-                        "the bitmap of 64 extension additions at most has its length in six bits",
-                    ));
-                }
-                _ => bitmap,
+            if (1..=64).contains(&bitmap.len()) {
+                self.note(Fault::SmallLengthAsLarge, start);
             }
+            bitmap
         } else {
             let count = self.bits(6)? as usize + 1;
             self.bit_field(count)?
         };
-        if (0..bitmap.len()).all(|addition| bitmap.get(addition) != Some(true)) {
-            return Err(Error::decode(NONE));
+        if self.noting && (0..bitmap.len()).all(|addition| bitmap.get(addition) != Some(true)) {
+            self.note(Fault::NoAddition, start);
         }
         Ok(bitmap)
     }
@@ -594,17 +588,21 @@ impl<'a> Reader<'a> {
     /// reader.skip_additions()?;
     /// assert_eq!(reader.unsigned(0, 255, false)?, 7);
     ///
-    /// // A bitmap of two additions of which none is present has no encoding
-    /// assert!(Reader::new(&[0b0000_0010, 0b0000_0000]).skip_additions().is_err());
+    /// // A bitmap of two additions of which none is present is read, and noted
+    /// let mut reader = Reader::noting(&[0b0000_0010, 0b0000_0000]);
+    /// reader.skip_additions()?;
+    /// assert_eq!(reader.faults()[0].fault, oxirush_aper::Fault::NoAddition);
     /// # Ok::<(), oxirush_aper::Error>(())
     /// ```
     ///
+    /// A reader takes what the clauses write otherwise and a peer may write, and notes
+    /// it: a bitmap of no bit or of which no bit is set, as the extension bit is set
+    /// when an addition is present (§19.1, §19.8); a bitmap of 64 bits at most whose
+    /// length is in the form of more (§11.9.3.4); and an addition of no octet (§11.1.4).
+    ///
     /// # Errors
     ///
-    /// What the clauses give no encoding for is an error: a bitmap of no bit or of
-    /// which no bit is set, as the extension bit is set when an addition is present
-    /// (§19.1, §19.8); a bitmap of 64 bits at most whose length is in the form of more
-    /// (§11.9.3.4); and an addition of no octet (§11.1.3.1).
+    /// Octets that end before the bitmap or an addition does.
     pub fn skip_additions(&mut self) -> Result<(), Error> {
         let additions = self.additions()?;
         additions.skip_rest(self)
@@ -612,7 +610,7 @@ impl<'a> Reader<'a> {
 
     /// The extension additions of a SEQUENCE whose extension bit is set: which of them
     /// are present. Each one that is present follows in an open type, in their order.
-    /// The bitmap is refused as [`skip_additions`](Self::skip_additions) refuses it.
+    /// The bitmap is read as [`skip_additions`](Self::skip_additions) reads it.
     ///
     /// ```
     /// use oxirush_aper::Reader;
@@ -746,8 +744,10 @@ impl<'a> Reader<'a> {
     }
 
     /// Skip the open type of an extension addition: the complete encoding of a value
-    /// (X.691 §19.9, §11.2.1), which is one octet at least (§11.1.3.1).
+    /// (X.691 §19.9, §11.2.1), which is one octet at least (§11.1.4). One of no octet is
+    /// noted.
     fn skip_open_type(&mut self) -> Result<(), Error> {
+        let start = self.at.next_multiple_of(8);
         let mut octets = 0;
         let (mut count, mut more) = self.length()?;
         loop {
@@ -759,9 +759,7 @@ impl<'a> Reader<'a> {
             (count, more) = self.length_after(count)?;
         }
         if octets == 0 {
-            return Err(Error::decode(
-                "an extension addition has no octet: an open type holds a complete encoding",
-            ));
+            self.note(Fault::EmptyOpenType, start);
         }
         Ok(())
     }

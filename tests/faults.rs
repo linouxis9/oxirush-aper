@@ -284,3 +284,70 @@ fn the_faults_print_as_what_was_noted() {
         "{faults:?}"
     );
 }
+
+#[test]
+fn the_bitmap_of_64_additions_or_less_has_its_length_in_six_bits() {
+    // §11.9.3.4: "Where the length determinant is a normally small length and "n" is
+    // less than or equal to 64, a single-bit bit-field shall be appended to the
+    // field-list with the bit set to 0, and the value "n–1" shall be encoded as a
+    // non-negative-binary-integer into a 6-bit bit-field." The bitmap of §19.8 has such
+    // a length. One addition, present, then its open type of one octet.
+    let skip = |reader: &mut Reader<'_>| reader.skip_additions().unwrap();
+    assert!(read(&[0b0000_0001, 0x01, 0xaa], skip).1.is_empty());
+    // The same bitmap in the form of more than 64: a one bit, then an unconstrained
+    // length of one.
+    let (_, faults) = read(&[0x80, 0x01, 0x80, 0x01, 0xaa], skip);
+    assert_eq!(noted(&faults), [(Fault::SmallLengthAsLarge, 0)]);
+    assert_eq!(Fault::SmallLengthAsLarge.clause(), "11.9.3.4");
+    // A reader that knows the additions reads the same: the first is present.
+    let first = |reader: &mut Reader<'_>| {
+        let mut additions = reader.additions().unwrap();
+        let present = additions.present();
+        let value = reader.open_type().unwrap().to_vec();
+        additions.skip_rest(reader).unwrap();
+        (present, value)
+    };
+    let (value, faults) = read(&[0x80, 0x01, 0x80, 0x01, 0xaa], first);
+    assert_eq!((value, faults.len()), ((true, vec![0xaa]), 1));
+    // 64 is in that form, and 65 is not.
+    let sixty_four = [&[0x80, 64, 0x80][..], &[0; 7], &[0x01, 0xaa]].concat();
+    assert_eq!(read(&sixty_four, skip).1.len(), 1);
+    let sixty_five = [&[0x80, 65, 0x80][..], &[0; 8], &[0x01, 0xaa]].concat();
+    assert!(read(&sixty_five, skip).1.is_empty());
+}
+
+#[test]
+fn the_extension_bit_is_set_for_an_addition_that_is_present() {
+    // §19.1: "The bit shall be one if values of extension additions are present in this
+    // encoding, and zero otherwise." A bitmap of three additions of which none is
+    // present, one of seventy, and one of no bit (§19.8: ""n" cannot be zero"), which
+    // the form of more than 64 can count, are the value without its additions.
+    let skip = |reader: &mut Reader<'_>| reader.skip_additions().unwrap();
+    let seventy = [&[0x80, 70][..], &[0; 9]].concat();
+    for octets in [&[0b0000_0100, 0x00][..], &seventy, &[0x80, 0x00]] {
+        let (_, faults) = read(octets, skip);
+        assert_eq!(noted(&faults), [(Fault::NoAddition, 0)], "{octets:02x?}");
+    }
+    assert_eq!(Fault::NoAddition.clause(), "19.1");
+    let none = |reader: &mut Reader<'_>| {
+        let mut additions = reader.additions().unwrap();
+        let present = (0..3).any(|_| additions.present());
+        additions.skip_rest(reader).unwrap();
+        present
+    };
+    assert!(!read(&[0b0000_0100, 0x00], none).0);
+}
+
+#[test]
+fn an_addition_holds_one_octet_at_least() {
+    // §19.9, §11.2.1: an addition is the complete encoding of a value in an open type,
+    // and §11.1.4: "If the result of encoding the outermost value is an empty bit
+    // string, the bit string shall be replaced with a single octet with all bits set to
+    // 0." One addition that a reader does not know, present, of one zero octet.
+    let skip = |reader: &mut Reader<'_>| reader.skip_additions().unwrap();
+    assert!(read(&[0b0000_0001, 0x01, 0x00], skip).1.is_empty());
+    // The same addition of no octet.
+    let (_, faults) = read(&[0b0000_0001, 0x00], skip);
+    assert_eq!(noted(&faults), [(Fault::EmptyOpenType, 8)]);
+    assert_eq!(Fault::EmptyOpenType.clause(), "11.1.4");
+}

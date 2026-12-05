@@ -787,45 +787,30 @@ fn the_additions_of_a_sequence_are_a_bitmap_and_open_types() {
 }
 
 #[test]
-fn a_sequence_whose_extension_bit_is_set_has_an_addition_that_is_present() {
-    let refused = |octets: &[u8]| {
-        let error = Reader::new(octets).skip_additions().unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::Decode, "{octets:02x?}");
-        // A reader that knows the additions is told the same.
+fn a_sequence_whose_extension_bit_is_set_and_no_addition_is_present_is_read() {
+    // What the clauses give no encoding for, and a peer may write, is read as the
+    // value that it says, as a reader that knows the additions reads it. The faults
+    // that a reader notes are in tests/faults.rs.
+    let read = |octets: &[u8]| {
         let mut reader = Reader::new(octets);
-        let known = reader.additions();
-        let known = known.and_then(|additions| additions.skip_rest(&mut reader));
-        assert_eq!(known.unwrap_err().to_string(), error.to_string());
-        let why = error.to_string();
-        why.strip_prefix("the octets do not decode: ")
-            .unwrap()
-            .to_string()
+        reader.skip_additions().unwrap();
+        reader.finish().unwrap();
+        let mut reader = Reader::new(octets);
+        let additions = reader.additions().unwrap();
+        additions.skip_rest(&mut reader).unwrap();
+        reader.finish().unwrap();
     };
-    let none = "the extension bit of a SEQUENCE is set, and it has no extension addition";
-    // §19.8: the length of the bitmap is a normally small length, whose lower bound is
-    // one (§11.9.3.1 a)): "n cannot be zero". Its form for more than 64 bits is an
-    // unconstrained length (§11.9.3.4), which can say zero: a one bit, then no bit.
-    assert_eq!(refused(&[0x80, 0x00]), none);
-    // §19.1: the extension bit is one when an addition is present, and zero otherwise.
-    // A bitmap of three additions of which none is present, and one of seventy.
-    assert_eq!(refused(&[0b0000_0100, 0x00]), none);
-    assert_eq!(refused(&[&[0x80, 70][..], &[0; 9]].concat()), none);
-    // §11.9.3.4: 64 bits at most have their length, less one, in six bits. One addition
-    // that is present, counted in the form of more than 64, then its open type.
-    assert_eq!(
-        refused(&[0x80, 0x01, 0x80, 0x01, 0xaa]),
-        "the bitmap of 64 extension additions at most has its length in six bits"
-    );
-    assert_eq!(
-        refused(&[&[0x80, 64][..], &[0xff; 8]].concat()),
-        "the bitmap of 64 extension additions at most has its length in six bits"
-    );
-    // §19.9, §11.2.1: an addition is the complete encoding of a value in an open type,
-    // which is one octet at least (§11.1.3.1). One addition, present, of no octet.
-    assert_eq!(
-        refused(&[0b0000_0001, 0x00]),
-        "an extension addition has no octet: an open type holds a complete encoding"
-    );
+    // §19.8: a bitmap of no bit, in the form of more than 64 (§11.9.3.4), and §19.1: a
+    // bitmap of three additions of which none is present, and one of seventy.
+    read(&[0x80, 0x00]);
+    read(&[0b0000_0100, 0x00]);
+    read(&[&[0x80, 70][..], &[0; 9]].concat());
+    // §11.9.3.4: one addition that is present, counted in the form of more than 64,
+    // then its open type, and 64 of them.
+    read(&[0x80, 0x01, 0x80, 0x01, 0xaa]);
+    read(&[&[0x80, 64][..], &[0xff; 8], &[0x01, 0xaa].repeat(64)].concat());
+    // §19.9, §11.2.1: one addition, present, of no octet (§11.1.4).
+    read(&[0b0000_0001, 0x00]);
     // The same additions as the clauses have them are read.
     let mut reader = Reader::new(&[0b0000_0001, 0x01, 0x00]);
     reader.skip_additions().unwrap();
@@ -1254,16 +1239,13 @@ fn a_fragment_of_32k_before_the_last_is_noted() {
     assert_eq!(reader.faults()[0].fault, oxirush_aper::Fault::SmallFragment);
 }
 
-/// An extension bit with a bitmap of no addition is refused as such, and an alternative of
-/// an extension that the CHOICE does not have is refused.
+/// An extension bit with a bitmap of no addition is read, and an alternative of an
+/// extension that the CHOICE does not have is refused.
 #[test]
-fn an_extension_of_nothing_is_refused() {
-    let error = Reader::new(&[0x80, 0x00]).additions().err().unwrap();
-    assert_eq!(
-        error.to_string(),
-        "the octets do not decode: the extension bit of a SEQUENCE is set, and it has no \
-         extension addition"
-    );
+fn an_extension_of_nothing_is_read_and_an_index_of_nothing_is_refused() {
+    // A bitmap of no addition is the value without its additions (§19.1).
+    let mut additions = Reader::new(&[0x80, 0x00]).additions().unwrap();
+    assert!(!additions.present());
     // The extension bit, then the index 1 of the additions, of which the CHOICE has one
     let error = Reader::new(&[0x81]).index(2, 1, true).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::Decode);

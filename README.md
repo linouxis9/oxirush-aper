@@ -306,6 +306,9 @@ the bit where it is.
 | `LengthInTwoOctets` | A length of 127 or less in two octets | 11.9.3.6 |
 | `SmallFragment` | A fragment before another that is not the largest | 11.9.3.8.1 |
 | `SmallNumberAsLarge` | A normally small number (≤ 63) in the long form | 11.6.1 |
+| `SmallLengthAsLarge` | The length of a bitmap of extension additions (≤ 64) in the long form | 11.9.3.4 |
+| `NoAddition` | An extension bit set, and no extension addition present | 19.1 |
+| `EmptyOpenType` | An extension addition that is skipped, of no octet | 11.1.4 |
 | `LongNumber` | A whole number with octets that only extend it, up to the octets that a number of 64 bits may have | 11.3.6, 11.4.6 |
 | `Padding` | Padding bits that are not zero | 11.1.4 |
 | `LongArc` | An arc of an object identifier with a leading octet 0x80, which adds no bits | X.690 8.19.2 |

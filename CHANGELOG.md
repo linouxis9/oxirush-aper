@@ -15,6 +15,12 @@ All notable changes to `oxirush-aper` are recorded here.
 ### Changed
 
 - The feature `inspect` takes oxirush-utils 0.5.
+- A reader takes three encodings that it refused, and notes each as a new `Fault`:
+  the bitmap of 64 extension additions or fewer with its length in the form of more
+  (`SmallLengthAsLarge`, X.691 §11.9.3.4), an extension bit set with no addition
+  present (`NoAddition`, §19.1), and an extension addition of no octet that it skips
+  (`EmptyOpenType`, §11.1.4). Each says its value without ambiguity, and a peer's
+  encoder may write it; `decode_strict` still refuses it.
 
 ## 0.4.0 - 2026-11-16
 

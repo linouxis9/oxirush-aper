@@ -49,6 +49,18 @@ pub enum Fault {
     /// A normally small number of 63 or less in the form of 64 and more: it is six
     /// bits after a zero bit (§11.6.1).
     SmallNumberAsLarge,
+    /// A normally small length of 64 or less in the form of more than 64, as the
+    /// bitmap of the extension additions has it: it is six bits after a zero bit
+    /// (§11.9.3.4).
+    SmallLengthAsLarge,
+    /// The extension bit of a SEQUENCE set, and no extension addition present: a
+    /// bitmap of no bit, or of which no bit is set. The bit is set for an addition
+    /// that is present, and zero otherwise (§19.1).
+    NoAddition,
+    /// An extension addition that a reader skips, in an open type of no octet: it
+    /// holds a complete encoding, and an empty one is one zero octet (§11.2.1,
+    /// §11.1.4).
+    EmptyOpenType,
     /// A whole number in more octets than it needs: octets that only extend it before
     /// the least that hold it (§11.3.6, §11.4.6).
     LongNumber,
@@ -69,6 +81,9 @@ impl Fault {
             Self::LengthInTwoOctets => "11.9.3.6",
             Self::SmallFragment => "11.9.3.8.1",
             Self::SmallNumberAsLarge => "11.6.1",
+            Self::SmallLengthAsLarge => "11.9.3.4",
+            Self::NoAddition => "19.1",
+            Self::EmptyOpenType => "11.1.4",
             Self::LongNumber => "11.3.6, 11.4.6",
             Self::Padding => "11.1.4",
             Self::LongArc => "8.19.2",
@@ -92,6 +107,11 @@ impl fmt::Display for Fault {
             Self::LengthInTwoOctets => "a length of 127 or less is in two octets",
             Self::SmallFragment => "a fragment before another is not the largest",
             Self::SmallNumberAsLarge => "a number of 63 or less is in the form of a larger one",
+            Self::SmallLengthAsLarge => {
+                "the length of a bitmap of 64 bits or less is in the form of a longer one"
+            }
+            Self::NoAddition => "the extension bit is set, and no extension addition is present",
+            Self::EmptyOpenType => "an extension addition has no octet",
             Self::LongNumber => "a whole number is in more octets than it needs",
             Self::Padding => "padding bits are not zero",
             Self::LongArc => {
