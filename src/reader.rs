@@ -114,6 +114,15 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// Note a value or a size of the root of an extensible constraint that is after the
+    /// extension bit at `bit`, which is set (X.691 §13.1, §16.6, §17.3, §30.4).
+    #[inline]
+    fn note_root(&mut self, in_root: bool, bit: usize) {
+        if in_root {
+            self.note(Fault::RootAsExtension, bit);
+        }
+    }
+
     /// Note the bits up to the next octet boundary when one of them is not zero (X.691
     /// §11.1.4). They are not skipped here.
     #[inline]
@@ -320,7 +329,8 @@ impl<'a> Reader<'a> {
     /// value, a bit-field for a range of 255 values at most, one octet for 256, two
     /// octets up to 64K, and above that the number of its octets, then its octets.
     /// When the constraint is `extensible` (§13.1), a bit comes first, and when it is
-    /// set the number is any, as an unconstrained one.
+    /// set the number is any, as an unconstrained one: a number of the root in that
+    /// form is read, and noted as [`Fault::RootAsExtension`].
     ///
     /// # Errors
     ///
@@ -329,8 +339,12 @@ impl<'a> Reader<'a> {
     /// for it.
     #[inline]
     pub fn unsigned(&mut self, lower: u64, upper: u64, extensible: bool) -> Result<u64, Error> {
+        let start = self.at;
         if extensible && self.bit()? {
             let number = self.whole_number(true)?;
+            let in_root =
+                u64::try_from(number).is_ok_and(|number| (lower..=upper).contains(&number));
+            self.note_root(in_root, start);
             return u64::try_from(number).map_err(|_| Error::does_not_fit(64));
         }
         debug_assert!(lower <= upper);
@@ -351,8 +365,13 @@ impl<'a> Reader<'a> {
     /// reads one, where the bounds may be negative: held in 64 bits with a sign.
     #[inline]
     pub fn signed(&mut self, lower: i64, upper: i64, extensible: bool) -> Result<i64, Error> {
+        let start = self.at;
         if extensible && self.bit()? {
             let number = self.whole_number(true)?;
+            self.note_root(
+                (i128::from(lower)..=i128::from(upper)).contains(&number),
+                start,
+            );
             return i64::try_from(number).map_err(|_| Error::does_not_fit(64));
         }
         debug_assert!(lower <= upper);
@@ -679,7 +698,8 @@ impl<'a> Reader<'a> {
     /// An OCTET STRING of the size constraint `lower..=upper` (X.691 §17), with
     /// [`UNBOUNDED`] for no upper bound. The octets are borrowed. When the constraint is
     /// `extensible` (§17.3), a bit comes first, and when it is set the string is of any
-    /// size.
+    /// size: a size of the root in that form is read, and noted as
+    /// [`Fault::RootAsExtension`].
     ///
     /// A string of 16384 octets or more is in fragments when its size has no bound
     /// below 64K, and is then copied.
@@ -690,8 +710,11 @@ impl<'a> Reader<'a> {
         upper: usize,
         extensible: bool,
     ) -> Result<Octets<'a>, Error> {
+        let start = self.at;
         if extensible && self.bit()? {
-            return self.octets_in_fragments();
+            let octets = self.octets_in_fragments()?;
+            self.note_root((lower..=upper).contains(&octets.len()), start);
+            return Ok(octets);
         }
         if upper >= 65536 {
             let octets = self.octets_in_fragments()?;
@@ -818,7 +841,8 @@ impl<'a> Reader<'a> {
     ///
     /// A string of 16384 bits or more is in fragments when its size has no bound
     /// below 64K, and is then copied. When the constraint is `extensible` (§16.6), a bit
-    /// comes first, and when it is set the string is of any size.
+    /// comes first, and when it is set the string is of any size: a size of the root
+    /// in that form is read, and noted as [`Fault::RootAsExtension`].
     #[inline]
     pub fn bit_string(
         &mut self,
@@ -826,8 +850,11 @@ impl<'a> Reader<'a> {
         upper: usize,
         extensible: bool,
     ) -> Result<BitString<'a>, Error> {
+        let start = self.at;
         if extensible && self.bit()? {
-            return self.bit_string_in_fragments();
+            let bits = self.bit_string_in_fragments()?;
+            self.note_root((lower..=upper).contains(&bits.len()), start);
+            return Ok(bits);
         }
         if upper >= 65536 {
             let bits = self.bit_string_in_fragments()?;
@@ -888,7 +915,8 @@ impl<'a> Reader<'a> {
 
     /// A PrintableString of the size constraint `lower..=upper` (X.691 §30.5), with
     /// [`UNBOUNDED`] for no upper bound, and a bit first when the constraint is
-    /// `extensible` (§30.4): a character is eight bits in the aligned variant.
+    /// `extensible` (§30.4): a character is eight bits in the aligned variant. A size of
+    /// the root after the bit set is read, and noted as [`Fault::RootAsExtension`].
     pub fn printable_string(
         &mut self,
         lower: usize,
@@ -929,10 +957,12 @@ impl<'a> Reader<'a> {
     ) -> Result<Cow<'a, str>, Error> {
         let within = |octets: &[u8]| octets.iter().all(|octet| alphabet.has(*octet));
         // Outside the root, the string is encoded as one without a size constraint.
-        let (lower, upper) = match extensible && self.bit()? {
-            true => (0, UNBOUNDED),
-            false => (lower, upper),
-        };
+        let start = self.at;
+        if extensible && self.bit()? {
+            let octets = self.octets_in_fragments()?;
+            self.note_root((lower..=upper).contains(&octets.len()), start);
+            return text(octets, within, alphabet.name());
+        }
         if upper >= 65536 {
             let octets = self.octets_in_fragments()?;
             check_size(octets.len(), lower, upper)?;

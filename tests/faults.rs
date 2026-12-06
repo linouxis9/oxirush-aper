@@ -393,3 +393,46 @@ fn a_complete_encoding_ends_with_its_value() {
     reader.finish();
     assert!(reader.faults().is_empty());
 }
+
+#[test]
+fn a_value_of_the_extension_root_has_the_extension_bit_zero() {
+    // §13.1: "The bit shall be set to 1 if the value to be encoded is not within the
+    // range of the extension root, and zero otherwise." An INTEGER (1..16, ...) of 14: the
+    // bit, then 13 in four bits.
+    let integer = |reader: &mut Reader<'_>| reader.unsigned(1, 16, true).unwrap();
+    assert_eq!(read(&[0b0110_1000], integer), (14, Faults::default()));
+    // The same 14 after the bit set, as an unconstrained whole number: its length, then
+    // its octet.
+    let (number, faults) = read(&[0x80, 0x01, 0x0e], integer);
+    assert_eq!(number, 14);
+    assert_eq!(noted(&faults), [(Fault::RootAsExtension, 0)]);
+    assert_eq!(Fault::RootAsExtension.clause(), "13.1, 16.6, 17.3, 30.4");
+    // 17 is outside the root, and is in that form.
+    assert!(read(&[0x80, 0x01, 0x11], integer).1.is_empty());
+    let signed = |reader: &mut Reader<'_>| reader.signed(-8, 7, true).unwrap();
+    assert_eq!(
+        noted(&read(&[0x80, 0x01, 0xfd], signed).1),
+        [(Fault::RootAsExtension, 0)]
+    );
+    assert!(read(&[0x80, 0x01, 0x08], signed).1.is_empty());
+    // §17.3, §16.6, §30.4: the same of a size. An OCTET STRING (SIZE (1..4, ...)), a BIT
+    // STRING (SIZE (1..160, ...)) and a PrintableString (SIZE (1..150, ...)) of one
+    // octet, one bit and one character, after the bit set.
+    let octets = |reader: &mut Reader<'_>| reader.octet_string(1, 4, true).unwrap().to_vec();
+    assert_eq!(
+        noted(&read(&[0x80, 0x01, 0xaa], octets).1),
+        [(Fault::RootAsExtension, 0)]
+    );
+    let five = [0x80, 0x05, 1, 2, 3, 4, 5];
+    assert!(read(&five, octets).1.is_empty());
+    let bits = |reader: &mut Reader<'_>| reader.bit_string(1, 160, true).unwrap().len();
+    assert_eq!(
+        noted(&read(&[0x80, 0x01, 0x80], bits).1),
+        [(Fault::RootAsExtension, 0)]
+    );
+    let text =
+        |reader: &mut Reader<'_>| reader.printable_string(1, 150, true).unwrap().into_owned();
+    let (string, faults) = read(&[0x80, 0x01, b'A'], text);
+    assert_eq!(string, "A");
+    assert_eq!(noted(&faults), [(Fault::RootAsExtension, 0)]);
+}

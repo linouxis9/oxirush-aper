@@ -30,6 +30,11 @@ All notable changes to `oxirush-aper` are recorded here.
   padding: one that is not zero is noted as `Padding`, where it was refused as an octet
   after the value. `Reader::finish` takes `&mut self`, returns nothing and puts the
   reader at the end of its octets.
+- A reader notes a value or a size of the root of an extensible constraint that is
+  after the extension bit set, in the form of one outside the root, as
+  `RootAsExtension` (X.691 §13.1, §16.6, §17.3, §30.4): an INTEGER, an OCTET STRING, a
+  BIT STRING and a known-multiplier character string. The reader took them without a
+  fault, so `decode_strict` took them; it now refuses them.
 
 ## 0.4.0 - 2026-11-16
 

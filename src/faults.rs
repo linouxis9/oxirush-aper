@@ -65,6 +65,10 @@ pub enum Fault {
     /// a multiple of eight bits (§11.1.4). The value is what the octets before them
     /// encode.
     TrailingOctets,
+    /// A value or a size of the root of an extensible constraint after the extension bit
+    /// set, in the form of one outside the root: the bit is zero for the root
+    /// (§13.1, §16.6, §17.3, §30.4).
+    RootAsExtension,
     /// A whole number in more octets than it needs: octets that only extend it before
     /// the least that hold it (§11.3.6, §11.4.6).
     LongNumber,
@@ -89,6 +93,7 @@ impl Fault {
             Self::NoAddition => "19.1",
             Self::EmptyOpenType => "11.1.4",
             Self::TrailingOctets => "11.1.4",
+            Self::RootAsExtension => "13.1, 16.6, 17.3, 30.4",
             Self::LongNumber => "11.3.6, 11.4.6",
             Self::Padding => "11.1.4",
             Self::LongArc => "8.19.2",
@@ -118,6 +123,9 @@ impl fmt::Display for Fault {
             Self::NoAddition => "the extension bit is set, and no extension addition is present",
             Self::EmptyOpenType => "an extension addition has no octet",
             Self::TrailingOctets => "octets follow the value",
+            Self::RootAsExtension => {
+                "a value of the extension root is in the form of one outside it"
+            }
             Self::LongNumber => "a whole number is in more octets than it needs",
             Self::Padding => "padding bits are not zero",
             Self::LongArc => {
