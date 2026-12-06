@@ -112,7 +112,7 @@ fn the_type_of_a_message_says_which_message_it_is() {
 fn octets_that_are_no_pdu_are_a_decode_error() {
     let octets = hex::decode(RELEASE_REQUEST).unwrap();
 
-    // No octet, octets that end early, and an octet after the PDU.
+    // No octet, and octets that end early.
     let none = TOYPDU::decode(&[]).unwrap_err();
     assert_eq!(none.kind(), ErrorKind::Decode);
     assert_eq!(
@@ -130,12 +130,19 @@ fn octets_that_are_no_pdu_are_a_decode_error() {
         // The codec is that of the family: the error is whole, and has no source.
         assert_eq!(source(&short), None);
     }
-    let long = TOYPDU::decode(&[&octets[..], &[0]].concat()).unwrap_err();
-    assert_eq!(long.kind(), ErrorKind::Decode);
+    // An octet after the PDU is read as a peer may send it, and noted (X.691 §11.1.4).
+    let long = [&octets[..], &[0]].concat();
     assert_eq!(
-        long.to_string(),
-        "these octets do not decode as TOY-PDU: the value is followed by 1 octet"
+        TOYPDU::decode(&long).unwrap(),
+        TOYPDU::decode(&octets).unwrap()
     );
+    let (_, faults) = oxirush_toy::aper::decode_with_faults::<TOYPDU>(&long).unwrap();
+    let noted: Vec<_> = faults
+        .iter()
+        .map(|noted| (noted.fault, noted.bit))
+        .collect();
+    let at = octets.len() * 8;
+    assert_eq!(noted, [(oxirush_toy::aper::Fault::TrailingOctets, at)]);
 }
 
 #[test]
@@ -150,11 +157,9 @@ fn an_open_type_that_is_not_the_value_asked_for_is_a_decode_error() {
         short.to_string(),
         "these octets do not decode as UE-Core-ID: the octets end before the value does"
     );
+    // Octets after the value are read, and the value is the one before them.
     let long = oxirush_toy::decode::<UECoreID>(&Octets::from(vec![0x00, 0x2a, 0x00, 0x00]));
-    assert_eq!(
-        long.unwrap_err().to_string(),
-        "these octets do not decode as UE-Core-ID: the value is followed by 2 octets"
-    );
+    assert_eq!(long.unwrap().0, 42);
 }
 
 #[test]

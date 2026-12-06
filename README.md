@@ -311,6 +311,7 @@ the bit where it is.
 | `EmptyOpenType` | An extension addition that is skipped, of no octet | 11.1.4 |
 | `LongNumber` | A whole number with octets that only extend it, up to the octets that a number of 64 bits may have | 11.3.6, 11.4.6 |
 | `Padding` | Padding bits that are not zero | 11.1.4 |
+| `TrailingOctets` | Octets after a complete encoding; the value is the one before them | 11.1.4 |
 | `LongArc` | An arc of an object identifier with a leading octet 0x80, which adds no bits | X.690 8.19.2 |
 
 ```rust

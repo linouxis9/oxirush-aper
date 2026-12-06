@@ -202,11 +202,7 @@ pub fn tree(types: &'static [Type], ty: usize, octets: &[u8]) -> Result<Value, E
     if octets.is_empty() {
         return Err(Error::decode("there are no octets").decoding(name));
     }
-    let mut reader = Reader::new(octets);
-    let read = read_type(types, ty, &mut reader).and_then(|value| {
-        reader.finish()?;
-        Ok(value)
-    });
+    let read = read_type(types, ty, &mut Reader::new(octets));
     read.map_err(|error| error.decoding(name))
 }
 

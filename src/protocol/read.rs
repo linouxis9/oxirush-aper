@@ -366,8 +366,7 @@ impl<'s, P: Protocol> __Walk<'s, P> {
             } => {
                 let message = *message;
                 if *left == 0 {
-                    // What a later release adds to the message, after the container, and no
-                    // octet after the message.
+                    // What a later release adds to the message, after the container.
                     let end = tail(octets, *at, *extended);
                     let end = end.map_err(|error| error.of_message(Some(message)));
                     *self = Self::Failed(end.err());
@@ -523,10 +522,8 @@ impl<'s, L: List> Iterator for Items<'s, L> {
                 State::Done => return None,
             };
             if walking.left == 0 {
-                // No octet after the last item.
-                let end = Reader::new(&walking.octets[walking.at..]).finish();
-                let end = end.map_err(|error| walking.list.undecodable(error, walking.message));
-                self.state = State::Failed(end.err());
+                // Octets after the last item trail, and are not read (X.691 §11.1.4).
+                self.state = State::Done;
                 continue;
             }
             // The single container of the next item: its IE and its value, decoded as the
@@ -679,18 +676,16 @@ fn head(octets: &[u8]) -> Result<(bool, usize), Error> {
 }
 
 /// What a later release adds to the message after its container, which ends on the octet
-/// `at`, when its extension bit says so, and no octet after the message.
+/// `at`, when its extension bit says so. Octets after it trail, and are not read (X.691
+/// §11.1.4).
 #[inline]
 fn tail(octets: &[u8], at: usize, extended: bool) -> Result<(), Error> {
-    if !extended && at == octets.len() {
+    if !extended {
         return Ok(());
     }
     let mut reader = Reader::new(octets);
     reader.octets(at)?;
-    if extended {
-        reader.skip_additions()?;
-    }
-    reader.finish()
+    reader.skip_additions()
 }
 
 /// For the macro that extracts IEs: what the IEs are read from, a message or a transfer,

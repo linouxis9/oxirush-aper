@@ -22,7 +22,7 @@
 //! encoding of the clause, which has no fault, and the other form of the same value.
 
 use oxirush_aper::{
-    ErrorKind, Fault, Faults, Reader, UNBOUNDED, decode, decode_strict, decode_with_faults,
+    ErrorKind, Fault, Faults, Octets, Reader, UNBOUNDED, decode, decode_strict, decode_with_faults,
 };
 
 /// What `read` reads from `octets`, to their end, and the faults that a reader which
@@ -33,7 +33,7 @@ fn read<T: PartialEq + std::fmt::Debug>(
 ) -> (T, Faults) {
     let mut reader = Reader::noting(octets);
     let value = read(&mut reader);
-    reader.finish().unwrap();
+    reader.finish();
     let mut silent = Reader::new(octets);
     assert_eq!(read(&mut silent), value);
     assert!(silent.faults().is_empty());
@@ -245,8 +245,8 @@ fn a_decoding_takes_them_and_a_strict_one_refuses_them() {
     // What does not decode is the same error in both.
     assert_eq!(decode_strict::<bool>(&[]), decode::<bool>(&[]));
     assert_eq!(
-        decode_strict::<bool>(&[0x80, 0]),
-        decode::<bool>(&[0x80, 0])
+        decode_strict::<Octets>(&[0x02, 0xca]),
+        decode::<Octets>(&[0x02, 0xca])
     );
 }
 
@@ -350,4 +350,46 @@ fn an_addition_holds_one_octet_at_least() {
     let (_, faults) = read(&[0b0000_0001, 0x00], skip);
     assert_eq!(noted(&faults), [(Fault::EmptyOpenType, 8)]);
     assert_eq!(Fault::EmptyOpenType.clause(), "11.1.4");
+}
+
+#[test]
+fn a_complete_encoding_ends_with_its_value() {
+    // §11.1.4: the complete encoding is the value, then the zero bits that make it a
+    // multiple of eight; and §11.1.4 again: an empty one is one zero octet. An OCTET
+    // STRING of one octet, then two octets that are none of it.
+    let (value, faults) = decode_with_faults::<Octets>(&[0x01, 0xca, 0xfe, 0x00]).unwrap();
+    assert_eq!(value, [0xca]);
+    assert_eq!(noted(&faults), [(Fault::TrailingOctets, 16)]);
+    assert_eq!(Fault::TrailingOctets.clause(), "11.1.4");
+    assert_eq!(decode::<Octets>(&[0x01, 0xca, 0xfe, 0x00]).unwrap(), [0xca]);
+    assert_eq!(
+        decode_strict::<Octets>(&[0x01, 0xca, 0xfe, 0x00])
+            .unwrap_err()
+            .to_string(),
+        "these octets do not decode as OCTET STRING: at bit 16, octets follow the value \
+         (X.691 §11.1.4): the value is read, and a sender by the clause writes it otherwise"
+    );
+    // A reader notes them at its end, after the padding of the value's last octet.
+    let mut reader = Reader::noting(&[0b1000_0001, 0x05]);
+    assert!(reader.bit().unwrap());
+    reader.finish();
+    assert_eq!(
+        noted(reader.faults()),
+        [(Fault::Padding, 1), (Fault::TrailingOctets, 8)]
+    );
+    // An empty encoding is one octet: its bits are padding, and what follows it trails.
+    let mut reader = Reader::noting(&[0x00, 0x05]);
+    reader.finish();
+    assert_eq!(noted(reader.faults()), [(Fault::TrailingOctets, 8)]);
+    let mut reader = Reader::noting(&[0x01]);
+    reader.finish();
+    assert_eq!(noted(reader.faults()), [(Fault::Padding, 0)]);
+    // The one encoding of a value has none.
+    let mut reader = Reader::noting(&[0x01, 0xca]);
+    assert_eq!(reader.octet_string(0, UNBOUNDED, false).unwrap(), [0xca]);
+    reader.finish();
+    assert!(reader.faults().is_empty());
+    let mut reader = Reader::noting(&[0x00]);
+    reader.finish();
+    assert!(reader.faults().is_empty());
 }

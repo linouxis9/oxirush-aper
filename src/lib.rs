@@ -243,8 +243,9 @@ impl Encode for bool {
 }
 
 /// The value of the type `T` that `octets` are the complete encoding of (X.691 §11.1):
-/// one value, whole, and no octet after it. What the value holds of octets and of
-/// strings is borrowed from `octets`.
+/// one value, whole. What the value holds of octets and of strings is borrowed from
+/// `octets`. Octets after the value are read as a peer may send them, and are not kept:
+/// [`decode_with_faults`] notes them as [`Fault::TrailingOctets`].
 ///
 /// ```
 /// use oxirush_aper::Octets;
@@ -256,7 +257,7 @@ impl Encode for bool {
 ///
 /// // Octets that end early, and an octet after the value
 /// assert!(oxirush_aper::decode::<Octets>(&input[..2]).is_err());
-/// assert!(oxirush_aper::decode::<Octets>(&[0x01, 0xca, 0xfe]).is_err());
+/// assert_eq!(oxirush_aper::decode::<Octets>(&[0x01, 0xca, 0xfe])?, [0xca]);
 /// # Ok::<(), oxirush_aper::Error>(())
 /// ```
 ///
@@ -268,14 +269,7 @@ pub fn decode<'a, T: Decode<'a>>(octets: &'a [u8]) -> Result<T, Error> {
     if octets.is_empty() {
         return Err(Error::decode("there are no octets").decoding(T::NAME));
     }
-    let mut reader = Reader::new(octets);
-    match T::decode(&mut reader) {
-        Ok(value) => match reader.finish() {
-            Ok(()) => Ok(value),
-            Err(error) => Err(error.decoding(T::NAME)),
-        },
-        Err(error) => Err(error.decoding(T::NAME)),
-    }
+    T::decode(&mut Reader::new(octets)).map_err(|error| error.decoding(T::NAME))
 }
 
 /// The value of the type `T` that `octets` are the complete encoding of, as [`decode`]
@@ -311,12 +305,10 @@ pub fn decode_with_faults<'a, T: Decode<'a>>(octets: &'a [u8]) -> Result<(T, Fau
         Ok(value) => value,
         Err(error) => return Err(error.decoding(T::NAME)),
     };
-    // The bits after the value, up to the end of its last octet, are padding.
-    reader.align();
-    match reader.finish() {
-        Ok(()) => Ok((value, *reader.faults())),
-        Err(error) => Err(error.decoding(T::NAME)),
-    }
+    // The bits after the value, up to the end of its last octet, are padding, and
+    // octets after it trail.
+    reader.finish();
+    Ok((value, *reader.faults()))
 }
 
 /// The value of the type `T` that `octets` are the complete encoding of, when they are

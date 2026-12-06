@@ -199,7 +199,7 @@ fn a1_a_record_that_does_not_use_subtype_constraints() {
     assert_eq!(written, expected);
     let mut reader = Reader::new(&expected);
     assert_eq!(a1::read(&mut reader).unwrap(), record(None));
-    reader.finish().unwrap();
+    assert!(reader.rest().is_empty());
 }
 
 // ── A.2 and A.3: subtype constraints, then extension markers ───────────────
@@ -416,7 +416,7 @@ fn a2_a_record_that_uses_subtype_constraints() {
     assert_eq!(written, expected);
     let mut reader = Reader::new(&expected);
     assert_eq!(constrained::read(false, &mut reader).unwrap(), record(None));
-    reader.finish().unwrap();
+    assert!(reader.rest().is_empty());
 }
 
 /// A.3.3.1: 83 octets.
@@ -435,7 +435,7 @@ fn a3_a_record_that_uses_extension_markers() {
     assert_eq!(written, expected);
     let mut reader = Reader::new(&expected);
     assert_eq!(constrained::read(true, &mut reader).unwrap(), value);
-    reader.finish().unwrap();
+    assert!(reader.rest().is_empty());
 }
 
 // ── A.4: extension addition groups ──────────────────────────────────────────
@@ -527,5 +527,5 @@ fn a4_a_record_that_uses_extension_addition_groups() {
     assert_eq!(written, expected);
     let mut reader = Reader::new(&expected);
     assert_eq!(read_ax(&mut reader).unwrap(), value);
-    reader.finish().unwrap();
+    assert!(reader.rest().is_empty());
 }

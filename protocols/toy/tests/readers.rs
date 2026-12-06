@@ -238,20 +238,28 @@ fn octets_of_the_message_that_end_early_are_an_error_of_every_reader() -> Result
 }
 
 #[test]
-fn octets_after_the_message_are_an_error_once_the_walk_reaches_them() -> Result<(), Error> {
+fn octets_after_the_message_are_read_and_noted() -> Result<(), Error> {
     let pdu = release(7, b"nas");
     let mut octets = pdu.value().to_vec();
+    let at = octets.len() * 8;
     octets.push(0);
     let mut longer = pdu.clone();
     longer.__set_value(Octets::from(octets));
-    // The first IE is read before the walk reaches the end.
+    // The IEs are those of the message without the octet, which the message keeps.
     assert_eq!(longer.ie::<ie::UE_RAN_ID>().unwrap()?, UERANID(7));
-    let every: Vec<_> = longer.ies::<ie::UE_RAN_ID>().collect();
-    assert_eq!(
-        every.last().unwrap().as_ref().unwrap_err().kind(),
-        ErrorKind::Decode
-    );
-    assert!(longer.check_structure().is_err());
+    let every: Vec<_> = longer.ies::<ie::UE_RAN_ID>().collect::<Result<_, _>>()?;
+    assert_eq!(every, [UERANID(7)]);
+    assert_eq!(longer.value().len(), pdu.value().len() + 1);
+    assert_eq!(longer.check_structure()?, pdu.check_structure()?);
+    // The check of the values notes it (X.691 §11.1.4).
+    let trailing = Deviation::NotCanonical {
+        ie: None,
+        fault: oxirush_toy::aper::Fault::TrailingOctets,
+        bit: at,
+    };
+    let mut found = pdu.check()?;
+    found.push(trailing);
+    assert_eq!(longer.check()?, found);
     Ok(())
 }
 

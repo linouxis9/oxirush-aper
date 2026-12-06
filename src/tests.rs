@@ -34,7 +34,7 @@ fn the_reader_reads_each_form_of_a_length() {
     assert_eq!(reader.length().unwrap(), (130, false));
     assert_eq!(reader.length().unwrap(), (16384, true));
     assert_eq!(reader.length_after(16384).unwrap(), (5, false));
-    assert!(reader.finish().is_ok());
+    assert!(reader.rest().is_empty());
 }
 
 /// A length determinant of each form is written as its form says, and the value of more

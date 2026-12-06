@@ -21,6 +21,15 @@ All notable changes to `oxirush-aper` are recorded here.
   present (`NoAddition`, §19.1), and an extension addition of no octet that it skips
   (`EmptyOpenType`, §11.1.4). Each says its value without ambiguity, and a peer's
   encoder may write it; `decode_strict` still refuses it.
+- Octets after a complete encoding are read, and a reader that notes faults notes them
+  as `TrailingOctets` (X.691 §11.1.4): the value is the one that the octets before them
+  encode. `decode`, the decoding of a PDU, the trees, the IEs of a message and the
+  items of a list read past them, where they were an error ("the value is followed by N
+  octets"); a message keeps them with its octets, and a PDU does not keep those after
+  it. `decode_strict` still refuses them. The octet of an encoding of no bit is
+  padding: one that is not zero is noted as `Padding`, where it was refused as an octet
+  after the value. `Reader::finish` takes `&mut self`, returns nothing and puts the
+  reader at the end of its octets.
 
 ## 0.4.0 - 2026-11-16
 

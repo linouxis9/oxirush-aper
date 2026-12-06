@@ -46,9 +46,9 @@ fn message_ies<P: Protocol>(octets: &[u8], noting: bool) -> Result<Read<'_, P>, 
     if extended {
         reader.skip_additions()?;
     }
-    // The bits after the message, up to the end of its last octet, are padding.
-    reader.align();
-    reader.finish()?;
+    // The bits after the message, up to the end of its last octet, are padding, and
+    // octets after it trail: the message keeps them, as it keeps its octets.
+    reader.finish();
     Ok(Read {
         ies,
         faults: *reader.faults(),
@@ -394,11 +394,13 @@ macro_rules! __pdu {
         pair $pair:ident $choice:ident $both:ident($first_member:ident, $second_member:ident) $alone:ident
     ) => {
         impl<'a> crate::$bindings::$pdu<'a> {
-            /// The PDU that `bytes` are, in aligned PER: the octets of one PDU, whole, and
-            /// no octet after it. The octets of its message are borrowed from `bytes`, and
-            /// not looked into: what does not decode in them is an error of
-            /// `decode_value`, of `protocol_ies` and of `check`. `into_owned()` gives the
-            /// same PDU, which owns its octets and is kept after `bytes`.
+            /// The PDU that `bytes` are, in aligned PER: the octets of one PDU, whole. Octets
+            /// after it are read past and not kept, and `decode_with_faults` of the codec
+            /// notes them (`Fault::TrailingOctets`). The octets of its message are
+            /// borrowed from `bytes`, and not looked into: what does not decode in them is
+            /// an error of `decode_value`, of `protocol_ies` and of `check`.
+            /// `into_owned()` gives the same PDU, which owns its octets and is kept after
+            /// `bytes`.
             ///
             /// The crate has no limit on the octets of a PDU, and a call on a PDU takes time
             /// and memory in proportion to them: the caller bounds what it reads from a peer.

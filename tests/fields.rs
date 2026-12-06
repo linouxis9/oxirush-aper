@@ -794,11 +794,11 @@ fn a_sequence_whose_extension_bit_is_set_and_no_addition_is_present_is_read() {
     let read = |octets: &[u8]| {
         let mut reader = Reader::new(octets);
         reader.skip_additions().unwrap();
-        reader.finish().unwrap();
+        assert!(reader.rest().is_empty());
         let mut reader = Reader::new(octets);
         let additions = reader.additions().unwrap();
         additions.skip_rest(&mut reader).unwrap();
-        reader.finish().unwrap();
+        assert!(reader.rest().is_empty());
     };
     // §19.8: a bitmap of no bit, in the form of more than 64 (§11.9.3.4), and §19.1: a
     // bitmap of three additions of which none is present, and one of seventy.
@@ -814,13 +814,13 @@ fn a_sequence_whose_extension_bit_is_set_and_no_addition_is_present_is_read() {
     // The same additions as the clauses have them are read.
     let mut reader = Reader::new(&[0b0000_0001, 0x01, 0x00]);
     reader.skip_additions().unwrap();
-    reader.finish().unwrap();
+    assert!(reader.rest().is_empty());
     let mut seventy = vec![0x80, 70, 0x80];
     seventy.extend([0; 8]);
     seventy.extend([0x01, 0xaa]);
     let mut reader = Reader::new(&seventy);
     reader.skip_additions().unwrap();
-    reader.finish().unwrap();
+    assert!(reader.rest().is_empty());
     // A writer writes none of them: no addition, and none that is present.
     let mut octets = Vec::new();
     assert!(Writer::new(&mut octets).additions(&[]).is_err());
@@ -931,17 +931,13 @@ fn a_reader_stops_at_the_end_of_the_octets() {
         }
     }
 
-    // A complete encoding ends with its value.
+    // A complete encoding ends with its value; the octets after it are the rest, which
+    // the end takes (tests/faults.rs has what a reader notes of them).
     let mut reader = Reader::new(&[0x80, 0x00]);
     assert!(reader.bit().unwrap());
-    assert_eq!(
-        reader.finish().unwrap_err().to_string(),
-        "the octets do not decode: the value is followed by 1 octet"
-    );
-    // No bit is one zero octet.
-    Reader::new(&[0]).finish().unwrap();
-    assert!(Reader::new(&[1]).finish().is_err());
-    assert!(Reader::new(&[0, 0]).finish().is_err());
+    assert_eq!(reader.rest(), [0x00]);
+    reader.finish();
+    assert!(reader.rest().is_empty());
 }
 
 #[test]

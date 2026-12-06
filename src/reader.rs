@@ -43,7 +43,7 @@ const RESERVED: usize = 4096;
 pub struct Reader<'a> {
     octets: &'a [u8],
     /// How many octets follow those that the reader takes, as a count of bits holds no
-    /// more than `usize::MAX / 8` of them: what [`finish`](Self::finish) refuses too.
+    /// more than `usize::MAX / 8` of them: [`finish`](Self::finish) notes them too.
     beyond: usize,
     /// How many bits are read.
     at: usize,
@@ -146,17 +146,47 @@ impl<'a> Reader<'a> {
         &self.octets[self.at.div_ceil(8)..]
     }
 
-    /// The end of a complete encoding (X.691 §11.1.4): no octet follows the value,
-    /// whose last octet may have padding bits. An encoding of no bit is one zero octet.
-    /// The octets that follow the most that a reader takes, `usize::MAX / 8` of them,
-    /// follow the value too.
+    /// The end of a complete encoding (X.691 §11.1.4): the padding bits of the last
+    /// octet of the value, and no octet after it. An encoding of no bit is one zero
+    /// octet, whose bits are padding.
+    ///
+    /// The value is what was read. Octets after it are taken as a peer may send them,
+    /// and a reader that notes faults notes them as [`Fault::TrailingOctets`] at the bit
+    /// where they start; the octets that follow the most that a reader takes,
+    /// `usize::MAX / 8` of them, are among them. The reader is then at the end of its
+    /// octets: [`rest`](Self::rest) gives the octets after the value before this call.
+    ///
+    /// ```
+    /// use oxirush_aper::{Fault, Reader};
+    ///
+    /// // A BOOLEAN, then an octet that is none of it
+    /// let mut reader = Reader::noting(&[0x80, 0x05]);
+    /// assert!(reader.bit()?);
+    /// assert_eq!(reader.rest(), [0x05]);
+    /// reader.finish();
+    /// assert_eq!(reader.faults()[0].fault, Fault::TrailingOctets);
+    /// # Ok::<(), oxirush_aper::Error>(())
+    /// ```
     #[inline]
-    pub fn finish(&self) -> Result<(), Error> {
-        let rest = self.rest();
-        if self.beyond == 0 && (rest.is_empty() || (self.at == 0 && self.octets == [0])) {
-            return Ok(());
+    pub fn finish(&mut self) {
+        let end = self.octets.len() * 8;
+        let after = match self.at {
+            // The octet of an encoding of no bit
+            0 if !self.octets.is_empty() => {
+                if self.octets[0] != 0 {
+                    self.note(Fault::Padding, 0);
+                }
+                8
+            }
+            at => {
+                self.padding();
+                at.next_multiple_of(8)
+            }
+        };
+        if after < end || self.beyond > 0 {
+            self.note(Fault::TrailingOctets, after);
         }
-        Err(followed(rest.len() + self.beyond))
+        (self.at, self.beyond) = (end, 0);
     }
 
     // ── Bits and octets ─────────────────────────────────────────────────────
@@ -1045,33 +1075,30 @@ fn check_size(size: usize, lower: usize, upper: usize) -> Result<(), Error> {
     Err(Error::size_read_outside(size, lower, upper))
 }
 
-/// The error of a value that octets follow.
-#[cold]
-fn followed(octets: usize) -> Error {
-    Error::decode(match octets {
-        1 => String::from("the value is followed by 1 octet"),
-        octets => alloc::format!("the value is followed by {octets} octets"),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::Reader;
-    use alloc::string::ToString;
 
     /// The review of the release candidate found that the octets after the most that a
-    /// reader takes, 512 MiB of them on 32 bits, were never refused: they follow the
+    /// reader takes, 512 MiB of them on 32 bits, were never told: they follow the
     /// value, as any other octets after it do.
     #[test]
     fn the_octets_after_those_that_a_reader_takes_follow_the_value() {
         let octets = [0x05, 0x00, 0x00];
         let mut reader = Reader::taking(&octets, 1);
+        reader.noting = true;
         assert_eq!(reader.unsigned(0, 255, false).unwrap(), 5);
         assert!(reader.unsigned(0, 255, false).is_err());
-        let error = reader.finish().unwrap_err().to_string();
-        assert!(error.contains("followed by 2 octets"), "{error}");
+        reader.finish();
+        let noted = reader
+            .faults()
+            .first()
+            .map(|noted| (noted.fault, noted.bit));
+        assert_eq!(noted, Some((crate::Fault::TrailingOctets, 8)));
         let mut reader = Reader::taking(&octets[..1], 1);
+        reader.noting = true;
         assert_eq!(reader.unsigned(0, 255, false).unwrap(), 5);
-        assert!(reader.finish().is_ok());
+        reader.finish();
+        assert!(reader.faults().is_empty());
     }
 }

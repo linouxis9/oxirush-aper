@@ -102,10 +102,7 @@ pub fn at(protocol: &'static Protocol, rows: &[&'static Takes], path: &str) -> R
 ///
 /// Octets that are no value of the type.
 pub fn tree_at(protocol: &'static Protocol, at: &At, octets: &[u8]) -> Result<Value, Error> {
-    let mut reader = Reader::new(octets);
-    let value = super::views::field_tree(protocol, &at.field, at.within, &mut reader)?;
-    reader.finish()?;
-    Ok(value)
+    super::views::field_tree(protocol, &at.field, at.within, &mut Reader::new(octets))
 }
 
 /// A place of a path: the field of its value, what holds it, and the IE whose value it

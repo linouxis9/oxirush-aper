@@ -38,15 +38,13 @@ pub mod sized;
 pub use rasn;
 
 /// The value of the type `T` that `octets` are the complete encoding of, in aligned PER:
-/// one value, whole, and no octet after it.
+/// one value, whole. Octets after it are read and left, as the crate reads them.
 pub fn decode<T: rasn::Decode>(octets: &[u8]) -> Result<T, String> {
     if octets.is_empty() {
         return Err("there are no octets".into());
     }
     match rasn::aper::decode_with_remainder::<T>(octets) {
-        // A value of no bit has exactly one zero octet as its complete encoding.
-        Ok((value, rest)) if rest.is_empty() || (octets == [0] && rest == octets) => Ok(value),
-        Ok((_, rest)) => Err(format!("the value is followed by {} octets", rest.len())),
+        Ok((value, _)) => Ok(value),
         Err(error) => Err(error.to_string()),
     }
 }
