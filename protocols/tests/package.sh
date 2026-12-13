@@ -10,9 +10,10 @@
 # DIRECTORY, which the script makes, has the package as cargo writes it, unpacked, and
 # what cargo builds of it. The files of the package are those of the working directory,
 # committed or not. oxirush-aper and oxirush-utils come from the directories that APER
-# and UTILS name, and without from crates.io. The other protocol crate, which the tests
-# take, comes from the revision that the [patch.crates-io] of the manifest names, as in
-# the repository: cargo leaves the patches out of the package.
+# and UTILS name. Without, each comes from the revision that the [patch.crates-io] of the
+# manifest names, as the other protocol crate, which the tests take, does, as in the
+# repository: cargo leaves the patches out of the package. A crate that the manifest does
+# not patch comes from crates.io.
 set -eu
 directory=$1
 here=$(pwd)
@@ -30,14 +31,19 @@ for crate in oxirush-aper oxirush-utils; do
         set -- "$@" --config "patch.crates-io.$crate.path=\"$(cd "$directory_of" && pwd)\""
     fi
 done
-. "$(dirname "$0")/other_protocol.sh"
+. "$(dirname "$0")/git_patches.sh"
 while read -r crate url revision; do
-    if [ -n "$crate" ]; then
+    case "$crate" in
+        oxirush-aper) directory_of=${APER:-} ;;
+        oxirush-utils) directory_of=${UTILS:-} ;;
+        *) directory_of= ;;
+    esac
+    if [ -n "$crate" ] && [ -z "$directory_of" ]; then
         set -- "$@" --config "patch.crates-io.$crate.git=\"$url\"" \
             --config "patch.crates-io.$crate.rev=\"$revision\""
     fi
 done <<PATCHES
-$(other_protocol "$here/Cargo.toml")
+$(git_patches "$here/Cargo.toml")
 PATCHES
 cd "$here"
 cargo package "$@" --no-verify --allow-dirty --target-dir "$directory/target"

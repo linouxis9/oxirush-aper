@@ -11,10 +11,10 @@
 # the script makes, becomes a workspace whose members are this crate and each other
 # CRATE, the directory of one: they are links, and nothing is written into them. A
 # member named oxirush-aper or oxirush-utils is the one of the others. Without one it
-# comes from the directory that APER or UTILS names, and without from crates.io. The
-# other protocol crate, which the tests take, is the member of that name, and without
-# one comes from the revision that the [patch.crates-io] of the manifest of this crate
-# names, as in the repository.
+# comes from the directory that APER or UTILS names. The other protocol crate, which the
+# tests take, is the member of that name. Without, each comes from the revision that the
+# [patch.crates-io] of the manifest of this crate names, as in the repository, and a
+# crate that the manifest does not patch from crates.io.
 set -eu
 directory=$1
 shift
@@ -43,14 +43,19 @@ for crate in oxirush-aper oxirush-utils; do
 $crate = { path = \"$(cd "$directory_of" && pwd)\" }"
     fi
 done
-. "$(dirname "$0")/other_protocol.sh"
+. "$(dirname "$0")/git_patches.sh"
 while read -r crate url revision; do
-    if [ -n "$crate" ] && [ ! -e "$directory/$crate" ]; then
+    case "$crate" in
+        oxirush-aper) directory_of=${APER:-} ;;
+        oxirush-utils) directory_of=${UTILS:-} ;;
+        *) directory_of= ;;
+    esac
+    if [ -n "$crate" ] && [ ! -e "$directory/$crate" ] && [ -z "$directory_of" ]; then
         patches="$patches
 $crate = { git = \"$url\", rev = \"$revision\" }"
     fi
 done <<PATCHES
-$(other_protocol "$here/Cargo.toml")
+$(git_patches "$here/Cargo.toml")
 PATCHES
 cat > "$directory/Cargo.toml" <<MANIFEST
 [workspace]
