@@ -52,8 +52,3 @@ required-features = ["inspect"]
 [[test]]
 name = "trees"
 required-features = ["inspect"]
-
-[patch.crates-io]
-# oxirush-utils at the revision that has `tree::Path`, which `inspect::named_ie` reads,
-# until its release.
-oxirush-utils = { git = "https://github.com/linouxis9/oxirush-utils", rev = "54654a04d1915aa668206d9dd3388f436d3267ae" }

@@ -51,35 +51,6 @@ impl TOYPDU<'_> {
             value,
         ))
     }
-    /// The values at `path` in the tree of this PDU, with the IE of the message that it
-    /// names alone decoded, as [`select`](crate::inspect::select) gives them in the tree.
-    pub fn select_at(&self, path: &crate::tree::Path) -> Result<Vec<Value>, Error> {
-        let tree = self.tree_for(path);
-        Ok(shared::select(&TABLES, &tree, path)?
-            .into_iter()
-            .cloned()
-            .collect())
-    }
-
-    /// This PDU with `value` at `path`, as [`from_tree`](Self::from_tree) writes the tree
-    /// of the PDU after [`set`](crate::inspect::set) there: the other IEs keep their octets.
-    pub fn set_at(&mut self, path: &crate::tree::Path, value: Value) -> Result<(), Error> {
-        let mut tree = self.tree_for(path);
-        shared::set(&TABLES, &mut tree, path, value)?;
-        *self = TOYPDU::from_tree(&tree)?;
-        Ok(())
-    }
-
-    /// The tree of this PDU in which `path` selects and edits: with the IE that it names
-    /// alone decoded, or with each.
-    fn tree_for(&self, path: &crate::tree::Path) -> Value {
-        let (direction, code) = (self.direction(), self.procedure_code());
-        let criticality = self.criticality().to_tree();
-        match shared::named_ie(&TABLES, path) {
-            Some(ie) => shared::tree_of_ie(&TABLES, direction, code, criticality, self.value(), ie),
-            None => shared::tree(&TABLES, direction, code, criticality, self.value()),
-        }
-    }
 }
 
 #[cfg(test)]

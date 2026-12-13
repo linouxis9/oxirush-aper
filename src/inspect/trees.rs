@@ -1033,15 +1033,13 @@ impl Trees<'_> {
 /// # Errors
 ///
 /// A path that is not well formed, and a name that the value at its place cannot have.
-pub fn select<'v, P: tree::AsPath + ?Sized>(
+pub fn select<'v>(
     protocol: &'static Protocol,
     tree: &'v Value,
-    path: &P,
+    path: &str,
 ) -> Result<Vec<&'v Value>, Error> {
-    let path = path.as_path().map_err(error)?;
     let trees = Trees::new(protocol);
-    let selected = tree::select_in(&trees, tree, &*path);
-    trees.joined(selected, tree, path.as_str())
+    trees.joined(tree::select_in(&trees, tree, path), tree, path)
 }
 
 /// Whether `path` can select a value in a message of `protocol` that ASN.1 names
@@ -1142,16 +1140,15 @@ pub fn paths(protocol: &'static Protocol, tree: &Value) -> Vec<(String, Value)> 
 /// # Errors
 ///
 /// A path that selects nothing, and the tree is then as it was.
-pub fn set<P: tree::AsPath + ?Sized>(
+pub fn set(
     protocol: &'static Protocol,
     tree: &mut Value,
-    path: &P,
+    path: &str,
     value: Value,
 ) -> Result<(), Error> {
-    let path = path.as_path().map_err(error)?;
     let trees = Trees::new(protocol);
-    let done = tree::set_in(&trees, tree, &*path, value);
-    trees.joined(done, tree, path.as_str())
+    let done = tree::set_in(&trees, tree, path, value);
+    trees.joined(done, tree, path)
 }
 
 /// Take the values at `path` out of `tree`, the tree of a PDU of `protocol`: an IE, a

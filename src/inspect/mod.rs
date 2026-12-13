@@ -53,7 +53,7 @@ pub use kinds::kinds;
 pub use paths::{listed_ies, named_ies};
 pub use takes::takes;
 pub use trees::{check_path, enumerated_at, insert, open, paths, remove, select, set};
-pub use views::{Parts, message_in_one_pass, tree, tree_of_ie, tree_of_jer, tree_parts};
+pub use views::{Parts, message_in_one_pass, tree, tree_of_jer, tree_parts};
 
 /// What a type of a protocol makes of octets: the JSON form of their value, whether that
 /// value encodes back to them, and why a reader that takes the one encoding of X.691
@@ -340,23 +340,6 @@ pub enum Kind {
     Choice(&'static [Member]),
     /// A type that is a list, a bit string, or another type.
     Is(Shape),
-}
-
-/// The IE of a message that `path`, a path of the tree of a PDU of `protocol`, names
-/// after the root, by its name: `None` for a path that names none by its name, as `*`, a
-/// position, `-`, an identifier in digits, or a path of no message. [`tree_of_ie`] of
-/// that IE is the tree in which the path selects and edits as in the tree of the PDU.
-pub fn named_ie<'p>(protocol: &Protocol, path: &'p oxirush_utils::tree::Path) -> Option<&'p str> {
-    match path.segments() {
-        [root, ie, ..]
-            if same_name(root, protocol.root)
-                && !matches!(ie.as_str(), "*" | "-")
-                && oxirush_utils::tree::position(ie).is_none() =>
-        {
-            Some(ie)
-        }
-        _ => None,
-    }
 }
 
 /// Whether two names are the same: they have the same letters and digits, whatever their
