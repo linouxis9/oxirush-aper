@@ -344,13 +344,14 @@ pub enum Kind {
 
 /// The IE of a message that `path`, a path of the tree of a PDU of `protocol`, names
 /// after the root, by its name: `None` for a path that names none by its name, as `*`, a
-/// position, `-`, an identifier in digits, or a path of no message. [`tree_of_ie`] of
+/// position, `-`, an identifier (`@id=N`), or a path of no message. [`tree_of_ie`] of
 /// that IE is the tree in which the path selects and edits as in the tree of the PDU.
 pub fn named_ie<'p>(protocol: &Protocol, path: &'p oxirush_utils::tree::Path) -> Option<&'p str> {
     match path.segments() {
         [root, ie, ..]
             if same_name(root, protocol.root)
                 && !matches!(ie.as_str(), "*" | "-")
+                && !ie.starts_with("@id=")
                 && oxirush_utils::tree::position(ie).is_none() =>
         {
             Some(ie)
