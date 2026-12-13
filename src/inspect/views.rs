@@ -392,7 +392,7 @@ pub fn tree(
     criticality: Value,
     raw: &[u8],
 ) -> Value {
-    tree_showing(protocol, direction, code, criticality, raw, None)
+    tree_showing(protocol, direction, code, criticality, raw, None, false)
 }
 
 /// [`tree`], with only the IEs of the message that `ie` names decoded, by their name as a
@@ -408,10 +408,25 @@ pub fn tree_of_ie(
     raw: &[u8],
     ie: &str,
 ) -> Value {
-    tree_showing(protocol, direction, code, criticality, raw, Some(ie))
+    tree_showing(protocol, direction, code, criticality, raw, Some(ie), false)
 }
 
-/// [`tree`] with the IEs of the message that `shown` names alone decoded, or every IE.
+/// [`tree_of_ie`] without the other IEs of the message: the message has the IEs that `ie`
+/// names, decoded, and no other. A path that goes into the IE `ie` selects in this tree
+/// what it selects in the tree of the PDU; no PDU is read from it.
+pub fn tree_with_ie_alone(
+    protocol: &'static Protocol,
+    direction: Direction,
+    code: u8,
+    criticality: Value,
+    raw: &[u8],
+    ie: &str,
+) -> Value {
+    tree_showing(protocol, direction, code, criticality, raw, Some(ie), true)
+}
+
+/// [`tree`] with the IEs of the message that `shown` names alone decoded, or every IE;
+/// without the others when `alone`.
 fn tree_showing(
     protocol: &'static Protocol,
     direction: Direction,
@@ -419,6 +434,7 @@ fn tree_showing(
     criticality: Value,
     raw: &[u8],
     shown: Option<&str>,
+    alone: bool,
 ) -> Value {
     // The message as a view has it, whose IEs are moved into the tree, and not copied. The
     // container of the message is read whatever its form: its IEs say theirs.
@@ -430,6 +446,7 @@ fn tree_showing(
             protocol,
             rows: protocol.containers,
             shown,
+            alone,
         };
         let sent = match protocol.message_shape(direction, code) {
             Shape::Message(sent) => Some(sent),
@@ -760,6 +777,7 @@ pub(super) fn field_tree(
         protocol,
         rows: protocol.containers,
         shown: None,
+        alone: false,
     };
     named.field(field, reader, 0, within)
 }
@@ -772,6 +790,8 @@ struct Named<'s> {
     /// The IE of the message that is decoded, by its name or its identifier in digits:
     /// the others are their octets. `None` decodes each.
     shown: Option<&'s str>,
+    /// Whether the other IEs of the message are left out, in the place of their octets.
+    alone: bool,
 }
 
 /// How deep the IEs of a message are read in the view of its PDU: the message is a
@@ -890,6 +910,12 @@ impl Named<'_> {
         self.field(field, reader, depth + 1, within)
     }
 
+    /// Whether `value`, an entry `depth` deep in the view of a list of `within`, is an IE
+    /// of the message that the tree leaves out.
+    fn left_out(&self, value: &Value, depth: usize, within: Within) -> bool {
+        self.alone && depth == MESSAGE_IES && matches!(within, Within::Ies(_)) && value.is_null()
+    }
+
     /// The tree of a field, `depth` deep in the view.
     fn field(
         &self,
@@ -911,7 +937,10 @@ impl Named<'_> {
                 let count = reader.size(lower, upper)?;
                 let mut list = reader.list(count);
                 for _ in 0..count {
-                    list.push(self.field(of, reader, depth + 1, within)?);
+                    let value = self.field(of, reader, depth + 1, within)?;
+                    if !self.left_out(&value, depth + 1, within) {
+                        list.push(value);
+                    }
                 }
                 Ok(Value::Array(list))
             }
@@ -924,7 +953,10 @@ impl Named<'_> {
                         Reader::check_size(size, lower, upper)?;
                     }
                     for _ in 0..count {
-                        list.push(self.field(of, reader, depth + 1, within)?);
+                        let value = self.field(of, reader, depth + 1, within)?;
+                        if !self.left_out(&value, depth + 1, within) {
+                            list.push(value);
+                        }
                     }
                     if !more {
                         break;
@@ -984,10 +1016,14 @@ impl Named<'_> {
             Some(name) => name.into(),
             None => id.to_string().into(),
         };
-        // An IE of the message that is not the one shown is its octets.
+        // An IE of the message that is not the one shown is its octets, or is left out
+        // (`null`, which the list of the IEs does not keep).
         let hidden = (self.shown)
             .filter(|_| depth == MESSAGE_IES && matches!(within, Within::Ies(_)))
-            .is_some_and(|shown| !same_name(shown, &name) && shown != id.to_string());
+            .is_some_and(|shown| !same_name(shown, &name) && shown.parse() != Ok(id));
+        if hidden && self.alone {
+            return Ok(Value::Null);
+        }
         let extended = match within {
             Within::Extensions(extended) => extended,
             _ => "",

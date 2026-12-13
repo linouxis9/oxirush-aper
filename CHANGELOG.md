@@ -11,6 +11,9 @@ All notable changes to `oxirush-aper` are recorded here.
   the IE that a path names after the root. A path into that IE selects and edits in this
   tree as in the tree of the PDU. `inspect::select()` and `inspect::set()` take a path read
   once (`oxirush_utils::tree::Path`) as well as its text.
+- `inspect::tree_with_ie_alone()`: the tree of a PDU with the IEs that one name names,
+  decoded, and no other IE, in which a path into those IEs selects what it selects in the
+  tree of the PDU.
 - `initiating()` of the kind of a PDU that `__procedures!` writes (`NgapPduKind` of
   oxirush-ngap, `S1apPduKind` of oxirush-s1ap): the initiating message of the procedure
   of a successful or an unsuccessful outcome, which the outcome answers. It is `None`
