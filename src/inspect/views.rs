@@ -392,6 +392,34 @@ pub fn tree(
     criticality: Value,
     raw: &[u8],
 ) -> Value {
+    tree_showing(protocol, direction, code, criticality, raw, None)
+}
+
+/// [`tree`], with only the IEs of the message that `ie` names decoded, by their name as a
+/// path writes it or by their identifier in digits: each other IE of the message is its
+/// octets, `{"octets": "…"}`, with its name and its criticality, in its place. A path
+/// that goes into the IE `ie` selects in this tree what it selects in the tree of the
+/// PDU, and the PDU that [`tree_parts`] reads from it is the PDU of that tree.
+pub fn tree_of_ie(
+    protocol: &'static Protocol,
+    direction: Direction,
+    code: u8,
+    criticality: Value,
+    raw: &[u8],
+    ie: &str,
+) -> Value {
+    tree_showing(protocol, direction, code, criticality, raw, Some(ie))
+}
+
+/// [`tree`] with the IEs of the message that `shown` names alone decoded, or every IE.
+fn tree_showing(
+    protocol: &'static Protocol,
+    direction: Direction,
+    code: u8,
+    criticality: Value,
+    raw: &[u8],
+    shown: Option<&str>,
+) -> Value {
     // The message as a view has it, whose IEs are moved into the tree, and not copied. The
     // container of the message is read whatever its form: its IEs say theirs.
     // The message in one pass, with the table of the types, where it is a value that
@@ -401,6 +429,7 @@ pub fn tree(
         let named = Named {
             protocol,
             rows: protocol.containers,
+            shown,
         };
         let sent = match protocol.message_shape(direction, code) {
             Shape::Message(sent) => Some(sent),
@@ -730,18 +759,27 @@ pub(super) fn field_tree(
     let named = Named {
         protocol,
         rows: protocol.containers,
+        shown: None,
     };
     named.field(field, reader, 0, within)
 }
 
 /// The reading of the tree of a PDU from its octets in one pass, with the table of the
 /// types: the tree that the view of the PDU gives by name.
-struct Named {
+struct Named<'s> {
     protocol: &'static Protocol,
     rows: schema::Containers,
+    /// The IE of the message that is decoded, by its name or its identifier in digits:
+    /// the others are their octets. `None` decodes each.
+    shown: Option<&'s str>,
 }
 
-impl Named {
+/// How deep the IEs of a message are read in the view of its PDU: the message is a
+/// SEQUENCE (0), its container a member of it (1), and each IE an entry of the
+/// container (2).
+const MESSAGE_IES: usize = 2;
+
+impl Named<'_> {
     /// The tree of a value of the row `row`, `depth` deep in the view of the PDU, read
     /// from `reader`. `sent` is the message whose IEs a container of the row holds.
     fn row(
@@ -942,15 +980,19 @@ impl Named {
         let id = id.as_u64().and_then(|id| u16::try_from(id).ok());
         let id = id.ok_or_else(|| Error::new(ErrorKind::Value, "an IE has its identifier"))?;
         let protocol = self.protocol;
-        let name = match protocol.ie_name_of(id) {
+        let name: alloc::borrow::Cow<'static, str> = match protocol.ie_name_of(id) {
             Some(name) => name.into(),
             None => id.to_string().into(),
         };
+        // An IE of the message that is not the one shown is its octets.
+        let hidden = (self.shown)
+            .filter(|_| depth == MESSAGE_IES && matches!(within, Within::Ies(_)))
+            .is_some_and(|shown| !same_name(shown, &name) && shown != id.to_string());
         let extended = match within {
             Within::Extensions(extended) => extended,
             _ => "",
         };
-        let typed = match depth > NESTING {
+        let typed = match depth > NESTING || hidden {
             true => None,
             false => match (protocol.extension_typed)(id, extended) {
                 Some(typed) => Some(typed),
