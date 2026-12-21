@@ -20,18 +20,19 @@ All notable changes to `oxirush-aper` are recorded here.
   for an initiating message and for a procedure that the specification does not have.
   The protocol crates have it with no change of their generated files.
 - `Encode::room`: the number of octets that `encode` reserves for a value, 64 by default.
-  The generated types return the length of the octets that they hold.
+  A generated string, a container of IEs and a message return the length of the octets
+  that they hold.
 
 ### Changed
 
-- Encoding and decoding are faster. The number of instructions for five values of NGAP,
+- Encoding and decoding are faster. The number of instructions for values of NGAP,
   counted on x86-64:
 
   | Value | Encoding | Decoding |
   |---|---|---|
   | AMF-UE-NGAP-ID | 282 → 213 | 171 → 113 |
-  | NAS-PDU, 60 octets | 1,093 → 214 | 126 → 74 |
-  | NAS-PDU, 300 octets | 1,123 → 272 | 142 → 89 |
+  | NAS-PDU, 60 octets | about 1,000 → 214 | 126 → 74 |
+  | NAS-PDU, 300 octets | about 1,000 → 272 | 142 → 89 |
   | AMFName | 752 → 395 | 610 → 455 |
   | GUAMI | 465 → 243 | 276 → 168 |
   | UserLocationInformationNR | 1,284 → 297 | 336 → 276 |
@@ -52,7 +53,11 @@ All notable changes to `oxirush-aper` are recorded here.
   and decoded again. The bindings no longer hold code for this, and a program with the
   trees of NGAP is about 450 KB smaller.
 - The bindings read and write the extension bit and the presence bits of a SEQUENCE as
-  one number. Generate them again to get this.
+  one number. Generate them again to get this. The generator refuses a SEQUENCE with an
+  extension marker and 64 members that may be absent, which it accepted: the marker is
+  the 65th bit.
+- `Reader::octet_array` of two octets reads nothing when only one is left. It read that
+  octet before the error.
 - The feature `inspect` takes oxirush-utils 0.6.
 - A reader takes three encodings that it refused, and notes each as a new `Fault`:
   the bitmap of 64 extension additions or fewer with its length in the form of more
@@ -74,6 +79,11 @@ All notable changes to `oxirush-aper` are recorded here.
   `RootAsExtension` (X.691 §13.1, §16.6, §17.3, §30.4): an INTEGER, an OCTET STRING, a
   BIT STRING and a known-multiplier character string. The reader took them without a
   fault, so `decode_strict` took them; it now refuses them.
+
+### Removed
+
+- `check::deviations`, `check::structure_deviations` and `check::Wrong`, which were hidden
+  from the documentation. `check()` and `check_structure()` of a PDU report the same.
 
 ## 0.4.0 - 2026-11-16
 
