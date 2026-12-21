@@ -35,13 +35,13 @@ built with, Go 1.26 for free5GC, and Python 3 with venv. Every operation of ever
 implementation runs once a round, in turns, --rounds rounds (10 by default), so that a
 busy moment of the machine falls on all of them: a figure is the median of the rounds,
 results.json has the lowest and the highest time beside it, and a ratio is given only
-where the times of the two do not overlap. Each run of an operation is on one core
-(--core, 2 by default). --rounds 0 builds the programs and measures nothing; --continue
-builds nothing, and adds its rounds to those of results.json. --perf is the command for
-the cycles and the instructions: `perf` by default, or `sudo -n perf` where
-perf_event_paranoid keeps them from a user, in which case the program runs as the user
-again under perf. The other implementations are not copied into the repository: Open5GS
-is under the AGPL.
+where the times of the two do not overlap and their medians are more than 10 % apart.
+Each run of an operation is on one core (--core, 2 by default). --rounds 0 builds the
+programs and measures nothing; --continue builds nothing, and adds its rounds to those
+of results.json. --perf is the command for the cycles and the instructions: `perf` by
+default, or `sudo -n perf` where perf_event_paranoid keeps them from a user, in which
+case the program runs as the user again under perf. The other implementations are not
+copied into the repository: Open5GS is under the AGPL.
 """
 
 import argparse
@@ -297,7 +297,7 @@ def tables(pdus, results, codecs):
         for operation in ("decode", "encode"):
             of = [results[name][codec][operation] for codec in ["ours", *others]]
             rows.append([f"{operation} ns", *(f"{figures['ns']:,.0f}" for figures in of)])
-            rows.append([f"{operation} ns, the ten rounds",
+            rows.append([f"{operation} ns, lowest to highest",
                          *(f"{figures['low']:,.0f}–{figures['high']:,.0f}" for figures in of)])
             for key, what in (("cycles", "cycles"), ("instructions", "instructions"),
                               ("allocations", "allocations"), ("bytes", "octets allocated")):
