@@ -738,6 +738,20 @@ mod inspect_errors {
     }
 
     #[test]
+    fn the_ies_of_a_message_are_a_list() {
+        for ies in [tree!(7), tree!({"UE-RAN-ID": 7}), Value::Null] {
+            let error = written(ies).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::Value);
+            assert!(
+                error
+                    .to_string()
+                    .starts_with("a tree is {\"message\": NAME, "),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
     fn a_path_into_what_did_not_decode_says_so() {
         // An IE whose identifier has no type keeps its octets in a tree.
         let unknown = tree!([{"65000": {"octets": "c0ffee"}, "criticality": "ignore"}]);

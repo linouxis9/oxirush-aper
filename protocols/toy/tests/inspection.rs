@@ -1159,6 +1159,35 @@ fn what_is_nested_deeper_than_the_inspection_goes_keeps_its_octets() {
 }
 
 #[test]
+fn the_levels_that_the_inspection_decodes_are_counted_through_a_transfer() {
+    // A cause in the extension of a cause, forty times.
+    let mut cause = Cause::misc(CauseMisc::unspecified);
+    for _ in 0..40 {
+        let value = oxirush_toy::encode(&cause).unwrap().into();
+        cause = Cause::choice_Extensions(ProtocolIEField {
+            id: ProtocolIEID(15),
+            criticality: Criticality::Ignore,
+            value,
+        });
+    }
+    let octets = hex::encode(oxirush_toy::encode(&cause).unwrap());
+    let decoded = |path: &str| {
+        let mut tree = setup_request();
+        inspect::insert(
+            &mut tree,
+            path,
+            tree!({"Cause": {"octets": &octets}, "criticality": "ignore"}),
+        )
+        .unwrap();
+        let tree = TOYPDU::from_tree(&tree).unwrap().to_tree();
+        tree.to_string().matches("choice-Extensions").count()
+    };
+    let (message, transfer) = (decoded("/toy/-"), decoded(&format!("{TRANSFER}/-")));
+    // The IEs of the transfer are three levels below those of the message.
+    assert_eq!((message, transfer), (32, 29));
+}
+
+#[test]
 fn a_member_that_is_absent_selects_nothing_and_one_that_its_type_has_not_is_an_error() {
     let tree = release_request().to_tree();
     let select = |path: &str| inspect::select(&tree, path);
