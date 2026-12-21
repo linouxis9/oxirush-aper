@@ -8,15 +8,15 @@ use alloc::vec::Vec;
 use super::errors::__undecodable_ie;
 use super::read::usual;
 use super::{Direction, Field, Message, Pdu, Protocol, Transfer, object_set};
-use crate::check::{Deviation, Wrong, compared};
+use crate::check::{Compared, Deviation, LARGEST_SET, Wrong};
 use crate::{
     Criticality, Decode, Encode, Error, ErrorKind, Faults, Octets, Presence, Reader, Writer,
 };
 
-/// A message of protocol IEs, as [`message_ies`] reads it.
-struct Read<'o, P: Protocol> {
-    /// Its IEs, in their order.
-    ies: Vec<P::Field<'o>>,
+/// A message of protocol IEs, as [`read_message`] reads it.
+struct Read<T> {
+    /// What the caller makes of its IEs.
+    ies: T,
     /// What of the message is in another form than the one that X.691 gives it, around
     /// the values of its IEs, when its reader notes it.
     faults: Faults,
@@ -25,11 +25,24 @@ struct Read<'o, P: Protocol> {
     additions: Option<usize>,
 }
 
-/// The protocol IEs of a message, which the ASN.1 has as a SEQUENCE of one container of
-/// protocol IEs, which a later release may add to: the additions are skipped, and the
-/// octet at which they start is noted. With `noting`, the faults of a reader that notes
-/// them too, around the values of its IEs, which are not read here.
-fn message_ies<P: Protocol>(octets: &[u8], noting: bool) -> Result<Read<'_, P>, Error> {
+/// The protocol IEs of a message, in their order.
+fn message_ies<P: Protocol>(octets: &[u8], noting: bool) -> Result<Read<Vec<P::Field<'_>>>, Error> {
+    let list = |reader: &Reader<'_>, count| reader.list(count);
+    read_message::<P, _>(octets, noting, list, |list, ie| list.push(ie))
+}
+
+/// Read a message, which the ASN.1 has as a SEQUENCE of one container of protocol IEs,
+/// which a later release may add to: the additions are skipped, and the octet at which
+/// they start is noted. `start` makes what `each` is given with each IE, from the count of
+/// the IEs. With `noting`, the faults of a reader that notes them too, around the values of
+/// the IEs, which are not read here.
+#[inline(always)]
+fn read_message<'o, P: Protocol, T>(
+    octets: &'o [u8],
+    noting: bool,
+    start: impl FnOnce(&Reader<'o>, usize) -> T,
+    mut each: impl FnMut(&mut T, P::Field<'o>),
+) -> Result<Read<T>, Error> {
     let mut reader = match noting {
         true => Reader::noting(octets),
         false => Reader::new(octets),
@@ -37,19 +50,19 @@ fn message_ies<P: Protocol>(octets: &[u8], noting: bool) -> Result<Read<'_, P>, 
     let extended = reader.bit()?;
     let ies = (|| {
         let count = reader.size(0, 65535)?;
-        let mut list = reader.list(count);
+        let mut ies = start(&reader, count);
         for _ in 0..count {
             // Each IE starts on an octet, as the count before it ends on one.
-            let field = match usual(reader.rest()) {
+            let ie = match usual(reader.rest()) {
                 Some((id, criticality, value, rest)) => {
                     reader.go_to(rest);
                     P::Field::__new(id, criticality, value.into())
                 }
                 None => P::Field::decode(&mut reader)?,
             };
-            list.push(field);
+            each(&mut ies, ie);
         }
-        Ok::<_, Error>(list)
+        Ok::<_, Error>(ies)
     })();
     let ies = ies.map_err(|error| error.in_field("protocol_ies"))?;
     // The container ends on an octet: its count and the value of each IE are aligned.
@@ -264,6 +277,16 @@ pub fn check_structure<'p, X: Pdu<'p>>(pdu: &X) -> Result<Vec<Deviation<X::Proto
 
 /// `check` with the values of the IEs, and `check_structure` without them.
 fn checked<'p, X: Pdu<'p>>(pdu: &X, values: bool) -> Result<Vec<Deviation<X::Protocol>>, Error> {
+    const {
+        let mut sets = <X::Protocol as Protocol>::__OBJECT_SETS;
+        while let [set, rest @ ..] = sets {
+            assert!(match set.ies {
+                Some(ies) => ies.len() <= LARGEST_SET,
+                None => true,
+            });
+            sets = rest;
+        }
+    }
     let (direction, code) = (pdu.direction(), pdu.procedure_code());
     let criticality = pdu.criticality();
     let Some(message) = object_set::<X::Protocol>(direction, code) else {
@@ -325,6 +348,7 @@ fn transfer_checked<'a, T: Transfer<'a>>(
     octets: &[u8],
     values: bool,
 ) -> Result<Vec<Deviation<T::Protocol>>, Error> {
+    const { assert!(T::__OBJECT_SET.len() <= LARGEST_SET) }
     let mut found = Vec::new();
     let checked = container_deviations(T::NAME, T::__OBJECT_SET, octets, values, &mut found);
     checked.map_err(|error| error.decoding(T::NAME))?;
@@ -344,43 +368,53 @@ fn container_deviations<P: Protocol>(
     if octets.is_empty() {
         return Err(Error::new(ErrorKind::Decode, "there are no octets"));
     }
+    // What a later version of the type adds after the container, after the IEs.
+    let added = |additions: Option<usize>| {
+        additions.map(|at| Deviation::ExtensionAdditions { bit: 8 * at })
+    };
+    if !values {
+        let mut compared = Compared::new(set, found);
+        let none = |_: &Reader<'_>, _| ();
+        let read = read_message::<P, _>(octets, false, none, |(), ie| {
+            compared.ie(ie.id(), ie.criticality());
+        })?;
+        compared.end();
+        found.extend(added(read.additions));
+        return Ok(());
+    }
     let Read {
         ies,
         faults,
         additions,
-    } = message_ies::<P>(octets, values)?;
-    let listed = ies.iter().map(|ie| (ie.id(), ie.criticality()));
-    // What a later version of the type adds after the container, after the IEs.
-    let added = additions.map(|at| Deviation::ExtensionAdditions { bit: 8 * at });
-    if !values {
-        compared(set, listed, None, found);
-        found.extend(added);
-        return Ok(());
-    }
+    } = message_ies::<P>(octets, true)?;
     // What of the container itself is in another form than the one of X.691.
     found.extend(faults.iter().map(|noted| Deviation::NotCanonical {
         ie: None,
         fault: noted.fault,
         bit: noted.bit,
     }));
-    // What is wrong with the value of the IE at a position: why it does not decode, as
-    // the macro that extracts it says it, or what of it is outside the root of an
-    // extensible constraint. And what of its encoding is in another form than the one of
-    // X.691.
-    let value = |position: usize| {
-        let ie = &ies[position];
+    // What is wrong with the value of each IE: why it does not decode, as the macro that
+    // extracts it says it, or what of it is outside the root of an extensible constraint.
+    // And what of its encoding is in another form than the one of X.691.
+    let mut compared = Compared::new(set, found);
+    for (position, ie) in ies.iter().enumerate() {
         let (id, criticality) = (ie.id(), ie.criticality());
+        if !compared.ie(id, criticality) {
+            continue;
+        }
         match P::__decodes(id, ie.value()) {
-            None => (None, Faults::default()),
-            Some(Ok((outside, faults))) => (outside.map(Wrong::OutsideRoot), faults),
+            None => {}
+            Some(Ok((outside, faults))) => {
+                compared.value(outside.map(Wrong::OutsideRoot), faults);
+            }
             Some(Err(error)) => {
                 let error = __undecodable_ie::<P>(error, name, id, criticality, position);
-                (Some(Wrong::Undecodable(error)), Faults::default())
+                compared.value(Some(Wrong::Undecodable(error)), Faults::default());
             }
         }
-    };
-    compared(set, listed, Some(&value), found);
-    found.extend(added);
+    }
+    compared.end();
+    found.extend(added(additions));
     Ok(())
 }
 

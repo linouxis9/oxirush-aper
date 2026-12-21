@@ -21,7 +21,6 @@
 //! which they give through [`Diagnostics`]: `oxirush_ngap::Deviation` is
 //! `Deviation<oxirush_ngap::Ngap>`.
 
-use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 
@@ -626,7 +625,8 @@ pub enum Wrong {
 /// presence: those of the IEs in the order of the message, then the
 /// mandatory IEs that are missing in the order of the set. `value` says what is wrong
 /// with the value of the IE at a position, for an IE of the set whose value is not one
-/// of its type, and what of its encoding is in another form than the one of X.691.
+/// of its type, and what of its encoding is in another form than the one of X.691. `set`
+/// has 128 IEs at most.
 #[doc(hidden)]
 pub fn deviations<P: Diagnostics>(
     set: &[(u16, Criticality, Presence)],
@@ -634,84 +634,143 @@ pub fn deviations<P: Diagnostics>(
     value: &dyn Fn(usize) -> (Option<Wrong>, Faults),
     found: &mut Vec<Deviation<P>>,
 ) {
-    compared(set, ies.iter().copied(), Some(value), found)
+    let mut compared = Compared::new(set, found);
+    for (position, (id, criticality)) in ies.iter().enumerate() {
+        if compared.ie(*id, *criticality) {
+            let (wrong, faults) = value(position);
+            compared.value(wrong, faults);
+        }
+    }
+    compared.end();
 }
 
-/// What [`deviations`] adds: with what is wrong with each value, when `value` says it, and
-/// for the container alone otherwise.
-pub(crate) fn compared<P: Diagnostics>(
-    set: &[(u16, Criticality, Presence)],
-    ies: impl Iterator<Item = (u16, Criticality)>,
-    value: Option<&dyn Fn(usize) -> (Option<Wrong>, Faults)>,
-    found: &mut Vec<Deviation<P>>,
-) {
-    let name = P::name;
-    // Where the message has each IE of the set first, and the IE that the set has last
-    // among those that the message had so far.
-    let mut first: Vec<Option<usize>> = vec![None; set.len()];
-    let mut last: Option<usize> = None;
-    for (position, (id, criticality)) in ies.enumerate() {
+/// The IEs of a message as they are read, against the object set of the message: what
+/// [`deviations`] adds, from one IE after the other.
+pub(crate) struct Compared<'c, P: Diagnostics> {
+    set: &'c [(u16, Criticality, Presence)],
+    found: &'c mut Vec<Deviation<P>>,
+    /// The position in the message at which it has each IE of the set first, `NONE`
+    /// before it has the IE. A message has 65535 IEs at most.
+    first: [u16; LARGEST_SET],
+    /// After the IE that the set has last among those that the message had so far.
+    after: usize,
+    /// How many IEs the message had so far.
+    count: usize,
+    /// The last IE.
+    id: u16,
+    criticality: Criticality,
+}
+
+/// How many IEs an object set has at most, so that their positions need no allocation: the
+/// largest of NGAP and of S1AP has 66. `check` and `check_transfer` compile for no protocol
+/// with a larger one.
+pub(crate) const LARGEST_SET: usize = 128;
+
+/// No position of an IE.
+const NONE: u16 = u16::MAX;
+
+impl<'c, P: Diagnostics> Compared<'c, P> {
+    /// A message without an IE yet, against `set`.
+    pub(crate) fn new(
+        set: &'c [(u16, Criticality, Presence)],
+        found: &'c mut Vec<Deviation<P>>,
+    ) -> Self {
+        Self {
+            set,
+            found,
+            first: [NONE; LARGEST_SET],
+            after: 0,
+            count: 0,
+            id: 0,
+            criticality: Criticality::Reject,
+        }
+    }
+
+    /// The next IE of the message. `false` for an IE that the set does not have.
+    #[inline(always)]
+    pub(crate) fn ie(&mut self, id: u16, criticality: Criticality) -> bool {
+        let position = self.count;
+        (self.count, self.id, self.criticality) = (position + 1, id, criticality);
         // A message mostly has its IEs in the order of the set.
-        let (before, after) = set.split_at(last.map_or(0, |last| last + 1));
-        let place =
-            |set: &[(u16, Criticality, Presence)]| set.iter().position(|(known, ..)| *known == id);
-        let ahead = place(after).map(|index| before.len() + index);
-        let Some(index) = ahead.or_else(|| place(before)) else {
-            found.push(Deviation::UnexpectedIe {
+        let mut after = self.set[self.after..].iter();
+        let Some(ahead) = after.position(|(known, ..)| *known == id) else {
+            return self.not_ahead(position);
+        };
+        let index = self.after + ahead;
+        self.first[index] = position as u16;
+        self.after = index + 1;
+        self.assigned(position, index);
+        true
+    }
+
+    /// An IE that the set has before the last one, or not at all.
+    #[cold]
+    #[inline(never)]
+    fn not_ahead(&mut self, position: usize) -> bool {
+        let (id, criticality) = (self.id, self.criticality);
+        let before = &self.set[..self.after];
+        let Some(index) = before.iter().position(|(known, ..)| *known == id) else {
+            self.found.push(Deviation::UnexpectedIe {
                 id,
-                name: name(id),
+                name: P::name(id),
                 position,
                 criticality,
             });
-            continue;
+            return false;
         };
-        let named = || name(id).unwrap_or_default();
-        match (first[index], last) {
-            (Some(first), _) => found.push(Deviation::RepeatedIe {
-                id,
-                name: named(),
-                position,
-                first,
-            }),
-            (None, Some(last)) if index < last => {
-                first[index] = Some(position);
-                let (after, ..) = set[last];
-                found.push(Deviation::OutOfOrder {
+        let name = P::name(id).unwrap_or_default();
+        match self.first[index] {
+            NONE => {
+                self.first[index] = position as u16;
+                let (after, ..) = self.set[self.after - 1];
+                self.found.push(Deviation::OutOfOrder {
                     id,
-                    name: named(),
+                    name,
                     position,
                     after,
-                    after_name: name(after).unwrap_or_default(),
+                    after_name: P::name(after).unwrap_or_default(),
                 });
             }
-            (None, _) => {
-                first[index] = Some(position);
-                last = Some(index);
-            }
-        }
-        let (_, assigned, _) = set[index];
-        if criticality != assigned {
-            found.push(Deviation::IeCriticality {
+            first => self.found.push(Deviation::RepeatedIe {
                 id,
-                name: named(),
+                name,
                 position,
-                criticality,
+                first: first.into(),
+            }),
+        }
+        self.assigned(position, index);
+        true
+    }
+
+    /// Whether the last IE has the criticality that the set assigns it.
+    #[inline(always)]
+    fn assigned(&mut self, position: usize, index: usize) {
+        let (_, assigned, _) = self.set[index];
+        if self.criticality != assigned {
+            self.found.push(Deviation::IeCriticality {
+                id: self.id,
+                name: P::name(self.id).unwrap_or_default(),
+                position,
+                criticality: self.criticality,
                 assigned,
             });
         }
-        let Some(value) = value else {
-            continue;
-        };
-        let (wrong, faults) = value(position);
+    }
+
+    /// What is wrong with the value of the last IE, and what of its encoding is in another
+    /// form than the one of X.691.
+    pub(crate) fn value(&mut self, wrong: Option<Wrong>, faults: Faults) {
+        let (id, criticality, position) = (self.id, self.criticality, self.count - 1);
+        let named = || P::name(id).unwrap_or_default();
         match wrong {
-            Some(Wrong::Undecodable(error)) => found.push(Deviation::UndecodableIe {
+            Some(Wrong::Undecodable(error)) => self.found.push(Deviation::UndecodableIe {
                 id,
                 name: named(),
                 position,
                 criticality,
                 error,
             }),
-            Some(Wrong::OutsideRoot(error)) => found.push(Deviation::OutsideRoot {
+            Some(Wrong::OutsideRoot(error)) => self.found.push(Deviation::OutsideRoot {
                 id,
                 name: named(),
                 position,
@@ -720,19 +779,24 @@ pub(crate) fn compared<P: Diagnostics>(
             }),
             None => {}
         }
-        found.extend(faults.iter().map(|noted| Deviation::NotCanonical {
+        let faults = faults.iter().map(|noted| Deviation::NotCanonical {
             ie: Some((id, named(), position)),
             fault: noted.fault,
             bit: noted.bit,
-        }));
+        });
+        self.found.extend(faults);
     }
-    for ((id, criticality, presence), first) in set.iter().zip(&first) {
-        if *presence == Presence::Mandatory && first.is_none() {
-            found.push(Deviation::MissingIe {
-                id: *id,
-                name: name(*id).unwrap_or_default(),
-                criticality: *criticality,
-            });
+
+    /// The end of the message: the mandatory IEs that it does not have.
+    pub(crate) fn end(self) {
+        for ((id, criticality, presence), first) in self.set.iter().zip(&self.first) {
+            if *presence == Presence::Mandatory && *first == NONE {
+                self.found.push(Deviation::MissingIe {
+                    id: *id,
+                    name: P::name(*id).unwrap_or_default(),
+                    criticality: *criticality,
+                });
+            }
         }
     }
 }
