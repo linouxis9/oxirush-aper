@@ -32,7 +32,7 @@ use oxirush_utils::tree::{self as utils, Map, Reading, Refused, Value};
 
 use super::views::{Within, Written};
 use crate::json::{self, Characters, Form};
-use crate::{Error, ObjectIdentifier, Reader, UNBOUNDED, Writer};
+use crate::{Bits, Error, ObjectIdentifier, Octets, Reader, UNBOUNDED, Writer};
 
 /// A type of the table: the name that ASN.1 gives it, and what it is.
 #[derive(Debug)]
@@ -223,7 +223,8 @@ fn read_type(types: &'static [Type], ty: usize, reader: &mut Reader<'_>) -> Resu
                 0 => 0,
                 count => reader.bits(count)?,
             };
-            let mut tree = Map::with_capacity(members.len());
+            let there = members.len() - optional + present.count_ones() as usize;
+            let mut tree = Map::with_capacity(there);
             let mut position = 0;
             for (name, member) in names.iter().zip(*members) {
                 if member.optional {
@@ -333,6 +334,22 @@ fn number(octets: &[u8], bits: u32) -> Value {
     {
         true => utils::unsigned(read >> padding),
         false => utils::octets(octets),
+    }
+}
+
+/// The octets of a value of the type `ty`, a name for an OCTET STRING, read from
+/// `reader`.
+pub(super) fn read_octets<'a>(
+    types: &'static [Type],
+    ty: usize,
+    reader: &mut Reader<'a>,
+) -> Option<Octets<'a>> {
+    match types[ty].kind {
+        Kind::Alias {
+            field: Field::Octets(lower, upper, extensible),
+            ..
+        } => reader.octet_string(lower, upper, extensible).ok(),
+        _ => None,
     }
 }
 
@@ -551,6 +568,13 @@ impl Walk<'_, '_> {
                 form,
                 secret,
             } => {
+                // A number, without the hexadecimal digits that `json::read_readable` makes
+                // of it, as `read_type` reads one.
+                if let (Some(Form::Number(bits)), Some(number)) = (form, value.as_u64())
+                    && self.number(field, *bits, number)
+                {
+                    return Ok(());
+                }
                 let shown;
                 let value = match form {
                     Some(form) => {
@@ -564,6 +588,41 @@ impl Walk<'_, '_> {
                     false => self.write_field(field, value, reading),
                 }
             }
+        }
+    }
+
+    /// Write `number` as a field of `bits` bits, or of the octets that these bits begin.
+    /// `false`, and nothing is written, when the number or the field is of another size.
+    fn number(&mut self, field: &Field, bits: u32, number: u64) -> bool {
+        if number.checked_shr(bits).is_some_and(|over| over != 0) {
+            return false;
+        }
+        let size = bits.div_ceil(8) as usize;
+        match *field {
+            Field::OctetArray(of) if of == size && size <= 8 => {
+                let octets = (number << (8 * size as u32 - bits)).to_be_bytes();
+                self.octets(&octets[octets.len() - size..]);
+                true
+            }
+            Field::Bits(lower, upper) if lower == upper && upper == bits as usize => {
+                let written = self
+                    .writer
+                    .bits_sized(Bits::low(number, upper), lower, upper);
+                self.wrote(written);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Write an OCTET STRING of one size, which is aligned when it has more than two
+    /// octets (X.691 §17.6).
+    fn octets(&mut self, octets: &[u8]) {
+        match octets.len() > 2 {
+            true => self.writer.octets(octets),
+            false => octets
+                .iter()
+                .for_each(|octet| self.writer.bits((*octet).into(), 8)),
         }
     }
 
@@ -601,12 +660,7 @@ impl Walk<'_, '_> {
             }
             Field::OctetArray(size) => {
                 let octets = reading.octets_sized(value, size)?;
-                match size > 2 {
-                    true => self.writer.octets(&octets),
-                    false => octets
-                        .iter()
-                        .for_each(|octet| self.writer.bits((*octet).into(), 8)),
-                }
+                self.octets(&octets);
             }
             Field::Octets(lower, upper, extensible) => {
                 let octets = reading.octets(value)?;
@@ -633,14 +687,12 @@ impl Walk<'_, '_> {
                     Text::Visible => Characters::Visible,
                     Text::Utf8 => Characters::Utf8,
                 };
-                let text: Cow<'_, str> = json::read_text(reading, value, characters)?;
+                let text = json::characters(reading, value, characters)?;
                 let written = match of {
-                    Text::Printable => self
-                        .writer
-                        .printable_string(&text, lower, upper, extensible),
-                    Text::Visible => self.writer.visible_string(&text, lower, upper, extensible),
+                    Text::Printable => self.writer.printable_string(text, lower, upper, extensible),
+                    Text::Visible => self.writer.visible_string(text, lower, upper, extensible),
                     Text::Utf8 => {
-                        self.writer.utf8_string(&text);
+                        self.writer.utf8_string(text);
                         Ok(())
                     }
                 };
@@ -653,7 +705,7 @@ impl Walk<'_, '_> {
             Field::Named(ty) => match self.pdu {
                 // An IE that a value holds alone, or as an entry of a list.
                 Some(pdu) if pdu.is_ie(ty) => {
-                    pdu.ie(self, ty.into(), value, reading, Within::Ie)?
+                    pdu.ie(self, ty.into(), value, reading, Within::Ie, &mut &[][..])?
                 }
                 _ => self.write_type(ty.into(), value, reading)?,
             },

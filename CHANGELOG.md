@@ -41,6 +41,12 @@ All notable changes to `oxirush-aper` are recorded here.
 - `check` encodes the value of an IE again only when the value uses an extension of its
   type. It takes about 45 % fewer instructions for a PDU of NGAP, and 40 % fewer for one
   of S1AP.
+- `check_structure` takes about 30 % fewer instructions.
+- The tree of a PDU is written and read faster (feature `inspect`): `to_tree` and
+  `from_tree` take about half the instructions for PDUs of NGAP and of S1AP, and
+  allocate less. A value is decoded once to make its tree, where it was decoded, encoded
+  and decoded again. The bindings no longer hold code for this, and a program with the
+  trees of NGAP is about 450 KB smaller.
 - The bindings read and write the extension bit and the presence bits of a SEQUENCE as
   one number. Generate them again to get this.
 - The feature `inspect` takes oxirush-utils 0.6.

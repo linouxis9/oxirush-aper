@@ -28,9 +28,9 @@ use oxirush_utils::tree::{Map, Reading, Refused, Value};
 
 use super::paths::{extended, member_shape, of_a_transfer, written_ie};
 use super::schema::{self, Field, Walk};
-use super::{Protocol, Sent, Shape, Typed, foreign, same_name};
+use super::{Message, Protocol, Sent, Shape, Typed, foreign, same_name};
 use crate::json::{self, hex};
-use crate::{Direction, Error, ErrorKind, Reader, Writer};
+use crate::{Criticality, Decode, Direction, Encode, Error, ErrorKind, Presence, Reader, Writer};
 
 /// How deep in a view an IE or a transfer is still decoded.
 const NESTING: usize = 64;
@@ -155,14 +155,11 @@ impl Protocol {
         }
     }
 
-    /// The functions of the type of the message of a direction and a procedure code. A
-    /// procedure that the specification does not have in that direction has no type of
-    /// its own: its message is read and written as what every message of the protocol
-    /// but the private one is, a container of protocol IEs and nothing else.
-    fn message_typed(&self, direction: Direction, code: u8) -> Typed {
-        let mut messages = self.messages.iter();
-        let message =
-            messages.find(|(set, ..)| set.procedure_code == code && set.direction == direction);
+    /// The functions of the type of a message. A procedure that the specification does not
+    /// have in the direction of the PDU has no message, and no type of its own: what the
+    /// PDU holds is read and written as what every message of the protocol but the private
+    /// one is, a container of protocol IEs and nothing else.
+    fn message_typed(&self, message: Option<&Message>) -> Typed {
         message.map_or_else(self.any_message, |(_, typed, _)| typed())
     }
 
@@ -356,22 +353,6 @@ impl Protocol {
         let value = object.get(field).unwrap_or(&Value::Null);
         Ok(Value::String(hex(&(typed.encode)(value)?).into()))
     }
-
-    /// The name that ASN.1 gives the message of a direction and a procedure code.
-    fn message_name_of(&self, direction: Direction, code: u8) -> Option<&'static str> {
-        let mut messages = self.messages.iter();
-        let message =
-            messages.find(|(set, ..)| set.procedure_code == code && set.direction == direction);
-        message.map(|(set, ..)| set.name)
-    }
-
-    /// The criticality that ASN.1 assigns to the procedure of the message that it names
-    /// `name`.
-    fn message_criticality(&self, name: &str) -> Option<&'static str> {
-        let mut messages = self.messages.iter();
-        let (set, ..) = messages.find(|(set, ..)| same_name(set.name, name))?;
-        Some(set.criticality.name())
-    }
 }
 
 /// The tree of the PDU of `protocol` of a direction, a procedure code and a criticality,
@@ -440,64 +421,48 @@ fn tree_showing(
     // container of the message is read whatever its form: its IEs say theirs.
     // The message in one pass, with the table of the types, where it is a value that
     // writes its octets back: its IEs by name.
-    let typed = protocol.message_typed(direction, code);
-    let ies = (typed.shown)(raw).then(|| {
-        let named = Named {
-            protocol,
-            rows: protocol.containers,
-            shown,
-            alone,
-        };
-        let sent = match protocol.message_shape(direction, code) {
-            Shape::Message(sent) => Some(sent),
-            _ => None,
-        };
-        let read = &mut Reader::new(raw);
-        let message = named.row((typed.row)(), read, 0, sent, Within::Ie).ok()?;
-        let Value::Object(mut message) = message else {
-            return None;
-        };
-        message.shift_remove("protocolIEs")
-    });
-    tree_of(
+    let known = protocol.message(direction, code);
+    let typed = protocol.message_typed(known);
+    let named = Named {
         protocol,
-        direction,
-        code,
-        criticality,
-        ies.flatten(),
-        || hex(raw).into(),
-    )
+        rows: protocol.containers,
+        shown,
+        alone,
+    };
+    let ies = match named.exact(typed, raw, 0, known.map(Sent::of)) {
+        Some(Value::Object(mut message)) => message.shift_remove("protocolIEs"),
+        _ => None,
+    };
+    tree_of(known, direction, code, criticality, ies, || hex(raw).into())
 }
 
-/// The tree of the PDU of `protocol` of a direction, a procedure code and a criticality,
-/// whose message has the entries `ies` of a view, or the octets that `octets` gives.
+/// The tree of the PDU of a direction, a procedure code and a criticality, whose message is
+/// `known` when the tables have it, with the entries `ies` of a view, or the octets that
+/// `octets` gives.
 fn tree_of(
-    protocol: &'static Protocol,
+    known: Option<&Message>,
     direction: Direction,
     code: u8,
     criticality: Value,
     ies: Option<Value>,
     octets: impl FnOnce() -> Value,
 ) -> Value {
-    let name = protocol.message_name_of(direction, code);
-    let mut tree = Map::new();
-    match name {
-        Some(name) => {
-            tree.insert("message".into(), name.into());
-        }
+    let mut tree = Map::with_capacity(4);
+    match known {
+        Some((set, ..)) => tree.push("message".into(), set.name.into()),
         None => {
-            tree.insert("procedure_code".into(), code.into());
-            tree.insert("direction".into(), direction.name().into());
+            tree.push("procedure_code".into(), code.into());
+            tree.push("direction".into(), direction.name().into());
         }
     }
     let ies = ies.filter(Value::is_array);
     match ies {
-        Some(ies) => tree.insert("ies".into(), ies),
-        None => tree.insert("octets".into(), octets()),
-    };
-    let assigned = name.and_then(|name| protocol.message_criticality(name));
+        Some(ies) => tree.push("ies".into(), ies),
+        None => tree.push("octets".into(), octets()),
+    }
+    let assigned = known.map(|(set, ..)| set.criticality.name());
     if assigned.is_none() || criticality.as_str() != assigned {
-        tree.insert("criticality".into(), criticality);
+        tree.push("criticality".into(), criticality);
     }
     Value::Object(tree)
 }
@@ -531,7 +496,8 @@ fn message_octets(
     mut message: Value,
 ) -> Result<Vec<u8>, Error> {
     protocol.collapse(&mut message, "", 0, protocol.message_shape(direction, code))?;
-    (protocol.message_typed(direction, code).encode)(&message)
+    let known = protocol.message(direction, code);
+    (protocol.message_typed(known).encode)(&message)
 }
 
 /// The parts of the PDU of `protocol` that a tree writes: a message by its name, or by
@@ -556,17 +522,20 @@ pub fn tree_parts(protocol: &'static Protocol, tree: &Value) -> Result<Parts, Er
         "octets",
         "criticality",
     ];
-    if let Some(other) = written
-        .keys()
-        .find(|key| !MEMBERS.iter().any(|known| same_name(known, key)))
-    {
-        return Err(Error::new(
-            ErrorKind::Value,
-            format!("{other:?} is no member of a tree: {FORM}"),
-        ));
-    }
     // A member is read however its name is written, and is written once.
-    for known in MEMBERS {
+    let (mut members, mut twice) = ([None; MEMBERS.len()], false);
+    for (key, value) in written {
+        let exact = MEMBERS.iter().position(|known| *known == key);
+        let found = exact.or_else(|| MEMBERS.iter().position(|known| same_name(known, key)));
+        let Some(at) = found else {
+            return Err(Error::new(
+                ErrorKind::Value,
+                format!("{key:?} is no member of a tree: {FORM}"),
+            ));
+        };
+        twice |= members[at].replace(value).is_some();
+    }
+    for known in MEMBERS.iter().filter(|_| twice) {
         let mut spellings = written.keys().filter(|key| same_name(known, key));
         if let (Some(first), Some(second)) = (spellings.next(), spellings.next()) {
             return Err(Error::new(
@@ -577,25 +546,19 @@ pub fn tree_parts(protocol: &'static Protocol, tree: &Value) -> Result<Parts, Er
             ));
         }
     }
-    let member = |name: &str| {
-        let mut members = written.iter();
-        members
-            .find(|(key, _)| same_name(key, name))
-            .map(|(_, value)| value)
-    };
-    let (direction, code, name) = match member("message") {
+    let [message, code, direction, ies, octets, criticality] = members;
+    let (direction, code, known) = match message {
         Some(name) => {
             let name = name.as_str().ok_or_else(form)?;
-            let mut messages = protocol.messages.iter();
-            let message = messages.find(|(set, ..)| same_name(set.name, name));
-            let (set, ..) = message.ok_or_else(|| {
+            let message = protocol.message_named(name);
+            let message = message.ok_or_else(|| {
                 let nearest = protocol.nearest_message(name);
                 Error::new(
                     ErrorKind::UnknownMessage,
                     format!("{name:?} is not a message of {}{nearest}", protocol.name),
                 )
             })?;
-            if member("procedure_code").or(member("direction")).is_some() {
+            if code.or(direction).is_some() {
                 return Err(Error::new(
                     ErrorKind::Value,
                     format!(
@@ -604,20 +567,22 @@ pub fn tree_parts(protocol: &'static Protocol, tree: &Value) -> Result<Parts, Er
                     ),
                 ));
             }
-            (set.direction, set.procedure_code, Some(set.name))
+            let (set, ..) = message;
+            (set.direction, set.procedure_code, Some(message))
         }
         None => {
             const UNKNOWN: &str = "a procedure that the protocol does not have is written by \
                                    its procedure_code, a number from 0 to 255, and its \
                                    direction";
-            let code = member("procedure_code").and_then(Value::as_u64);
+            let code = code.and_then(Value::as_u64);
             let code = code.and_then(|code| u8::try_from(code).ok());
-            let direction = member("direction").and_then(Value::as_str);
+            let direction = direction.and_then(Value::as_str);
             let (Some(code), Some(direction)) = (code, direction) else {
                 return Err(Error::new(ErrorKind::Value, format!("{FORM}; {UNKNOWN}")));
             };
             let direction = direction_of(direction)?;
-            if let Some(name) = protocol.message_name_of(direction, code) {
+            if let Some((set, ..)) = protocol.message(direction, code) {
+                let name = set.name;
                 return Err(Error::new(
                     ErrorKind::Value,
                     format!(
@@ -629,8 +594,8 @@ pub fn tree_parts(protocol: &'static Protocol, tree: &Value) -> Result<Parts, Er
             (direction, code, None)
         }
     };
-    let assigned = name.and_then(|name| protocol.message_criticality(name));
-    let criticality = match (member("criticality"), assigned) {
+    let assigned = known.map(|(set, ..)| set.criticality.name());
+    let criticality = match (criticality, assigned) {
         (Some(criticality), _) => criticality.clone(),
         (None, Some(assigned)) => assigned.into(),
         (None, None) => {
@@ -643,12 +608,13 @@ pub fn tree_parts(protocol: &'static Protocol, tree: &Value) -> Result<Parts, Er
             ));
         }
     };
-    let message = match (member("ies"), member("octets")) {
+    let message = match (ies, octets) {
         (Some(listed), None) if listed.is_array() => {
-            let sent = name.and_then(|name| protocol.sent(|_, _, known| known == name));
+            let sent = known.map(Sent::of);
             // The message in one pass, where the tree writes it; otherwise through its
             // view, which says why it does not.
-            let written = Written::message(protocol, direction, code, sent, listed);
+            let typed = protocol.message_typed(known);
+            let written = Written::message(protocol, typed, sent, listed);
             let viewed = || {
                 let mut message = Map::new();
                 let entries = protocol.written(listed, Shape::Ies(sent), 0)?;
@@ -681,18 +647,9 @@ pub fn tree_parts(protocol: &'static Protocol, tree: &Value) -> Result<Parts, Er
 #[doc(hidden)]
 pub fn message_in_one_pass(protocol: &'static Protocol, tree: &Value) -> Option<Vec<u8>> {
     let name = tree.get("message")?.as_str()?;
-    let (set, ..) = protocol
-        .messages
-        .iter()
-        .find(|(set, ..)| same_name(set.name, name))?;
-    let sent = protocol.sent(|_, _, known| known == set.name);
-    Written::message(
-        protocol,
-        set.direction,
-        set.procedure_code,
-        sent,
-        tree.get("ies")?,
-    )
+    let message = protocol.message_named(name)?;
+    let typed = protocol.message_typed(Some(message));
+    Written::message(protocol, typed, Some(Sent::of(message)), tree.get("ies")?)
 }
 
 /// The tree of a view of a PDU of `protocol` whose values another implementation wrote in
@@ -720,8 +677,8 @@ pub fn tree_of_jer(protocol: &'static Protocol, view: &Value) -> Result<Value, E
     protocol.from_jer(&mut message, shape);
     let ies = message.get("protocolIEs").cloned();
     // The IEs of the view, by name.
-    let name = protocol.message_name_of(direction, code);
-    let sent = name.and_then(|name| protocol.sent(|_, _, known| known == name));
+    let known = protocol.message(direction, code);
+    let sent = known.map(Sent::of);
     let named = ies
         .clone()
         .filter(Value::is_array)
@@ -731,14 +688,9 @@ pub fn tree_of_jer(protocol: &'static Protocol, view: &Value) -> Result<Value, E
         None => hex(&message_octets(protocol, direction, code, message)?).into(),
     };
     let criticality = view["criticality"].clone();
-    Ok(tree_of(
-        protocol,
-        direction,
-        code,
-        criticality,
-        named,
-        || octets,
-    ))
+    Ok(tree_of(known, direction, code, criticality, named, || {
+        octets
+    }))
 }
 
 // ── The tree of a PDU in one pass ───────────────────────────────────────────
@@ -794,12 +746,63 @@ struct Named<'s> {
     alone: bool,
 }
 
+/// The greatest identifier of an IE.
+const IDS: u64 = 65535;
+
 /// How deep the IEs of a message are read in the view of its PDU: the message is a
 /// SEQUENCE (0), its container a member of it (1), and each IE an entry of the
 /// container (2).
 const MESSAGE_IES: usize = 2;
 
 impl Named<'_> {
+    /// The tree of the value of the type `typed` that `octets` are, `depth` deep in the
+    /// view of the PDU: `None` for octets that are no value of the type, and for those that
+    /// the value does not write back. `sent` is the message whose IEs a container of the
+    /// type holds.
+    fn exact(
+        &self,
+        typed: Typed,
+        octets: &[u8],
+        depth: usize,
+        sent: Option<Sent>,
+    ) -> Option<Value> {
+        let row = (typed.row)();
+        self.read_exactly(typed, octets, |reader| {
+            self.row(row, reader, depth, sent, Within::Ie).ok()
+        })
+    }
+
+    /// What `read` reads from `octets`, when they are a value of the type `typed` that
+    /// writes them back.
+    ///
+    /// A value without a fault, and without the extension form in it, writes the octets
+    /// that it was read from. Another one is written to know.
+    fn read_exactly<'o, T>(
+        &self,
+        typed: Typed,
+        octets: &'o [u8],
+        read: impl FnOnce(&mut Reader<'o>) -> Option<T>,
+    ) -> Option<T> {
+        if octets.is_empty() {
+            return None;
+        }
+        let mut reader = Reader::noting(octets);
+        let value = read(&mut reader)?;
+        reader.finish();
+        let types = self.protocol.schema;
+        let row = (typed.row)();
+        let exact = (reader.faults().is_empty() && !reader.later())
+            || schema::tree(types, row, octets)
+                .and_then(|tree| schema::write(types, row, &tree))
+                .is_ok_and(|written| written == octets);
+        // As the typed decoder and the typed encoder have it.
+        debug_assert_eq!(
+            (typed.decode)(octets).is_ok_and(|(_, exact, _)| exact),
+            exact
+        );
+        exact.then_some(value)
+    }
+
     /// The tree of a value of the row `row`, `depth` deep in the view of the PDU, read
     /// from `reader`. `sent` is the message whose IEs a container of the row holds.
     fn row(
@@ -827,7 +830,8 @@ impl Named<'_> {
                     0 => 0,
                     count => reader.bits(count)?,
                 };
-                let mut tree = Map::with_capacity(members.len());
+                let there = members.len() - optional + present.count_ones() as usize;
+                let mut tree = Map::with_capacity(there);
                 let mut position = 0;
                 for (name, member) in names.iter().zip(*members) {
                     if member.optional {
@@ -994,14 +998,16 @@ impl Named<'_> {
                 "a field of IEs has no additions",
             ));
         }
-        let [id, criticality, value] = members else {
+        // The identifier and the criticality of each protocol of the family are of the
+        // same types.
+        let [_, _, value] = members else {
             return Err(Error::new(
                 ErrorKind::Value,
                 "a field of IEs has three members",
             ));
         };
-        let id = schema::read_field(types, &id.ty, reader)?;
-        let criticality = schema::read_field(types, &criticality.ty, reader)?;
+        let id = reader.unsigned(0, IDS, false)? as u16;
+        let criticality = Criticality::decode(reader)?;
         let Field::Open = value.ty else {
             return Err(Error::new(
                 ErrorKind::Value,
@@ -1009,8 +1015,6 @@ impl Named<'_> {
             ));
         };
         let octets = reader.open_type()?;
-        let id = id.as_u64().and_then(|id| u16::try_from(id).ok());
-        let id = id.ok_or_else(|| Error::new(ErrorKind::Value, "an IE has its identifier"))?;
         let protocol = self.protocol;
         let name: alloc::borrow::Cow<'static, str> = match protocol.ie_name_of(id) {
             Some(name) => name.into(),
@@ -1035,38 +1039,23 @@ impl Named<'_> {
                 None => (protocol.ie_typed)(id).ok(),
             },
         };
-        let value = match typed {
-            Some(typed) if (typed.shown)(&octets) => {
-                let read = &mut Reader::new(&octets);
-                match (protocol.ie_contents)(id) {
-                    // An OCTET STRING (CONTAINING ...): the value that it contains, or the
-                    // octets of the IE when they are no value that writes them back.
-                    Some(contents) => {
-                        let row = Field::Named((typed.row)() as u16);
-                        let contained = schema::read_field(types, &row, read).ok();
-                        let contained = contained.and_then(|value| json::unhex(value.as_str()?));
-                        match contained {
-                            Some(contained) if (contents.shown)(&contained) => {
-                                let read = &mut Reader::new(&contained);
-                                let value =
-                                    self.row((contents.row)(), read, depth + 2, None, Within::Ie);
-                                value.unwrap_or_else(|_| octets_alone(&octets))
-                            }
-                            _ => octets_alone(&octets),
-                        }
-                    }
-                    None => {
-                        let value = self.row((typed.row)(), read, depth + 1, None, Within::Ie);
-                        value.unwrap_or_else(|_| octets_alone(&octets))
-                    }
-                }
+        let value = typed.and_then(|typed| match (protocol.ie_contents)(id) {
+            // An OCTET STRING (CONTAINING ...): the value that it contains, or the octets
+            // of the IE when they are no value that writes them back.
+            Some(contents) => {
+                let row = (typed.row)();
+                let contained = self.read_exactly(typed, &octets, |reader| {
+                    schema::read_octets(types, row, reader)
+                })?;
+                self.exact(contents, &contained, depth + 2, None)
             }
-            _ => octets_alone(&octets),
-        };
+            None => self.exact(typed, &octets, depth + 1, None),
+        });
+        let value = value.unwrap_or_else(|| octets_alone(&octets));
         let mut shown = Map::with_capacity(2);
         shown.push(name, value);
-        if criticality.as_str() != protocol.assigned(within.shape(), id) {
-            shown.push("criticality".into(), criticality);
+        if protocol.assigned(within.shape(), id) != Some(criticality) {
+            shown.push("criticality".into(), criticality.name().into());
         }
         Ok(Value::Object(shown))
     }
@@ -1074,16 +1063,8 @@ impl Named<'_> {
     /// The value that the octets of a transfer contain, `depth` deep in the view, or the
     /// octets when they are none that writes them back.
     fn contained(&self, octets: &[u8], typed: Option<Typed>, depth: usize) -> Value {
-        match typed {
-            Some(typed) if (typed.shown)(octets) => {
-                let read = &mut Reader::new(octets);
-                match self.row((typed.row)(), read, depth + 1, None, Within::Ie) {
-                    Ok(value) => value,
-                    Err(_) => octets_alone(octets),
-                }
-            }
-            _ => octets_alone(octets),
-        }
+        let value = typed.and_then(|typed| self.exact(typed, octets, depth + 1, None));
+        value.unwrap_or_else(|| octets_alone(octets))
     }
 }
 
@@ -1099,6 +1080,8 @@ fn octets_alone(octets: &[u8]) -> Value {
 /// How deep the members of the values of a message are written in one pass: what is
 /// deeper is written through the view of the tree, which says how deep it goes.
 const ONE_PASS: usize = 64;
+/// The octets that are reserved for a message, or for a transfer in it.
+const ROOM: usize = 128;
 
 /// The writing of the message of a PDU from its tree in one pass, with the table of the
 /// types: the IEs of each container by name, and each transfer as its decoded value. It
@@ -1115,18 +1098,17 @@ pub(super) struct Written {
 }
 
 impl Written {
-    /// The octets of the message of a direction and a procedure code of `protocol`,
-    /// `sent` where the tables have it, whose IEs are `listed` in a tree; `None` for a
+    /// The octets of the message of the type `typed` of `protocol`, `sent` where the tables
+    /// have it, whose IEs are `listed` in a tree; `None` for a
     /// tree that the view writes otherwise, or does not write.
     fn message(
         protocol: &'static Protocol,
-        direction: Direction,
-        code: u8,
+        typed: Typed,
         sent: Option<Sent>,
         listed: &Value,
     ) -> Option<Vec<u8>> {
         let types = protocol.schema;
-        let row = (protocol.message_typed(direction, code).row)();
+        let row = (typed.row)();
         // A message is a container of IEs, which a SEQUENCE has as its one member.
         let schema::Kind::Sequence {
             names: [name],
@@ -1142,7 +1124,7 @@ impl Written {
             message: (row, sent),
             depth: core::cell::Cell::new(0),
         };
-        let mut octets = Vec::new();
+        let mut octets = Vec::with_capacity(ROOM);
         let mut failed = None;
         let mut writer = Writer::new(&mut octets);
         let wrote = oxirush_utils::tree::read(listed, name, |listed, reading| {
@@ -1254,15 +1236,22 @@ impl Written {
         let written = walk.writer.size(entries.len(), lower, upper);
         walk.wrote(written);
         let row = usize::from(*field);
+        // The IEs of the object set after the last one that the message had.
+        let mut after = match within {
+            Within::Ies(Some(sent)) => sent.ies,
+            _ => &[],
+        };
         reading.list(value, |entry, reading| {
-            self.ie(walk, row, entry, reading, within)
+            self.ie(walk, row, entry, reading, within, &mut after)
         })?;
         Ok(())
     }
 
     /// Write `entry`, the IE of a field of the row `row` within `within`, as a tree
     /// writes it: its name with its value, or with its `octets`, and its criticality
-    /// beside them when it is not the one that the tables assign.
+    /// beside them when it is not the one that the tables assign. `after` is the part of
+    /// the object set of the message where the IE is mostly found, which becomes the part
+    /// after it.
     pub(super) fn ie(
         &self,
         walk: &mut Walk<'_, '_>,
@@ -1270,11 +1259,12 @@ impl Written {
         entry: &Value,
         reading: &mut Reading,
         within: Within,
+        after: &mut &'static [(u16, Criticality, Presence)],
     ) -> Result<(), Refused> {
         let protocol = self.protocol;
         let types = protocol.schema;
         let schema::Kind::Sequence {
-            members: [id_field, criticality_field, _],
+            members: [_, criticality_field, _],
             extensible,
             ..
         } = &types[row].kind
@@ -1291,23 +1281,35 @@ impl Written {
         let (Some((name, value)), None) = (members.next(), members.next()) else {
             return Err(refused(reading));
         };
-        let id = match name.parse::<u16>() {
-            Ok(id) => Some(id),
-            Err(_) => (protocol.ie_id)(name),
-        };
-        let Some(id) = id else {
-            return Err(refused(reading));
+        // A tree mostly has the IEs of a message in the order of its object set, by the
+        // names of ASN.1.
+        let mut set = after.iter();
+        let known = set.find(|(id, ..)| protocol.ie_name_of(*id) == Some(name));
+        let (id, assigned) = match known {
+            Some((id, criticality, _)) => {
+                *after = set.as_slice();
+                (*id, Some(*criticality))
+            }
+            None => {
+                let id = match name.parse::<u16>() {
+                    Ok(id) => Some(id),
+                    Err(_) => (protocol.ie_id)(name),
+                };
+                let id = id.ok_or_else(|| refused(reading))?;
+                (id, protocol.assigned(within.shape(), id))
+            }
         };
         if *extensible {
             walk.writer.bit(false);
         }
-        walk.write_field(&id_field.ty, &Value::from(id), reading)?;
+        let written_id = walk.writer.unsigned(id.into(), 0, IDS, false);
+        walk.wrote(written_id);
         match written.get("criticality") {
             Some(criticality) => walk.write_field(&criticality_field.ty, criticality, reading)?,
             None => {
-                let assigned = protocol.assigned(within.shape(), id);
                 let assigned = assigned.ok_or_else(|| refused(reading))?;
-                self.enumerated(walk, &criticality_field.ty, assigned, reading)?;
+                let written = assigned.encode(walk.writer);
+                walk.wrote(written);
             }
         }
         // The octets of the IE as they are sent.
@@ -1430,7 +1432,7 @@ impl Written {
                 None => Err(refused(reading)),
             };
         }
-        let mut octets = Vec::new();
+        let mut octets = Vec::with_capacity(ROOM);
         let mut writer = Writer::new(&mut octets);
         let mut inner = Walk {
             types: self.protocol.schema,
@@ -1443,31 +1445,6 @@ impl Written {
             octets.push(0);
         }
         Ok(octets)
-    }
-
-    /// Write `name`, the name of a value of the ENUMERATED of `field`.
-    fn enumerated(
-        &self,
-        walk: &mut Walk<'_, '_>,
-        field: &Field,
-        name: &str,
-        reading: &mut Reading,
-    ) -> Result<(), Refused> {
-        let Field::Named(row) = *field else {
-            return Err(refused(reading));
-        };
-        let schema::Kind::Enumerated {
-            names,
-            root,
-            extensible,
-        } = &self.protocol.schema[usize::from(row)].kind
-        else {
-            return Err(refused(reading));
-        };
-        let index = names.iter().position(|known| *known == name);
-        let index = index.ok_or_else(|| refused(reading))?;
-        walk.writer.index(index as u64, *root, *extensible);
-        Ok(())
     }
 }
 

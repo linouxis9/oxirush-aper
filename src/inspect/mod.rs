@@ -73,9 +73,6 @@ pub struct Typed {
     pub decode: fn(&[u8]) -> Result<Decoded, Error>,
     /// The octets of the value of the type that the JSON form writes.
     pub encode: fn(&Value) -> Result<Vec<u8>, Error>,
-    /// Whether octets are a value of the type that encodes back to them, which a tree
-    /// shows as its value: the typed decoder reads them, and they come back.
-    pub shown: fn(&[u8]) -> bool,
     /// The row of the type in the table of the types of the protocol.
     pub row: fn() -> usize,
 }
@@ -319,13 +316,24 @@ impl Protocol {
     }
 }
 
-/// A message, as the paths need it: the name that ASN.1 gives it, the name of its type
+/// A message, as the paths need it: the name that ASN.1 gives it, the path of its type
 /// in the bindings, and the IEs of its object set.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sent {
     pub(crate) name: &'static str,
     pub(crate) ty: &'static str,
     pub(crate) ies: &'static [(u16, crate::Criticality, crate::Presence)],
+}
+
+impl Sent {
+    /// The message as its tables have it.
+    pub(crate) fn of((set, _, ty): &Message) -> Self {
+        Self {
+            name: set.name,
+            ty,
+            ies: set.ies.unwrap_or_default(),
+        }
+    }
 }
 
 /// A member of a SEQUENCE or an alternative of a CHOICE: the name that ASN.1 gives it,

@@ -22,10 +22,6 @@ macro_rules! __typed {
             let row = *ROW.get_or_init(crate::inspect::row::<$type>);
             crate::inspect::__encode_typed(row, value)
         }
-        #[allow(clippy::needless_lifetimes)]
-        fn shown<'a>(raw: &'a [u8]) -> bool {
-            crate::inspect::__shown_typed::<$type>(raw)
-        }
         #[allow(clippy::needless_lifetimes, clippy::extra_unused_lifetimes)]
         fn row<'a>() -> usize {
             *ROW.get_or_init(crate::inspect::row::<$type>)
@@ -33,7 +29,6 @@ macro_rules! __typed {
         $crate::inspect::Typed {
             decode,
             encode,
-            shown,
             row,
         }
     }};
@@ -170,14 +165,15 @@ macro_rules! __inspect {
             // The letters of the name, on the stack for a name of the length that an IE has:
             // the longest has 51 of them.
             let mut short = [0; 64];
+            if name.len() > short.len() {
+                let long: Vec<u8> = letters(name).collect();
+                return found_ie(&long);
+            }
+            // Each byte is written, and the next one over it when it is no letter.
             let mut length = 0;
-            for letter in letters(name) {
-                let Some(place) = short.get_mut(length) else {
-                    let long: Vec<u8> = letters(name).collect();
-                    return found_ie(&long);
-                };
-                *place = letter;
-                length += 1;
+            for byte in name.bytes() {
+                short[length] = byte.to_ascii_lowercase();
+                length += usize::from(byte.is_ascii_alphanumeric());
             }
             found_ie(&short[..length])
         }
@@ -395,13 +391,6 @@ macro_rules! __inspect {
                 false => $crate::decode_strict::<T>(raw).err(),
             };
             Ok((walked(true)?, exact, refused))
-        }
-
-        /// Whether the octets `raw` are a value of the type `T` that encodes back to them, which
-        /// a tree shows as its value.
-        pub(crate) fn __shown_typed<'a, T: Decode<'a> + Encode>(raw: &'a [u8]) -> bool {
-            let read: Result<T, Error> = $crate::decode(raw);
-            read.is_ok_and(|value| $crate::encode(&value).is_ok_and(|octets| octets == raw))
         }
 
         /// The octets of the value of the type of the row `row` that `value` writes in its JSON

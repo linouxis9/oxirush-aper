@@ -285,25 +285,21 @@ fn ie_typed(id: u16) -> Result<Typed, Error> {
         18 => Ok(Typed {
             decode: octets_decode,
             encode: octets_encode,
-            shown: |raw| shown(octets_decode(raw)),
             row: no_row,
         }),
         21 | 22 => Ok(Typed {
             decode: payload_decode,
             encode: payload_encode,
-            shown: |raw| shown(payload_decode(raw)),
             row: no_row,
         }),
         20 => Ok(Typed {
             decode: items_decode,
             encode: items_encode,
-            shown: |raw| shown(items_decode(raw)),
             row: no_row,
         }),
         30 => Ok(Typed {
             decode: item_decode,
             encode: item_encode,
-            shown: |raw| shown(item_decode(raw)),
             row: no_row,
         }),
         _ => Err(Error::new(
@@ -316,10 +312,6 @@ fn ie_typed(id: u16) -> Result<Typed, Error> {
 // ── The codecs ──────────────────────────────────────────────────────────────
 
 /// Whether a codec of the toy protocol reads octets as a value that writes them back.
-fn shown(decoded: Result<inspect::Decoded, Error>) -> bool {
-    decoded.is_ok_and(|(_, exact, refused)| exact && refused.is_none())
-}
-
 /// The codecs of the toy protocol are written by hand, and have no row in a table of
 /// types: the trees that the tests read are written as they are.
 fn no_row() -> usize {
@@ -424,7 +416,6 @@ fn ies_typed() -> Typed {
     Typed {
         decode: ies_decode,
         encode: ies_encode,
-        shown: |raw| shown(ies_decode(raw)),
         row: no_row,
     }
 }
@@ -447,7 +438,6 @@ fn release_typed() -> Typed {
     Typed {
         decode: release_decode,
         encode: release_encode,
-        shown: |raw| shown(release_decode(raw)),
         row: no_row,
     }
 }
@@ -519,7 +509,6 @@ fn cause_typed() -> Typed {
     Typed {
         decode: cause_decode,
         encode: cause_encode,
-        shown: |raw| shown(cause_decode(raw)),
         row: no_row,
     }
 }
@@ -599,7 +588,6 @@ fn holder_typed() -> Typed {
     Typed {
         decode: holder_decode,
         encode: holder_encode,
-        shown: |raw| shown(holder_decode(raw)),
         row: no_row,
     }
 }
@@ -636,7 +624,6 @@ fn private_typed() -> Typed {
     Typed {
         decode: private_decode,
         encode: private_encode,
-        shown: |raw| shown(private_decode(raw)),
         row: no_row,
     }
 }
@@ -869,19 +856,16 @@ mod another_protocol {
             15 => Ok(Typed {
                 decode: item_decode,
                 encode: item_encode,
-                shown: |raw| shown(item_decode(raw)),
                 row: no_row,
             }),
             16 => Ok(Typed {
                 decode: mode_decode,
                 encode: mode_encode,
-                shown: |raw| shown(mode_decode(raw)),
                 row: no_row,
             }),
             40 => Ok(Typed {
                 decode: octets_decode,
                 encode: octets_encode,
-                shown: |raw| shown(octets_decode(raw)),
                 row: no_row,
             }),
             _ => Err(Error::new(

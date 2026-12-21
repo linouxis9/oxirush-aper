@@ -28,8 +28,10 @@ use oxirush_utils::tree::{self, Edit};
 use oxirush_utils::tree::{Map, Value};
 
 use super::views::LOSSY;
-use super::{Kind, Member, Protocol, Sent, Shape, foreign, registered, same_name, type_name};
-use crate::{Direction, Error, ErrorKind};
+use super::{
+    Kind, Member, Message, Protocol, Sent, Shape, foreign, registered, same_name, type_name,
+};
+use crate::{Criticality, Direction, Error, ErrorKind};
 
 /// The member of a message that holds its IEs.
 const IES: &str = "protocolIEs";
@@ -99,14 +101,20 @@ impl Protocol {
         self.ie_names.get(usize::from(at)).map(|(_, name)| *name)
     }
 
-    /// The message of a direction and a procedure code, or of a name.
-    pub(crate) fn sent(&self, of: impl Fn(Direction, u8, &'static str) -> bool) -> Option<Sent> {
+    /// The message of a direction and a procedure code.
+    pub(super) fn message(&self, direction: Direction, code: u8) -> Option<&'static Message> {
         let mut messages = self.messages.iter();
-        let message = messages.find(|(set, ..)| of(set.direction, set.procedure_code, set.name));
-        message.map(|(set, _, ty)| Sent {
-            name: set.name,
-            ty: type_name(ty),
-            ies: set.ies.unwrap_or_default(),
+        messages.find(|(set, ..)| set.procedure_code == code && set.direction == direction)
+    }
+
+    /// The message that ASN.1 names `name`, however the name is written.
+    pub(super) fn message_named(&self, name: &str) -> Option<&'static Message> {
+        // The name is mostly the one of ASN.1.
+        let mut messages = self.messages.iter();
+        let exact = messages.find(|(set, ..)| set.name == name);
+        exact.or_else(|| {
+            let mut messages = self.messages.iter();
+            messages.find(|(set, ..)| same_name(set.name, name))
         })
     }
 
@@ -187,7 +195,7 @@ impl Protocol {
             Shape::Unknown | Shape::Undecoded | Shape::Foreign(..) | Shape::Pdu(_) => return None,
             // The IEs of the message of a PDU are those of its object set.
             Shape::Message(message) => {
-                let mut members = self.members(Shape::Named(message.ty), entry)?;
+                let mut members = self.members(Shape::Named(type_name(message.ty)), entry)?;
                 for (name, shape, _) in &mut members {
                     if *name == IES {
                         *shape = Shape::Ies(Some(message));
@@ -296,17 +304,17 @@ impl Protocol {
     /// where the tables have it: that of the object set of a message, or of a transfer,
     /// for its IEs, and that of the single containers for an IE that a value holds alone
     /// or as an entry of a list. They have none for the IEs of an extension container.
-    pub(super) fn assigned(&self, container: Shape, id: u16) -> Option<&'static str> {
+    pub(super) fn assigned(&self, container: Shape, id: u16) -> Option<Criticality> {
         match container {
             Shape::Ies(Some(message)) => {
                 let ie = message.ies.iter().find(|(known, ..)| *known == id);
-                ie.map(|(_, criticality, _)| criticality.name())
+                ie.map(|(_, criticality, _)| *criticality)
             }
             Shape::Ie(_) | Shape::List(Shape::Ie(_)) => {
                 let mut items = self.item_criticalities.iter();
                 items
                     .find(|(known, _)| *known == id)
-                    .map(|(_, criticality)| criticality.name())
+                    .map(|(_, criticality)| *criticality)
             }
             _ => None,
         }
@@ -314,8 +322,7 @@ impl Protocol {
 
     /// The message that ASN.1 names `name`, taken as a path takes a name.
     pub(super) fn message_of(&self, name: &str) -> Result<Sent, Error> {
-        let known = self.sent(|_, _, known| same_name(known, name));
-        known.ok_or_else(|| {
+        self.message_named(name).map(Sent::of).ok_or_else(|| {
             Error::new(
                 ErrorKind::UnknownMessage,
                 format!(
@@ -606,8 +613,10 @@ impl Protocol {
     /// The shape of the message of a direction and a procedure code in a view, where
     /// the tables have it.
     pub fn message_shape(&self, direction: Direction, code: u8) -> Shape {
-        let message = self.sent(|of, procedure, _| procedure == code && of == direction);
-        message.map_or(Shape::AnyMessage, Shape::Message)
+        let message = self.message(direction, code);
+        message.map_or(Shape::AnyMessage, |message| {
+            Shape::Message(Sent::of(message))
+        })
     }
 
     /// The shape of octets that carry the type which ASN.1 names `name`, once a view
@@ -706,7 +715,7 @@ impl Protocol {
         let criticality = entry.shift_remove("criticality").unwrap_or_default();
         let mut shown = Map::new();
         shown.insert(name, value);
-        if criticality.as_str() != self.assigned(container, id) {
+        if criticality.as_str() != self.assigned(container, id).map(Criticality::name) {
             shown.insert("criticality".into(), criticality);
         }
         Ok(Value::Object(shown))
@@ -798,7 +807,7 @@ impl Protocol {
             container,
         ) {
             (Some(criticality), ..) => criticality.clone(),
-            (None, Some(criticality), _) => oxirush_utils::tree!(criticality),
+            (None, Some(criticality), _) => oxirush_utils::tree!(criticality.name()),
             (None, None, Shape::Ies(Some(message))) => {
                 return Err(Error::new(
                     ErrorKind::Value,
@@ -923,7 +932,7 @@ fn no_identifier() -> Error {
 ///
 /// An entry that has no identifier.
 pub fn named_ies(protocol: &'static Protocol, message: &str, ies: Value) -> Result<Value, Error> {
-    let message = protocol.sent(|_, _, name| same_name(name, message));
+    let message = protocol.message_named(message).map(Sent::of);
     protocol.by_name(ies, Shape::Ies(message))
 }
 
@@ -935,6 +944,6 @@ pub fn named_ies(protocol: &'static Protocol, message: &str, ies: Value) -> Resu
 /// An entry that is not one IE, the name of no IE, a criticality that is not written
 /// where no table has it, and a tree that nests deeper than 256.
 pub fn listed_ies(protocol: &'static Protocol, message: &str, ies: &Value) -> Result<Value, Error> {
-    let message = protocol.sent(|_, _, name| same_name(name, message));
+    let message = protocol.message_named(message).map(Sent::of);
     protocol.written(ies, Shape::Ies(message), 0)
 }

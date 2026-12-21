@@ -200,7 +200,8 @@ impl Family for Trees<'_> {
     fn start(&self, tree: &Value, _rooted: bool) -> At {
         let message = self.message.or_else(|| {
             let name = tree.get("message").and_then(Value::as_str)?;
-            self.protocol.sent(|_, _, known| known == name)
+            let mut messages = self.protocol.messages.iter();
+            messages.find(|(set, ..)| set.name == name).map(Sent::of)
         });
         At {
             shape: Shape::Pdu(message),
