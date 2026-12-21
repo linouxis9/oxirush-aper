@@ -27,11 +27,10 @@
 //! (10.3.6). These tests are for a tool that sends such a message to see what its peer
 //! does.
 
-use oxirush_toy::aper::check::{Wrong, deviations};
 use oxirush_toy::aper::{decode_strict, decode_with_faults};
 use oxirush_toy::toy::*;
-use oxirush_toy::{Deviation, Direction, Error, ErrorKind, Fault, Faults, Octets, Presence};
-use oxirush_toy::{Ie, Toy, build_toy, ie};
+use oxirush_toy::{Deviation, Direction, Error, ErrorKind, Fault, Faults, Octets};
+use oxirush_toy::{Ie, build_toy, ie};
 
 /// What `check()` reports of `pdu`, which is the same for the PDU that its octets
 /// decode to. With the `inspect` feature, `tree` is the same message written as a
@@ -514,47 +513,79 @@ fn the_extension_additions_of_a_message_are_reported() -> Result<(), Error> {
     Ok(())
 }
 
-/// What `check` reports of the IEs of a message, against an object set of four IEs: the
-/// first and the third are mandatory, and the identifiers are not in their own order.
+/// What `check` reports of the IEs of a RELEASE REQUEST, whose object set has four: the
+/// first three are mandatory.
 mod against_a_set {
     use super::*;
 
-    fn set() -> Vec<(u16, Criticality, Presence)> {
-        vec![
-            (3, Criticality::Reject, Presence::Mandatory),
-            (1, Criticality::Ignore, Presence::Optional),
-            (2, Criticality::Reject, Presence::Mandatory),
-            (4, Criticality::Notify, Presence::Conditional),
-        ]
+    const REJECT: Criticality = Criticality::Reject;
+    const IGNORE: Criticality = Criticality::Ignore;
+    const CORE: u16 = 10;
+    const RAN: u16 = 11;
+    const CAUSE: u16 = 15;
+    const NAS: u16 = 30;
+    const RELEASE: [u8; 3] = [0x00, 2, 0x40];
+    const SETUP: [u8; 3] = [0x00, 1, 0x00];
+
+    /// The message of these IEs whose PDU starts with `head`: the initiating message, the
+    /// code of its procedure and the criticality of that procedure.
+    fn message(
+        head: [u8; 3],
+        ies: &[(u16, Criticality)],
+        value: impl Fn(u16) -> Vec<u8>,
+    ) -> TOYPDU<'static> {
+        let ies = ies.iter().map(|(id, criticality)| ProtocolIEField {
+            id: ProtocolIEID(*id),
+            criticality: *criticality,
+            value: value(*id).into(),
+        });
+        let mut pdu = TOYPDU::decode(&[&head[..], &[0x01, 0x00]].concat())
+            .unwrap()
+            .into_owned();
+        pdu.set_protocol_ies(ProtocolIEContainer(ies.collect()))
+            .unwrap();
+        pdu
+    }
+
+    fn value(id: u16) -> Vec<u8> {
+        match id {
+            CORE | RAN => vec![0x00, 0x01],
+            CAUSE => oxirush_toy::encode(&cause()).unwrap(),
+            _ => vec![0x01, 0x7e],
+        }
     }
 
     /// What a message of these IEs deviates in, when the value of each decodes.
     fn found(ies: &[(u16, Criticality)]) -> Vec<Deviation> {
-        let mut found = Vec::new();
-        deviations::<Toy>(&set(), ies, &|_| (None, Faults::default()), &mut found);
+        let pdu = message(RELEASE, ies, value);
+        let found = pdu.check().unwrap();
+        assert_eq!(pdu.check_structure().unwrap(), found);
         found
     }
 
-    const REJECT: Criticality = Criticality::Reject;
-    const IGNORE: Criticality = Criticality::Ignore;
-    const NOTIFY: Criticality = Criticality::Notify;
-
     #[test]
     fn a_message_as_its_object_set_has_it_deviates_in_nothing() {
-        assert_eq!(found(&[(3, REJECT), (2, REJECT)]), []);
-        assert_eq!(
-            found(&[(3, REJECT), (1, IGNORE), (2, REJECT), (4, NOTIFY)]),
-            []
-        );
+        let mandatory = [(CORE, REJECT), (RAN, REJECT), (CAUSE, IGNORE)];
+        assert_eq!(found(&mandatory), []);
+        let all = [&mandatory[..], &[(NAS, REJECT)]].concat();
+        assert_eq!(found(&all), []);
     }
 
     #[test]
     fn each_deviation_is_told_with_its_ie_and_its_position() {
         // A mandatory IE that is missing, and an optional one is not.
-        let missing = found(&[(3, REJECT)]);
-        assert!(matches!(missing[..], [Deviation::MissingIe { id: 2, .. }]));
-        // An IE that the set does not have: one of the protocol or not.
-        let other = found(&[(3, REJECT), (65000, IGNORE), (2, REJECT)]);
+        let missing = found(&[(CORE, REJECT), (CAUSE, IGNORE)]);
+        assert!(matches!(
+            missing[..],
+            [Deviation::MissingIe { id: RAN, .. }]
+        ));
+        // An IE that the set does not have.
+        let other = found(&[
+            (CORE, REJECT),
+            (65000, IGNORE),
+            (RAN, REJECT),
+            (CAUSE, IGNORE),
+        ]);
         let unexpected = Deviation::UnexpectedIe {
             id: 65000,
             name: None,
@@ -563,33 +594,38 @@ mod against_a_set {
         };
         assert_eq!(other, [unexpected]);
         // An IE that is there twice, whatever is between the two.
-        let twice = found(&[(3, REJECT), (2, REJECT), (3, REJECT)]);
+        let twice = found(&[
+            (CORE, REJECT),
+            (RAN, REJECT),
+            (CAUSE, IGNORE),
+            (CORE, REJECT),
+        ]);
         assert!(matches!(
             twice[..],
             [Deviation::RepeatedIe {
-                id: 3,
-                position: 2,
+                id: CORE,
+                position: 3,
                 first: 0,
                 ..
             }]
         ));
         // Two IEs in the other order: the second is after one that the set has after it.
-        let swapped = found(&[(2, REJECT), (3, REJECT)]);
+        let swapped = found(&[(RAN, REJECT), (CORE, REJECT), (CAUSE, IGNORE)]);
         assert!(matches!(
             swapped[..],
             [Deviation::OutOfOrder {
-                id: 3,
+                id: CORE,
                 position: 1,
-                after: 2,
+                after: RAN,
                 ..
             }]
         ));
         // A criticality that is not the one of the set.
-        let criticality = found(&[(3, REJECT), (2, IGNORE)]);
+        let criticality = found(&[(CORE, REJECT), (RAN, IGNORE), (CAUSE, IGNORE)]);
         assert!(matches!(
             criticality[..],
             [Deviation::IeCriticality {
-                id: 2,
+                id: RAN,
                 position: 1,
                 criticality: IGNORE,
                 assigned: REJECT,
@@ -601,7 +637,12 @@ mod against_a_set {
     #[test]
     fn the_order_is_that_of_the_set_and_leaves_out_what_the_set_does_not_have() {
         // The last IE of the set first: each of the others comes after it.
-        let late = found(&[(4, NOTIFY), (3, REJECT), (1, IGNORE), (2, REJECT)]);
+        let late = found(&[
+            (NAS, REJECT),
+            (CORE, REJECT),
+            (RAN, REJECT),
+            (CAUSE, IGNORE),
+        ]);
         let after: Vec<_> = late
             .iter()
             .map(|deviation| match deviation {
@@ -614,57 +655,61 @@ mod against_a_set {
                 other => panic!("{other}"),
             })
             .collect();
-        assert_eq!(after, [(3, 1, 4), (1, 2, 4), (2, 3, 4)]);
-        // An IE that the set does not have is between two that are in order.
-        let between = found(&[(3, REJECT), (65000, REJECT), (2, REJECT)]);
-        assert!(matches!(between[..], [Deviation::UnexpectedIe { .. }]));
+        assert_eq!(after, [(CORE, 1, NAS), (RAN, 2, NAS), (CAUSE, 3, NAS)]);
+        // The set of a SETUP REQUEST has Areas (26) before NodeName (20).
+        let setup = |ies: &[_]| message(SETUP, ies, value).check_structure().unwrap();
+        assert_eq!(setup(&[(26, REJECT), (20, IGNORE)]), []);
+        assert!(matches!(
+            setup(&[(20, IGNORE), (26, REJECT)])[..],
+            [Deviation::OutOfOrder {
+                id: 26,
+                position: 1,
+                after: 20,
+                ..
+            }]
+        ));
         // A repeated IE is told once, as repeated, and the missing ones come last.
-        let all = found(&[(1, REJECT), (1, IGNORE), (3, REJECT)]);
+        let all = found(&[(RAN, IGNORE), (RAN, REJECT), (CORE, REJECT)]);
         assert!(matches!(
             all[..],
             [
                 Deviation::IeCriticality {
-                    id: 1,
+                    id: RAN,
                     position: 0,
                     ..
                 },
                 Deviation::RepeatedIe {
-                    id: 1,
+                    id: RAN,
                     position: 1,
                     first: 0,
                     ..
                 },
                 Deviation::OutOfOrder {
-                    id: 3,
+                    id: CORE,
                     position: 2,
-                    after: 1,
+                    after: RAN,
                     ..
                 },
-                Deviation::MissingIe { id: 2, .. },
+                Deviation::MissingIe { id: CAUSE, .. },
             ]
         ));
     }
 
     #[test]
     fn a_value_that_does_not_decode_is_told_at_its_position() {
-        let mut found = Vec::new();
-        let error = Error::new(ErrorKind::UndecodableIe, "spoiled");
-        let wrong = std::cell::RefCell::new(Some(error));
-        let value = |position: usize| match position {
-            1 => (
-                wrong.borrow_mut().take().map(Wrong::Undecodable),
-                Faults::default(),
-            ),
-            _ => (None, Faults::default()),
-        };
-        deviations::<Toy>(&set(), &[(3, REJECT), (2, REJECT)], &value, &mut found);
+        let ies = [(CORE, REJECT), (RAN, REJECT), (CAUSE, IGNORE)];
+        let pdu = message(RELEASE, &ies, |id| match id {
+            RAN => Vec::new(),
+            id => value(id),
+        });
         assert!(matches!(
-            found[..],
+            pdu.check().unwrap()[..],
             [Deviation::UndecodableIe {
-                id: 2,
+                id: RAN,
                 position: 1,
                 ..
             }]
         ));
+        assert_eq!(pdu.check_structure().unwrap(), []);
     }
 }

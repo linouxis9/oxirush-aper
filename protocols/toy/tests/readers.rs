@@ -21,7 +21,7 @@
 
 use oxirush_toy::aper::protocol::{Pdu, Source};
 use oxirush_toy::toy::*;
-use oxirush_toy::{Deviation, Direction, Error, ErrorKind, Faults, Octets, build_toy};
+use oxirush_toy::{Deviation, Error, ErrorKind, Octets, build_toy};
 use oxirush_toy::{Ie, extract_toy_ies, ie};
 
 /// A RELEASE REQUEST of UE-Core-ID 42, UE-RAN-ID `ran` and a NAS-PDU `nas`.
@@ -505,20 +505,8 @@ fn the_readers_read_what_the_codec_of_the_container_reads() -> Result<(), Error>
             .map(|nas| nas.unwrap().0.to_vec())
             .collect();
         assert_eq!(read, nas);
-        // The structure that both read is the same.
-        let set =
-            oxirush_toy::aper::protocol::object_set::<oxirush_toy::Toy>(Direction::Initiating, 2);
-        let listed: Vec<_> = (message.protocol_ies.0.iter())
-            .map(|ie| (ie.id.0, ie.criticality))
-            .collect();
-        let mut found = Vec::new();
-        oxirush_toy::aper::check::deviations(
-            set.unwrap().ies.unwrap(),
-            &listed,
-            &|_| (None, Faults::default()),
-            &mut found,
-        );
-        assert_eq!(pdu.check_structure()?, found);
+        // Each value decodes: the check of the structure alone finds the same.
+        assert_eq!(pdu.check_structure()?, pdu.check()?);
     }
     Ok(())
 }

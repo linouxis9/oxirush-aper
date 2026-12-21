@@ -606,12 +606,8 @@ fn items<P: Diagnostics>(deviations: &[Deviation<P>]) -> Option<Vec<P::Item>> {
 }
 
 /// What is wrong with the value of an IE, against the type that the bindings give it.
-///
-/// More variants may come with a later version: a `match` leaves the others to `_`.
-#[doc(hidden)]
 #[derive(Debug)]
-#[non_exhaustive]
-pub enum Wrong {
+pub(crate) enum Wrong {
     /// The octets do not decode: why, as the macro that extracts the IE says it.
     Undecodable(Error),
     /// The value is outside the root of an extensible constraint: the error of an
@@ -619,33 +615,10 @@ pub enum Wrong {
     OutsideRoot(Error),
 }
 
-/// Add to `found` how `ies`, the IEs of a message in their order, each as its identifier
-/// and its criticality, deviate from `set`, the IEs of the object set of that message,
-/// each as its identifier, the criticality that the set assigns it and its
-/// presence: those of the IEs in the order of the message, then the
-/// mandatory IEs that are missing in the order of the set. `value` says what is wrong
-/// with the value of the IE at a position, for an IE of the set whose value is not one
-/// of its type, and what of its encoding is in another form than the one of X.691. `set`
-/// has 128 IEs at most.
-#[doc(hidden)]
-pub fn deviations<P: Diagnostics>(
-    set: &[(u16, Criticality, Presence)],
-    ies: &[(u16, Criticality)],
-    value: &dyn Fn(usize) -> (Option<Wrong>, Faults),
-    found: &mut Vec<Deviation<P>>,
-) {
-    let mut compared = Compared::new(set, found);
-    for (position, (id, criticality)) in ies.iter().enumerate() {
-        if compared.ie(*id, *criticality) {
-            let (wrong, faults) = value(position);
-            compared.value(wrong, faults);
-        }
-    }
-    compared.end();
-}
-
-/// The IEs of a message as they are read, against the object set of the message: what
-/// [`deviations`] adds, from one IE after the other.
+/// The IEs of a message as they are read, against the object set of the message, each as
+/// its identifier, the criticality that the set assigns it and its presence. It adds to
+/// `found` how the IEs deviate from the set, in the order of the message, then the
+/// mandatory IEs that are missing, in the order of the set. A set has 128 IEs at most.
 pub(crate) struct Compared<'c, P: Diagnostics> {
     set: &'c [(u16, Criticality, Presence)],
     found: &'c mut Vec<Deviation<P>>,
