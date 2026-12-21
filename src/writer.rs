@@ -442,13 +442,13 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
-    // Up to two octets, which are not aligned.
+    // The first `count` bits of up to two octets, which are not aligned.
     #[inline(always)]
-    fn short(&mut self, octets: &[u8]) {
+    fn short(&mut self, octets: &[u8], count: usize) {
         let word = octets
             .iter()
             .fold(0, |word, octet| word << 8 | u64::from(*octet));
-        self.bits(word, octets.len() * 8);
+        self.bits(word >> (octets.len() * 8 - count), count);
     }
 
     /// Writes an OCTET STRING of exactly `N` octets.
@@ -456,7 +456,7 @@ impl<'a> Writer<'a> {
     pub fn octet_array<const N: usize>(&mut self, octets: &[u8; N]) {
         match N > 2 {
             true => self.octets(octets),
-            false => self.short(octets),
+            false => self.short(octets, N * 8),
         }
     }
 
@@ -485,7 +485,7 @@ impl<'a> Writer<'a> {
         }
         self.size(octets.len(), lower, upper)?;
         if lower == upper && upper <= 2 {
-            self.short(octets);
+            self.short(octets, upper * 8);
         } else if !octets.is_empty() {
             // An empty string has no padding.
             self.octets(octets);
@@ -659,19 +659,11 @@ impl<'a> Writer<'a> {
             return Ok(());
         }
         if lower == upper && size <= 16 {
-            self.bit_field(bits.as_octets(), size);
+            self.short(bits.as_octets(), size);
         } else {
             self.aligned_bits(bits.as_octets(), size);
         }
         Ok(())
-    }
-
-    // Up to 16 bits, which are not aligned.
-    fn bit_field(&mut self, octets: &[u8], count: usize) {
-        let word = octets
-            .iter()
-            .fold(0, |word, octet| word << 8 | u64::from(*octet));
-        self.bits(word >> (octets.len() * 8 - count), count);
     }
 
     fn bit_string_in_fragments(&mut self, bits: &BitString<'_>) {
@@ -762,9 +754,7 @@ impl<'a> Writer<'a> {
         match (size, aligned) {
             (0, _) => {}
             (_, true) => self.octets(octets),
-            (_, false) => octets
-                .iter()
-                .for_each(|octet| self.bits((*octet).into(), 8)),
+            (_, false) => self.short(octets, size * 8),
         }
         Ok(())
     }

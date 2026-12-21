@@ -253,6 +253,7 @@ impl<'a> Reader<'a> {
             (self.rest, self.octet, self.left) = (rest, *octet, 8 - after);
             return Ok(first << after | u64::from(*octet) >> self.left);
         }
+        // The same for two octets, without the loop of the general function
         if (9..=16).contains(&after)
             && let Some((octets, rest)) = self.rest.split_first_chunk::<2>()
         {
@@ -270,6 +271,7 @@ impl<'a> Reader<'a> {
         let Some((held, rest)) = self.rest.split_at_checked(octets) else {
             return Err(Error::ended());
         };
+        // `word` calls this for more bits than are left: there is an octet at least
         let Some((last, others)) = held.split_last() else {
             return Ok(0);
         };
@@ -317,20 +319,18 @@ impl<'a> Reader<'a> {
     fn aligned_bits(&mut self, count: usize) -> Result<Octets<'a>, Error> {
         let length = count.div_ceil(8);
         let held = self.octets(length)?;
+        let Some(last) = held.last() else {
+            return Ok(Octets::borrowed(held));
+        };
         let unused = length * 8 - count;
-        if let Some(last) = held.last() {
-            (self.octet, self.left) = (*last, unused);
+        (self.octet, self.left) = (*last, unused);
+        if last.trailing_zeros() as usize >= unused {
+            return Ok(Octets::borrowed(held));
         }
-        match held.last() {
-            // The unused bits belong to the next field, or are non-zero
-            // padding.
-            Some(last) if (last.trailing_zeros() as usize) < unused => {
-                let mut owned = held.to_vec();
-                owned[length - 1] &= 0xff << unused;
-                Ok(Octets::owned(owned))
-            }
-            _ => Ok(Octets::borrowed(held)),
-        }
+        // The unused bits belong to the next field, or are non-zero padding.
+        let mut owned = held.to_vec();
+        owned[length - 1] &= 0xff << unused;
+        Ok(Octets::owned(owned))
     }
 
     /// Reads an INTEGER without negative values.
@@ -373,8 +373,8 @@ impl<'a> Reader<'a> {
         Ok((lower as u64).wrapping_add(offset) as i64)
     }
 
-    // The start of a value in the extension form: the place of its extension bit,
-    // which was read.
+    // Notes that a value uses an extension of its type, for `check`, and returns
+    // the place of its extension bit, which was read.
     fn extension(&mut self) -> usize {
         self.later = true;
         self.position() - 1
