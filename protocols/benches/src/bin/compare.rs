@@ -21,7 +21,7 @@
 //! compare CODEC OPERATION ITERATIONS HEX
 //! ```
 //!
-//! `CODEC` is `ours`, the crate, or `rasn`, the rasn 0.29 bindings of `rasn/`.
+//! `CODEC` is `ours`, the crate, or `rasn`, the rasn 0.30 bindings of `rasn/`.
 //! `OPERATION` is
 //!
 //! - `envelope`: the PDU decoded, its message left as octets, as `decode` of
@@ -110,6 +110,14 @@ fn theirs_decode(octets: &[u8]) {
     }
 }
 
+/// The operation `encode` of a codec, which writes `octets`.
+fn writes<'a>(octets: &[u8], write: impl Fn() -> Vec<u8> + 'a) -> Box<dyn FnMut() + 'a> {
+    assert_eq!(write(), octets);
+    Box::new(move || {
+        black_box(write());
+    })
+}
+
 fn main() {
     let arguments: Vec<String> = std::env::args().collect();
     let [_, codec, operation, iterations, octets] = &arguments[..] else {
@@ -139,7 +147,7 @@ fn main() {
                 .collect();
             // As the macro that builds a PDU writes one: each IE in its open type, in the
             // octets of the message, then the PDU of the message.
-            Box::new(move || {
+            writes(octets, move || {
                 let mut octets = Vec::with_capacity(256);
                 let mut writer = codec::aper::Writer::new(&mut octets);
                 writer.bit(false);
@@ -152,7 +160,7 @@ fn main() {
                     writer.end_open_type(start);
                 }
                 let written = our_pdu(pdu, codec::Octets::owned(octets));
-                black_box(written.encode().unwrap());
+                written.encode().unwrap()
             })
         }
         ("rasn", "envelope") => Box::new(|| {
@@ -170,7 +178,7 @@ fn main() {
                     )
                 })
                 .collect();
-            Box::new(move || {
+            writes(octets, move || {
                 let fields =
                     typed
                         .iter()
@@ -181,7 +189,7 @@ fn main() {
                 let mut message = message.clone();
                 message.protocol_ies.0 = fields.collect();
                 let message = rasn::types::Any::new(rasn_bindings::encode(&message).unwrap());
-                black_box(rasn_bindings::encode(&their_pdu(&pdu, message)).unwrap());
+                rasn_bindings::encode(&their_pdu(&pdu, message)).unwrap()
             })
         }
         (codec, operation) => panic!("no {operation} of {codec}"),

@@ -15,7 +15,7 @@
    limitations under the License.
 */
 
-//! One operation of the crate or of rasn 0.29 on one value of NGAP, as
+//! One operation of the crate or of rasn 0.30 on one value of NGAP, as
 //! `benches/compare.py` runs it:
 //!
 //! ```text
@@ -23,7 +23,7 @@
 //! ```
 //!
 //! `CODEC` is `aper`, the crate with the types written as the generated bindings of
-//! oxirush-ngap write them, or `rasn`, the derive of rasn 0.29 on the same types of
+//! oxirush-ngap write them, or `rasn`, the derive of rasn 0.30 on the same types of
 //! TS 38.413 clause 9.4. `OPERATION` is `decode` or `encode`, and `VALUE` one of those of
 //! [`VALUES`]. It runs the operation `ITERATIONS` times as a warm-up, then three times
 //! `ITERATIONS` times, and prints `{"ns": N, "allocations": A, "bytes": B}`: the time of a
@@ -357,7 +357,7 @@ mod ours {
     }
 }
 
-/// The same types with the derive of rasn 0.29.
+/// The same types with the derive of rasn 0.30.
 mod theirs {
     use rasn::prelude::*;
 

@@ -13,16 +13,17 @@
 """The comparison of the README: the crate and other implementations of its protocol,
 each decoding and encoding the PDUs of benches/compare/pdus.tsv of the crate.
 
-    python3 ../oxirush-aper/protocols/benches/compare/compare.py [--work DIR] [--core N] [--perf COMMAND]
+    python3 ../oxirush-aper/protocols/benches/compare/compare.py [--work DIR] [--core N]
+        [--perf COMMAND] [--rounds N] [--continue]
 
 Run it from the root of the repository of the crate, oxirush-ngap or oxirush-s1ap, with
 oxirush-aper beside it. It fetches each other implementation at the
 version that is pinned here, builds it in the work directory (benches/compare/work by
-default, which git ignores), and prints the tables of the README, which it also writes
-to results.md in the work directory, with every figure in results.json:
+default, which git ignores), and prints the table of the README and those of
+benches/README.md, which it also writes to results.md in the work directory, with every
+figure in results.json:
 
-- the crate, and rasn 0.29.0 in the bindings of rasn/ (rasn-compiler 0.16, with the
-  SEQUENCE codec of protocols/rasn/src/per.rs in the place of rasn's derive);
+- the crate, and rasn 0.30.0 in the bindings of rasn/ (rasn-compiler 0.16);
 - hampi 0.7.2, its asn1-compiler on the ASN.1 of the specification, which
   build/extract_asn1.py takes out of the archive of 3GPP;
 - the asn1c code of Open5GS v2.8.0, built with meson from its repository;
@@ -34,11 +35,13 @@ built with, Go 1.26 for free5GC, and Python 3 with venv. Every operation of ever
 implementation runs once a round, in turns, --rounds rounds (10 by default), so that a
 busy moment of the machine falls on all of them: a figure is the median of the rounds,
 results.json has the lowest and the highest time beside it, and a ratio is given only
-where the times of the two do not overlap. Each run of an operation is on
-one core (--core, 2 by default), with --perf for the cycles and the instructions: `perf`
-by default, or `sudo -n perf` where perf_event_paranoid keeps them from a user, in which
-case the program runs as the user again under perf. The other implementations are not
-copied into the repository: Open5GS is under the AGPL.
+where the times of the two do not overlap. Each run of an operation is on one core
+(--core, 2 by default). --rounds 0 builds the programs and measures nothing; --continue
+builds nothing, and adds its rounds to those of results.json. --perf is the command for
+the cycles and the instructions: `perf` by default, or `sudo -n perf` where
+perf_event_paranoid keeps them from a user, in which case the program runs as the user
+again under perf. The other implementations are not copied into the repository: Open5GS
+is under the AGPL.
 """
 
 import argparse
@@ -66,7 +69,7 @@ ARCHIVES = {
 # Each codec, with what it is called in the tables.
 NAMES = {
     "ours": "this crate",
-    "rasn": "rasn 0.29",
+    "rasn": "rasn 0.30",
     "hampi": "hampi 0.7.2",
     "asn1c": "asn1c (Open5GS 2.8.0)",
     "free5gc": "free5GC ngap 1.2.0",
@@ -74,7 +77,7 @@ NAMES = {
 }
 
 
-def run(command, cwd=ROOT, env=None, capture=False):
+def setup(command, cwd=ROOT, env=None, capture=False):
     """Run a command of the setup, which stops the comparison when it fails."""
     print("+", " ".join(str(part) for part in command), file=sys.stderr)
     done = subprocess.run(command, cwd=cwd, env=env, check=True, text=True,
@@ -92,8 +95,11 @@ class Codec:
         return [*self.command, operation, str(iterations), octets]
 
 
-def build(work, protocol):
-    """Fetch and build each implementation: the codecs, by name."""
+def codecs_of(work, protocol, build):
+    """The codecs, by name. With `build`, each implementation is fetched and built."""
+    def run(*command, **options):
+        return setup(*command, **options) if build else None
+
     target = work / "target"
     environment = dict(os.environ, CARGO_TARGET_DIR=str(target))
     run(["cargo", "build", "--release", "--manifest-path", "benches/Cargo.toml",
@@ -123,8 +129,8 @@ def build(work, protocol):
     if not source.exists():
         run(["git", "clone", "--quiet", "--depth", "1", "--branch", OPEN5GS,
              "https://github.com/open5gs/open5gs", str(source)])
-    described = run(["git", "-C", str(source), "describe", "--tags"], capture=True).strip()
-    assert described == OPEN5GS, f"{source} is {described}, not {OPEN5GS}"
+    described = run(["git", "-C", str(source), "describe", "--tags"], capture=True)
+    assert not build or described.strip() == OPEN5GS, f"{source} is not {OPEN5GS}"
     built = source / "build"
     if not built.exists():
         run(["meson", "setup", "--buildtype=release", str(built)], cwd=source)
@@ -220,72 +226,87 @@ def summary(runs):
     return figures
 
 
-def ratio(theirs, ours, key="ns"):
-    """The ratio of two figures; for times, only where the rounds do not overlap."""
-    if not theirs.get(key) or not ours.get(key):
-        return ""
-    if key == "ns" and not (theirs["low"] > ours["high"] or theirs["high"] < ours["low"]):
+def apart(theirs, ours):
+    """Whether two times differ: by more than 10 %, and in every round."""
+    ratio = theirs["ns"] / ours["ns"]
+    return not 0.9 <= ratio <= 1.1 and (theirs["low"] > ours["high"] or theirs["high"] < ours["low"])
+
+
+def factor(value):
+    """A ratio with two digits, or with none after the point from 10."""
+    if value < 10:
+        return f"{value:.1f}"
+    if value < 100:
+        return f"{value:.0f}"
+    size = 10 ** (len(str(int(value))) - 2)
+    return f"{round(value / size) * size:,}"
+
+
+def slower(theirs, ours):
+    """How much slower or faster `theirs` is than `ours`."""
+    if not apart(theirs, ours):
         return "about the same"
-    return f"{theirs[key] / ours[key]:.1f}x"
+    ratio = theirs["ns"] / ours["ns"]
+    return f"{factor(ratio)}× slower" if ratio > 1 else f"{factor(1 / ratio)}× faster"
 
 
-def tables(protocol, pdus, results, codecs):
-    """The tables of the README, in Markdown."""
+def table(header, rows):
+    return ["| " + " | ".join(header) + " |", "|" + "---|" * len(header),
+            *("| " + " | ".join(row) + " |" for row in rows), ""]
+
+
+def tables(pdus, results, codecs):
+    """The table of the README, then those of benches/README.md, in Markdown."""
     others = [name for name in NAMES if name in codecs and name != "ours"]
-    lines = []
-    for operation, title in (("decode", "Decode, every IE of its type"),
-                             ("encode", "Encode, from the typed values")):
-        lines.append(f"{title}, ns per call (the ratio to this crate):\n")
-        header = ["PDU (octets)"]
-        if operation == "decode":
-            header.append("this crate, the envelope alone")
-        header += [NAMES["ours"], *[NAMES[name] for name in others]]
-        lines.append("| " + " | ".join(header) + " |")
-        lines.append("|" + "---|" * len(header))
-        for name, octets in pdus:
-            ours = results[name]["ours"][operation]
-            row = [f"{name} ({len(octets) // 2})"]
-            if operation == "decode":
-                row.append(f"{results[name]['ours']['envelope']['ns']:,.0f}")
-            row.append(f"{ours['ns']:,.0f}")
-            for other in others:
-                figures = results[name].get(other, {}).get(operation)
-                row.append(f"{figures['ns']:,.0f} ({ratio(figures, ours)})"
-                           if figures else "does not take it")
-            lines.append("| " + " | ".join(row) + " |")
-        lines.append("")
-    # Every figure for one PDU.
-    name = max(pdus, key=lambda pdu: len(pdu[1]))[0]
-    lines.append(f"Every figure for {name}, per call:\n")
-    header = ["", "decode ns", "cycles", "instructions", "allocations", "octets allocated",
-              "encode ns", "cycles", "instructions", "allocations", "octets allocated",
-              "most memory held, KiB"]
-    lines.append("| " + " | ".join(header) + " |")
-    lines.append("|" + "---|" * len(header))
-    ours = results[name]["ours"]
+    title = {name: f"{name} ({len(octets) // 2})" for name, octets in pdus}
 
-    def cell(figures, key, base=None):
-        value = figures.get(key)
-        if value is None:
-            return ""
-        text = f"{value:,.0f}"
-        if base is not None and base.get(key):
-            text += f" ({ratio(figures, base, key)})"
-        return text
+    def times(codec, operation):
+        return [results[name][codec][operation] for name, _ in pdus]
 
-    for other in ["ours", *others]:
-        figures = results[name].get(other)
-        if not figures:
-            continue
-        row = [NAMES[other]]
+    def span(ns):
+        return f"{min(ns):,.0f} to {max(ns):,.0f} ns"
+
+    def spread(codec, operation):
+        pairs = list(zip(times(codec, operation), times("ours", operation)))
+        ratios = [theirs["ns"] / ours["ns"] for theirs, ours in pairs]
+        if not all(apart(*pair) for pair in pairs) or min(ratios) < 1 < max(ratios):
+            return "; ".join(slower(*pair) for pair in pairs)
+        way, ratios = ("slower", ratios) if min(ratios) > 1 else ("faster", [1 / r for r in ratios])
+        low, high = factor(min(ratios)), factor(max(ratios))
+        return f"{low if low == high else f'{low}–{high}'}× {way}"
+
+    lines = table(["Codec, on six common PDUs", "Decoding, every IE as its type", "Encoding"], [
+        ["This crate", *(span([figures["ns"] for figures in times("ours", operation)])
+                         for operation in ("decode", "encode"))],
+        *([NAMES[codec], spread(codec, "decode"), spread(codec, "encode")] for codec in others)])
+    for operation, gerund in (("decode", "Decoding"), ("encode", "Encoding")):
+        envelope = ["this crate, the envelope alone"] if operation == "decode" else []
+        lines += [f"{gerund}, ns per call:", ""]
+        lines += table(["PDU (octets)", *envelope, *(NAMES[name] for name in ["ours", *others])], [
+            [title[name], *(f"{results[name]['ours']['envelope']['ns']:,.0f}" for _ in envelope),
+             *(f"{results[name][codec][operation]['ns']:,.0f}" for codec in ["ours", *others])]
+            for name, _ in pdus])
+        lines += ["How much slower each other implementation is than this crate, "
+                  f"{gerund.lower()}:", ""]
+        lines += table(["PDU (octets)", *(NAMES[name] for name in others)], [
+            [title[name], *(slower(results[name][codec][operation], results[name]["ours"][operation])
+                            for codec in others)] for name, _ in pdus])
+    for name, _ in pdus:
+        lines += [f"Every figure for {title[name]}, per call:", ""]
+        rows = []
         for operation in ("decode", "encode"):
-            done, base = figures[operation], (None if other == "ours" else ours[operation])
-            row += [cell(done, "ns", base), cell(done, "cycles", base),
-                    cell(done, "instructions", base), cell(done, "allocations"),
-                    cell(done, "bytes")]
-        row.append(cell(figures["decode"], "held"))
-        lines.append("| " + " | ".join(row) + " |")
-    return "\n".join(lines) + "\n"
+            of = [results[name][codec][operation] for codec in ["ours", *others]]
+            rows.append([f"{operation} ns", *(f"{figures['ns']:,.0f}" for figures in of)])
+            rows.append([f"{operation} ns, the ten rounds",
+                         *(f"{figures['low']:,.0f}–{figures['high']:,.0f}" for figures in of)])
+            for key, what in (("cycles", "cycles"), ("instructions", "instructions"),
+                              ("allocations", "allocations"), ("bytes", "octets allocated")):
+                rows.append([f"{operation} {what}", *(f"{figures[key]:,.0f}" if figures.get(key)
+                                                      is not None else "" for figures in of)])
+        rows.append(["most memory held, KiB",
+                     *(f"{results[name][codec]['decode'].get('held', 0):,.0f}" for codec in ["ours", *others])])
+        lines += table(["", *(NAMES[codec] for codec in ["ours", *others])], rows)
+    return "\n".join(lines)
 
 
 def load():
@@ -308,6 +329,8 @@ def main():
     arguments.add_argument("--perf", default="perf",
                            help="the perf command, or '' for none")
     arguments.add_argument("--rounds", type=int, default=10)
+    arguments.add_argument("--continue", dest="more", action="store_true",
+                           help="build nothing, and add the rounds to those of results.json")
     arguments = arguments.parse_args()
     manifest = (ROOT / "Cargo.toml").read_text()
     protocol = re.search(r'^name = "oxirush-(\w+)"', manifest, re.M).group(1)
@@ -318,37 +341,39 @@ def main():
         perf = []
     pdus = [line.split("\t") for line in (OWN / "pdus.tsv").read_text().splitlines()
             if line and not line.startswith("#")]
-    codecs = build(work, protocol)
-    before = load()
-    calls, runs = {}, {}
+    codecs = codecs_of(work, protocol, not arguments.more)
+    if not arguments.rounds:
+        return
+    kept = work / "results.json"
+    done = json.loads(kept.read_text()) if arguments.more and kept.exists() else {}
+    runs = {tuple(key.split("/")): figures for key, figures in done.get("runs", {}).items()}
+    calls = {tuple(key.split("/")): number for key, number in done.get("calls", {}).items()}
+    loads = [*done.get("loads", []), load()]
+    octets_of = dict(pdus)
     for name, octets in pdus:
         for codec in codecs.values():
             for operation in codec.operations:
-                try:
-                    calls[(name, codec.name, operation)] = measure(codec, operation, octets,
-                                                                   arguments.core, perf)
-                except RuntimeError as error:
-                    print(error, file=sys.stderr)
-    octets_of = dict(pdus)
+                if (name, codec.name, operation) not in calls:
+                    calls[(name, codec.name, operation)] = measure(
+                        codec, operation, octets, arguments.core, perf)
     for _ in range(arguments.rounds):
         for key, iterations in calls.items():
             name, codec, operation = key
-            try:
-                figures = measure(codecs[codec], operation, octets_of[name], arguments.core,
-                                  perf, iterations)
-            except RuntimeError as error:
-                print(error, file=sys.stderr)
-                continue
+            figures = measure(codecs[codec], operation, octets_of[name], arguments.core,
+                              perf, iterations)
             runs.setdefault(key, []).append(figures)
             print(f"{name} {codec} {operation}: {figures}", file=sys.stderr)
+    loads.append(load())
     results = {name: {} for name, _ in pdus}
-    for (name, codec, operation), done in runs.items():
-        results[name].setdefault(codec, {})[operation] = summary(done)
-    (work / "results.json").write_text(json.dumps({"results": results, "runs": {
-        "/".join(key): done for key, done in runs.items()}}, indent=1))
-    text = tables(protocol, pdus, results, codecs)
-    text += (f"\nOn {machine()}, core {arguments.core}, {arguments.rounds} rounds, with a load "
-             f"average of {before} before and {load()} after.\n")
+    for (name, codec, operation), figures in runs.items():
+        results[name].setdefault(codec, {})[operation] = summary(figures)
+    kept.write_text(json.dumps({
+        "results": results, "runs": {"/".join(key): figures for key, figures in runs.items()},
+        "calls": {"/".join(key): number for key, number in calls.items()}, "loads": loads}, indent=1))
+    rounds = min(len(figures) for figures in runs.values())
+    text = tables(pdus, results, codecs)
+    text += (f"\nOn {machine()}, core {arguments.core}, {rounds} rounds, with a load "
+             f"average of {min(loads, key=float)} to {max(loads, key=float)}.\n")
     (work / "results.md").write_text(text)
     print(text)
 

@@ -20,11 +20,6 @@
 //! same PDUs: the generator of a crate writes these bindings from what rasn-compiler
 //! resolves of the ASN.1, beside those of the crate, with the same types by the same
 //! names.
-//!
-//! rasn 0.29 does not follow ITU-T X.691 everywhere, so a few codecs of these bindings
-//! are written here in its place, each with its clause: `per` has the SEQUENCE and the
-//! list, `sized` the strings whose length is octet-aligned, and the generator the
-//! others. Without them rasn reads no PDU of the benchmarks as the crate does.
 
 // The bindings of the protocol, which the generator of the crate writes in its
 // `rasn/src/`.
@@ -32,8 +27,6 @@
 pub mod bindings {
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/bindings.rs"));
 }
-pub mod per;
-pub mod sized;
 
 pub use rasn;
 
@@ -49,12 +42,7 @@ pub fn decode<T: rasn::Decode>(octets: &[u8]) -> Result<T, String> {
     }
 }
 
-/// The complete encoding of `value` in aligned PER, in which an empty encoding is one
-/// zero octet (X.691 (02/2021) §11.1.4).
+/// The complete encoding of `value` in aligned PER.
 pub fn encode<T: rasn::Encode>(value: &T) -> Result<Vec<u8>, String> {
-    let mut octets = rasn::aper::encode(value).map_err(|error| error.to_string())?;
-    if octets.is_empty() {
-        octets.push(0);
-    }
-    Ok(octets)
+    rasn::aper::encode(value).map_err(|error| error.to_string())
 }

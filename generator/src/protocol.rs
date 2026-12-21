@@ -142,14 +142,9 @@ fn post_process(protocol: &Protocol, path: &Path, asn_files: &[PathBuf]) -> Resu
     };
     let bindings = crate::bindings::bindings(&resolved, keys, &[protocol.plmn])?;
 
-    // The bindings for rasn: the same types, with the codec of rasn and the corrections
-    // that it needs, which the registry and the inspection read too.
+    // The bindings for rasn: the same types, with the codec of rasn. The registry and the
+    // inspection read them too.
     let mut for_rasn = resolved;
-    for_rasn = crate::rasn_fix::fix_constrained_sequences(&for_rasn)?;
-    for_rasn = crate::rasn_fix::fix_utf8_strings(&for_rasn)?;
-    for_rasn = crate::rasn_fix::fix_fixed_bit_strings(&for_rasn)?;
-    for_rasn = crate::rasn_fix::fix_long_inline_strings(&for_rasn)?;
-    for_rasn = crate::rasn_fix::fix_sequences(&for_rasn)?;
     for_rasn.push_str(&rasn_support(protocol, &for_rasn)?);
 
     let asn = asn_files

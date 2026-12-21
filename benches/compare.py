@@ -10,10 +10,10 @@
 # License for the specific language governing permissions and limitations under the
 # License.
 
-"""The comparison with rasn: the crate and the derive of rasn 0.29, each decoding
+"""The comparison with rasn: the crate and the derive of rasn 0.30, each decoding
 and encoding five values of NGAP with the same types (`src/bin/compare.rs`).
 
-    python3 benches/compare.py [--core N] [--perf COMMAND] [--rounds N]
+    python3 benches/compare.py [--core N] [--perf COMMAND] [--rounds N] [--continue]
 
 Run it from the root of the repository. It builds `compare` in benches/target, runs each
 operation on one core (--core, 2 by default), with --perf for the cycles and the
@@ -22,7 +22,9 @@ from a user, in which case the program runs as the user again under perf. Each o
 of the two crates runs once a round, in turns, --rounds rounds (10 by default), so that a
 busy moment of the machine falls on both: a figure is the median of the rounds, with the
 lowest and the highest time, and the ratio of the times is given only where the two
-spreads do not overlap. It prints the tables of benches/README.md.
+spreads do not overlap. It prints the table of the README and those of
+benches/README.md. --rounds 0 builds the program and measures nothing; --continue builds
+nothing, and adds its rounds to those of the runs before it.
 """
 
 import argparse
@@ -35,6 +37,7 @@ import subprocess
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
+RASN = "rasn 0.30"
 
 
 def once(program, codec, operation, value, iterations, core, perf):
@@ -101,63 +104,104 @@ def machine():
     return os.uname().machine
 
 
+def factor(value):
+    """A ratio with two digits, or with none after the point from 10."""
+    return f"{value:.1f}" if value < 10 else f"{value:.0f}"
+
+
+def slower(theirs, ours):
+    """How much slower or faster `theirs` is, where the medians differ by more than 10 %
+    and the times of the rounds do not overlap."""
+    ratio = theirs["ns"] / ours["ns"]
+    apart = theirs["low"] > ours["high"] or theirs["high"] < ours["low"]
+    if not apart or 0.9 <= ratio <= 1.1:
+        return "about the same"
+    return f"{factor(ratio)}× slower" if ratio > 1 else f"{factor(1 / ratio)}× faster"
+
+
+def table(header, rows):
+    return ["| " + " | ".join(header) + " |", "|" + "---|" * len(header),
+            *("| " + " | ".join(row) + " |" for row in rows), ""]
+
+
+def tables(results):
+    """The table of the README, then those of benches/README.md, in Markdown."""
+    title = {value: f"{value} ({figures['octets']})" for value, figures in results.items()}
+    pairs = {(value, operation): (figures[operation]["aper"], figures[operation]["rasn"])
+             for value, figures in results.items() for operation in ("decode", "encode")}
+
+    def short(value, operation):
+        ours, theirs = pairs[(value, operation)]
+        return [f"{ours['ns']:.0f} ns", slower(theirs, ours)]
+
+    def timed(value, operation):
+        ours, theirs = pairs[(value, operation)]
+        return [*(f"{codec['ns']:.0f} ns ({codec['low']:.0f} to {codec['high']:.0f})"
+                  for codec in (ours, theirs)), slower(theirs, ours)]
+
+    def counted(figures):
+        count = figures["allocations"]
+        return [*(f"{figures[key]:,.0f}" if key in figures else "" for key in ("cycles", "instructions")),
+                f"{count} ({figures['bytes']:,} octets)" if count else "0"]
+
+    lines = table(["Value (octets)", "Decoding", RASN, "Encoding", RASN],
+                  [[title[value], *short(value, "decode"), *short(value, "encode")] for value in results])
+    lines += ["The time of one call, the median of the rounds and their range:", ""]
+    lines += table(["Value (octets)", "Decoding", RASN, "rasn", "Encoding", RASN, "rasn"],
+                   [[title[value], *timed(value, "decode"), *timed(value, "encode")] for value in results])
+    for operation, gerund in (("decode", "Decoding"), ("encode", "Encoding")):
+        lines += [f"{gerund}, one call:", ""]
+        lines += table(["Value (octets)", "Cycles", "Instructions", "Allocations", "rasn: cycles",
+                        "rasn: instructions", "rasn: allocations"],
+                       [[title[value], *counted(pairs[(value, operation)][0]),
+                         *counted(pairs[(value, operation)][1])] for value in results])
+    return "\n".join(lines)
+
+
 def main():
     arguments = argparse.ArgumentParser()
     arguments.add_argument("--core", type=int, default=2)
     arguments.add_argument("--perf", default="perf", help="the perf command, or ''")
     arguments.add_argument("--rounds", type=int, default=10)
+    arguments.add_argument("--continue", dest="more", action="store_true",
+                           help="build nothing, and add the rounds to those of results.json")
     arguments = arguments.parse_args()
     perf = arguments.perf.split()
     if perf and shutil.which(perf[-1]) is None:
         perf = []
     target = os.environ.get("CARGO_TARGET_DIR", str(HERE / "target"))
-    subprocess.run(["cargo", "build", "--release", "--manifest-path",
-                    str(HERE / "Cargo.toml"), "--bin", "compare"], check=True,
-                   env=dict(os.environ, CARGO_TARGET_DIR=target))
+    if not arguments.more:
+        subprocess.run(["cargo", "build", "--release", "--manifest-path",
+                        str(HERE / "Cargo.toml"), "--bin", "compare"], check=True,
+                       env=dict(os.environ, CARGO_TARGET_DIR=target))
     program = pathlib.Path(target) / "release" / "compare"
     listed = subprocess.run([str(program), "list"], text=True, capture_output=True,
                             check=True).stdout
     values = [line.split("\t") for line in listed.splitlines()]
-    before = load()
+    kept = pathlib.Path(target) / "results.json"
+    done = json.loads(kept.read_text()) if arguments.more and kept.exists() else {}
     calls = {(value, operation, codec): iterations_of(program, codec, operation, value, arguments.core)
              for value, _ in values for operation in ("decode", "encode") for codec in ("aper", "rasn")}
-    runs = {key: [] for key in calls}
+    runs = {key: done.get("runs", {}).get("/".join(key), []) for key in calls}
+    loads = [*done.get("loads", []), load()]
     for _ in range(arguments.rounds):
         for key, iterations in calls.items():
             value, operation, codec = key
             runs[key].append(measure(program, codec, operation, value, iterations, arguments.core, perf))
+    loads.append(load())
+    kept.write_text(json.dumps({"runs": {"/".join(key): runs[key] for key in runs}, "loads": loads}))
+    if not all(runs.values()):
+        return
     results = {}
     for value, octets in values:
         results[value] = {"octets": len(octets) // 2}
         for operation in ("decode", "encode"):
             results[value][operation] = {codec: summary(runs[(value, operation, codec)])
                                          for codec in ("aper", "rasn")}
-    print(json.dumps({"runs": {"/".join(key): runs[key] for key in runs}, "results": results}),
-          file=sys.stderr)
-
-    def cell(figures):
-        text = f"{figures['ns']:.0f} ns ({figures['low']:.0f} to {figures['high']:.0f})"
-        for name in ("cycles", "instructions"):
-            if name in figures:
-                text += f", {figures[name]:,.0f} {name}"
-        count = figures["allocations"]
-        text += f", {count} allocation{'' if count == 1 else 's'}"
-        return text + (f" ({figures['bytes']:,} octets)" if count else "")
-
-    for operation in ("decode", "encode"):
-        print(f"{operation.capitalize()}, per call:\n")
-        print("| Value (octets) | this crate | rasn 0.29 | rasn / this crate |")
-        print("|---|---|---|---|")
-        for value, figures in results.items():
-            ours, theirs = figures[operation]["aper"], figures[operation]["rasn"]
-            apart = theirs["low"] > ours["high"] or theirs["high"] < ours["low"]
-            ratio = f"{theirs['ns'] / ours['ns']:.1f}x the time" if apart else "about the same time"
-            if "instructions" in ours and "instructions" in theirs:
-                ratio += f", {theirs['instructions'] / ours['instructions']:.1f}x the instructions"
-            print(f"| {value} ({figures['octets']}) | {cell(ours)} | {cell(theirs)} | {ratio} |")
-        print()
-    print(f"On {machine()}, core {arguments.core}, {arguments.rounds} rounds, with a load average "
-          f"of {before} before and {load()} after.")
+    print(tables(results))
+    rounds = min(len(figures) for figures in runs.values())
+    print(f"On {machine()}, core {arguments.core}, {rounds} rounds, with a load average of "
+          f"{min(loads, key=float)} to {max(loads, key=float)}.")
 
 
 main()
