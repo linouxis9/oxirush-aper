@@ -311,7 +311,6 @@ fn ie_typed(id: u16) -> Result<Typed, Error> {
 
 // ── The codecs ──────────────────────────────────────────────────────────────
 
-/// Whether a codec of the toy protocol reads octets as a value that writes them back.
 /// The codecs of the toy protocol are written by hand, and have no row in a table of
 /// types: the trees that the tests read are written as they are.
 fn no_row() -> usize {
