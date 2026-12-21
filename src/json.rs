@@ -468,7 +468,7 @@ pub fn read_text(
         Characters::Printable => (Alphabet::Printable, "a PrintableString"),
         Characters::Visible => (Alphabet::Visible, "a VisibleString"),
     };
-    if text.bytes().all(|code| alphabet.has(code)) {
+    if alphabet.first_outside(text.as_bytes()).is_none() {
         return Ok(text);
     }
     let why = format!("{text:?} has a character that {name} has not");

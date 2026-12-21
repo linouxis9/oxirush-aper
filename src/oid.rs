@@ -75,7 +75,9 @@ impl ObjectIdentifier {
     }
 
     pub(crate) fn from_contents(contents: &[u8]) -> Result<Self, Error> {
-        let mut arcs = Vec::new();
+        // The first octets hold two arcs, and every other arc has one octet at
+        // least.
+        let mut arcs = Vec::with_capacity(contents.len() + 1);
         let mut number: u64 = 0;
         let mut started = false;
         for octet in contents {

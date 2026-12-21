@@ -83,6 +83,16 @@ impl Bits {
         }
     }
 
+    // `value` must fit in `length` bits, 64 at most.
+    #[inline]
+    pub(crate) const fn of(value: u64, length: usize) -> Self {
+        debug_assert!(length <= 64 && (length == 64 || value >> length == 0));
+        Self {
+            value,
+            length: length as u8,
+        }
+    }
+
     /// Returns the bits as a number.
     pub const fn value(&self) -> u64 {
         self.value

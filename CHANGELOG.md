@@ -22,6 +22,18 @@ All notable changes to `oxirush-aper` are recorded here.
 
 ### Changed
 
+- Encoding and decoding are faster. The number of instructions for five values of NGAP,
+  counted on x86-64:
+
+  | Value | Encoding | Decoding |
+  |---|---|---|
+  | AMF-UE-NGAP-ID | 282 → 213 | 171 → 113 |
+  | NAS-PDU, 60 octets | 1,093 → 214 | 126 → 74 |
+  | NAS-PDU, 300 octets | 1,123 → 272 | 142 → 89 |
+  | AMFName | 752 → 395 | 610 → 455 |
+  | GUAMI | 465 → 243 | 276 → 168 |
+  | UserLocationInformationNR | 1,284 → 297 | 336 → 276 |
+
 - The feature `inspect` takes oxirush-utils 0.6.
 - A reader takes three encodings that it refused, and notes each as a new `Fault`:
   the bitmap of 64 extension additions or fewer with its length in the form of more

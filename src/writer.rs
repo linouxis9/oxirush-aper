@@ -92,13 +92,12 @@ impl<'a> Writer<'a> {
     #[inline]
     pub fn bit(&mut self, bit: bool) {
         if self.free == 0 {
-            self.octets.push(u8::from(bit) << 7);
-            self.free = 7;
-        } else {
-            self.free -= 1;
-            if let Some(last) = self.octets.last_mut() {
-                *last |= u8::from(bit) << self.free;
-            }
+            self.octets.push(0);
+            self.free = 8;
+        }
+        self.free -= 1;
+        if let Some(last) = self.octets.last_mut() {
+            *last |= u8::from(bit) << self.free;
         }
     }
 
@@ -108,24 +107,34 @@ impl<'a> Writer<'a> {
     #[inline]
     pub fn bits(&mut self, value: u64, count: usize) {
         debug_assert!(count <= 64);
+        if count == 0 {
+            return;
+        }
+        // The first bit to write is the highest one, with zeros after the last.
+        let mut word = value << (64 - count);
         let mut left = count;
-        if self.free > 0 && left > 0 {
-            let part = left.min(self.free);
-            left -= part;
-            self.free -= part;
-            let bits = (value >> left) as u8 & (0xff >> (8 - part));
+        if self.free > 0 {
             if let Some(last) = self.octets.last_mut() {
-                *last |= bits << self.free;
+                *last |= (word >> (64 - self.free)) as u8;
             }
+            if left <= self.free {
+                self.free -= left;
+                return;
+            }
+            word <<= self.free;
+            left -= self.free;
         }
-        while left >= 8 {
-            left -= 8;
-            self.octets.push((value >> left) as u8);
-        }
-        if left > 0 {
-            self.octets.push((value as u8) << (8 - left));
-            self.free = 8 - left;
-        }
+        self.leading_octets(word, left.div_ceil(8));
+        self.free = left.wrapping_neg() & 7;
+    }
+
+    // Appends the first `count` octets of `word`. One store of a fixed size is
+    // less than a copy of a variable one.
+    #[inline]
+    fn leading_octets(&mut self, word: u64, count: usize) {
+        let end = self.octets.len() + count;
+        self.octets.extend_from_slice(&word.to_be_bytes());
+        self.octets.truncate(end);
     }
 
     /// Writes zero bits up to the next octet boundary.
@@ -148,8 +157,8 @@ impl<'a> Writer<'a> {
         self.octets.extend_from_slice(octets);
     }
 
+    #[inline]
     fn aligned_bits(&mut self, octets: &[u8], count: usize) {
-        self.free = 0;
         self.octets.extend_from_slice(octets);
         self.free = octets.len() * 8 - count;
     }
@@ -160,7 +169,7 @@ impl<'a> Writer<'a> {
     ///
     /// `value` is outside its constraint. See [the errors of a
     /// writer](Self#errors).
-    #[inline]
+    #[inline(always)]
     pub fn unsigned(
         &mut self,
         value: u64,
@@ -185,7 +194,7 @@ impl<'a> Writer<'a> {
     /// # Errors
     ///
     /// Same as [`unsigned`](Self::unsigned).
-    #[inline]
+    #[inline(always)]
     pub fn signed(
         &mut self,
         value: i64,
@@ -230,36 +239,36 @@ impl<'a> Writer<'a> {
     }
 
     // X.691 §11.5.
-    #[inline]
+    #[inline(always)]
     fn offset(&mut self, offset: u64, span: u64) {
         match span {
             0 => {}
             1..=254 => self.bits(offset, 64 - span.leading_zeros() as usize),
             255 => self.octet(offset as u8),
             256..=65535 => self.octets(&(offset as u16).to_be_bytes()),
-            _ => self.offset_with_length(offset, span),
+            _ => {
+                let most = (64 - span.leading_zeros() as usize).div_ceil(8);
+                let length_bits = usize::BITS as usize - (most - 1).leading_zeros() as usize;
+                self.offset_with_length(offset, length_bits);
+            }
         }
     }
 
     // The indefinite length case (X.691 §11.5.7.4).
-    fn offset_with_length(&mut self, offset: u64, span: u64) {
-        let most = (64 - span.leading_zeros() as usize).div_ceil(8);
-        let length_bits = usize::BITS as usize - (most - 1).leading_zeros() as usize;
-        let length = (64 - offset.leading_zeros() as usize).div_ceil(8).max(1);
+    fn offset_with_length(&mut self, offset: u64, length_bits: usize) {
+        let length = (64 - (offset | 1).leading_zeros() as usize).div_ceil(8);
         self.bits(length as u64 - 1, length_bits);
-        self.octets(&offset.to_be_bytes()[8 - length..]);
+        self.leading_octets(offset << (64 - 8 * length), length);
+        self.free = 0;
     }
 
     // A length and the fewest octets that hold the number.
     fn whole_number(&mut self, value: i128, signed: bool) {
-        let octets = value.to_be_bytes();
-        let fill = if value < 0 { 0xff } else { 0x00 };
-        let mut first = octets.iter().position(|octet| *octet != fill).unwrap_or(15);
-        if signed && first > 0 && (octets[first] & 0x80 != 0) != (value < 0) {
-            first -= 1;
-        }
-        self.octet((16 - first) as u8);
-        self.octets(&octets[first..]);
+        let magnitude = if value < 0 { !value } else { value };
+        let bits = 128 - magnitude.leading_zeros() as usize + usize::from(signed);
+        let length = bits.div_ceil(8).max(1);
+        self.octet(length as u8);
+        self.octets(&value.to_be_bytes()[16 - length..]);
     }
 
     /// Writes a normally small number (X.691 §11.6), such as the index of an
@@ -328,7 +337,7 @@ impl<'a> Writer<'a> {
     /// # Errors
     ///
     /// `size` is outside its constraint.
-    #[inline]
+    #[inline(always)]
     pub fn size(&mut self, size: usize, lower: usize, upper: usize) -> Result<(), Error> {
         debug_assert!(lower <= upper && upper < 65536);
         if size < lower || size > upper {
@@ -365,7 +374,7 @@ impl<'a> Writer<'a> {
     /// assert_eq!(Reader::new(&octets).index(3, 0, true)?, 2);
     /// # Ok::<(), oxirush_aper::Error>(())
     /// ```
-    #[inline]
+    #[inline(always)]
     pub fn index(&mut self, index: u64, root: u64, extensible: bool) {
         debug_assert!(root > 0 && (extensible || index < root));
         let addition = index >= root;
@@ -402,17 +411,20 @@ impl<'a> Writer<'a> {
     ///
     /// No extension is present. Write an extension bit of 0 instead.
     pub fn additions(&mut self, present: &[bool]) -> Result<(), Error> {
-        let count = match present.contains(&true) {
-            true => present.len(),
-            false => 0,
-        };
-        match count {
-            0 => return Err(Error::encode("a SEQUENCE has no addition to write")),
-            1..=64 => {
-                self.bit(false);
-                self.bits(count as u64 - 1, 6);
-                present.iter().for_each(|bit| self.bit(*bit));
+        let none = || Error::encode("a SEQUENCE has no addition to write");
+        match present.len() {
+            count @ 0..=64 => {
+                let bitmap = present
+                    .iter()
+                    .fold(0, |map, bit| map << 1 | u64::from(*bit));
+                if bitmap == 0 {
+                    return Err(none());
+                }
+                // A bit of 0 for the short form, then the length in six bits.
+                self.bits(count as u64 - 1, 7);
+                self.bits(bitmap, count);
             }
+            _ if !present.contains(&true) => return Err(none()),
             _ => {
                 self.bit(true);
                 let mut left = present;
@@ -430,15 +442,21 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
+    // Up to two octets, which are not aligned.
+    #[inline(always)]
+    fn short(&mut self, octets: &[u8]) {
+        let word = octets
+            .iter()
+            .fold(0, |word, octet| word << 8 | u64::from(*octet));
+        self.bits(word, octets.len() * 8);
+    }
+
     /// Writes an OCTET STRING of exactly `N` octets.
     #[inline]
     pub fn octet_array<const N: usize>(&mut self, octets: &[u8; N]) {
-        if N > 2 {
-            self.octets(octets);
-        } else {
-            octets
-                .iter()
-                .for_each(|octet| self.bits((*octet).into(), 8));
+        match N > 2 {
+            true => self.octets(octets),
+            false => self.short(octets),
         }
     }
 
@@ -467,9 +485,7 @@ impl<'a> Writer<'a> {
         }
         self.size(octets.len(), lower, upper)?;
         if lower == upper && upper <= 2 {
-            octets
-                .iter()
-                .for_each(|octet| self.bits((*octet).into(), 8));
+            self.short(octets);
         } else if !octets.is_empty() {
             // An empty string has no padding.
             self.octets(octets);
@@ -479,7 +495,7 @@ impl<'a> Writer<'a> {
 
     // Writes the extension bit and returns whether the size is outside the
     // root.
-    #[inline]
+    #[inline(always)]
     fn outside_root(&mut self, size: usize, lower: usize, upper: usize) -> Result<bool, Error> {
         let outside = size < lower || size > upper;
         if outside && self.strict {
@@ -561,14 +577,28 @@ impl<'a> Writer<'a> {
             self.octets[start - 1] = 0x80 | (length >> 8) as u8;
             self.octets.insert(start, length as u8);
         } else {
-            let value = self.octets.split_off(start);
-            self.octets.truncate(start - 1);
-            self.octets_in_fragments(&value);
+            // The first fragment stays where it is.
+            let blocks = (length / SIXTEEN_K).min(4);
+            let rest = self.octets.split_off(start + blocks * SIXTEEN_K);
+            self.octets[start - 1] = 0xc0 | blocks as u8;
+            self.octets_in_fragments(&rest);
         }
     }
 
     #[inline]
     fn octets_in_fragments(&mut self, octets: &[u8]) {
+        if octets.len() < SIXTEEN_K {
+            // Room for both at once: a long string then moves the vector once.
+            self.octets.reserve(octets.len() + 2);
+            self.length(octets.len());
+            self.octets(octets);
+        } else {
+            self.several_fragments(octets);
+        }
+    }
+
+    #[cold]
+    fn several_fragments(&mut self, octets: &[u8]) {
         let mut left = octets;
         loop {
             let (count, more) = self.length(left.len());
@@ -636,13 +666,12 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
+    // Up to 16 bits, which are not aligned.
     fn bit_field(&mut self, octets: &[u8], count: usize) {
-        let mut left = count;
-        for octet in octets {
-            let part = left.min(8);
-            self.bits(u64::from(*octet) >> (8 - part), part);
-            left -= part;
-        }
+        let word = octets
+            .iter()
+            .fold(0, |word, octet| word << 8 | u64::from(*octet));
+        self.bits(word >> (octets.len() * 8 - count), count);
     }
 
     fn bit_string_in_fragments(&mut self, bits: &BitString<'_>) {
@@ -709,14 +738,8 @@ impl<'a> Writer<'a> {
         alphabet: Alphabet,
     ) -> Result<(), Error> {
         let octets = text.as_bytes();
-        if let Some(other) = text
-            .chars()
-            .find(|character| u8::try_from(*character).map_or(true, |code| !alphabet.has(code)))
-        {
-            return Err(Error::encode(alloc::format!(
-                "{other:?} is no character of {}",
-                alphabet.name()
-            )));
+        if let Some(at) = alphabet.first_outside(octets) {
+            return Err(no_character(text, at, alphabet));
         }
         let size = octets.len();
         // Outside the root, the string has no size constraint.
@@ -753,10 +776,22 @@ impl<'a> Writer<'a> {
     }
 }
 
+#[inline]
 fn check_size(size: usize, lower: usize, upper: usize) -> Result<(), Error> {
     if (lower..=upper).contains(&size) {
         return Ok(());
     }
     let upper = (upper != UNBOUNDED).then_some(upper);
     Err(Error::size_written_outside(size, lower, upper))
+}
+
+// `at` is the first octet that is no character of the alphabet. The octets before
+// it are ASCII, so a character starts there.
+#[cold]
+fn no_character(text: &str, at: usize, alphabet: Alphabet) -> Error {
+    let other = text[at..].chars().next().unwrap_or_default();
+    Error::encode(alloc::format!(
+        "{other:?} is no character of {}",
+        alphabet.name()
+    ))
 }
