@@ -310,6 +310,11 @@ pub fn decode<'a, T: Decode<'a>>(octets: &'a [u8]) -> Result<T, Error> {
 ///
 /// Same as [`decode`].
 pub fn decode_with_faults<'a, T: Decode<'a>>(octets: &'a [u8]) -> Result<(T, Faults), Error> {
+    decode_noting(octets).map(|(value, faults, _)| (value, faults))
+}
+
+// The last value says whether a part of the value may be outside its extension root.
+fn decode_noting<'a, T: Decode<'a>>(octets: &'a [u8]) -> Result<(T, Faults, bool), Error> {
     if octets.is_empty() {
         return Err(Error::decode("there are no octets").decoding(T::NAME));
     }
@@ -319,7 +324,7 @@ pub fn decode_with_faults<'a, T: Decode<'a>>(octets: &'a [u8]) -> Result<(T, Fau
         Err(error) => return Err(error.decoding(T::NAME)),
     };
     reader.finish();
-    Ok((value, *reader.faults()))
+    Ok((value, *reader.faults(), reader.later()))
 }
 
 /// Decodes a value and rejects an encoding that X.691 does not allow.

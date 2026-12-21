@@ -7,8 +7,10 @@ use alloc::vec::Vec;
 
 use super::errors::__undecodable_ie;
 use super::{Direction, Field, Message, Pdu, Protocol, Transfer, object_set};
-use crate::check::{Deviation, Wrong, deviations, structure_deviations};
-use crate::{Criticality, Decode, Error, ErrorKind, Faults, Octets, Presence, Reader, Writer};
+use crate::check::{Deviation, Wrong, compared};
+use crate::{
+    Criticality, Decode, Encode, Error, ErrorKind, Faults, Octets, Presence, Reader, Writer,
+};
 
 /// A message of protocol IEs, as [`message_ies`] reads it.
 struct Read<'o, P: Protocol> {
@@ -338,11 +340,11 @@ fn container_deviations<P: Protocol>(
         faults,
         additions,
     } = message_ies::<P>(octets, values)?;
-    let listed: Vec<_> = ies.iter().map(|ie| (ie.id(), ie.criticality())).collect();
+    let listed = ies.iter().map(|ie| (ie.id(), ie.criticality()));
     // What a later version of the type adds after the container, after the IEs.
     let added = additions.map(|at| Deviation::ExtensionAdditions { bit: 8 * at });
     if !values {
-        structure_deviations(set, &listed, found);
+        compared(set, listed, None, found);
         found.extend(added);
         return Ok(());
     }
@@ -368,9 +370,29 @@ fn container_deviations<P: Protocol>(
             }
         }
     };
-    deviations(set, &listed, &value, found);
+    compared(set, listed, Some(&value), found);
     found.extend(added);
     Ok(())
+}
+
+/// What `octets`, the value of an IE of the type `T`, deviate in: the error of an encoding
+/// that refuses a value outside the root of an extensible constraint, and what is in
+/// another form than the one of X.691.
+///
+/// # Errors
+///
+/// The octets do not decode as a value of the type.
+#[doc(hidden)]
+pub fn __deviating<'a, T: Decode<'a> + Encode>(
+    octets: &'a [u8],
+) -> Result<(Option<Error>, Faults), Error> {
+    let (value, faults, later) = crate::decode_noting::<T>(octets)?;
+    // Only a value that was read in the extension form is outside a root.
+    let outside = match later {
+        true => crate::encode_strict(&value).err(),
+        false => None,
+    };
+    Ok((outside, faults))
 }
 
 /// The methods of the PDU of a protocol and its `Display`, written once: the protocol

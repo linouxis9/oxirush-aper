@@ -490,13 +490,7 @@ macro_rules! __ies {
         ) -> Option<Result<(Option<$crate::Error>, $crate::Faults), $crate::Error>> {
             match id {
                 $($(
-                    $id => {
-                        let value: Result<($ie, _), $crate::Error> =
-                            $crate::decode_with_faults(octets);
-                        Some(value.map(|(value, faults)| {
-                            ($crate::encode_strict(&value).err(), faults)
-                        }))
-                    }
+                    $id => Some($crate::protocol::__deviating::<$ie>(octets)),
                 )?)*
                 _ => None,
             }

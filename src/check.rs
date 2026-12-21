@@ -634,26 +634,14 @@ pub fn deviations<P: Diagnostics>(
     value: &dyn Fn(usize) -> (Option<Wrong>, Faults),
     found: &mut Vec<Deviation<P>>,
 ) {
-    compared(set, ies, Some(value), found)
+    compared(set, ies.iter().copied(), Some(value), found)
 }
 
-/// Add to `found` how `ies`, the IEs of a message in their order, each as its identifier
-/// and its criticality, deviate from `set` in the container alone: what [`deviations`]
-/// adds, but for what it says of the values.
-#[doc(hidden)]
-pub fn structure_deviations<P: Diagnostics>(
+/// What [`deviations`] adds: with what is wrong with each value, when `value` says it, and
+/// for the container alone otherwise.
+pub(crate) fn compared<P: Diagnostics>(
     set: &[(u16, Criticality, Presence)],
-    ies: &[(u16, Criticality)],
-    found: &mut Vec<Deviation<P>>,
-) {
-    compared(set, ies, None, found)
-}
-
-/// What [`deviations`] and [`structure_deviations`] add: with what is wrong with each
-/// value, when `value` says it, and without otherwise.
-fn compared<P: Diagnostics>(
-    set: &[(u16, Criticality, Presence)],
-    ies: &[(u16, Criticality)],
+    ies: impl Iterator<Item = (u16, Criticality)>,
     value: Option<&dyn Fn(usize) -> (Option<Wrong>, Faults)>,
     found: &mut Vec<Deviation<P>>,
 ) {
@@ -662,9 +650,13 @@ fn compared<P: Diagnostics>(
     // among those that the message had so far.
     let mut first: Vec<Option<usize>> = vec![None; set.len()];
     let mut last: Option<usize> = None;
-    for (position, (id, criticality)) in ies.iter().enumerate() {
-        let (id, criticality) = (*id, *criticality);
-        let Some(index) = set.iter().position(|(known, ..)| *known == id) else {
+    for (position, (id, criticality)) in ies.enumerate() {
+        // A message mostly has its IEs in the order of the set.
+        let (before, after) = set.split_at(last.map_or(0, |last| last + 1));
+        let place =
+            |set: &[(u16, Criticality, Presence)]| set.iter().position(|(known, ..)| *known == id);
+        let ahead = place(after).map(|index| before.len() + index);
+        let Some(index) = ahead.or_else(|| place(before)) else {
             found.push(Deviation::UnexpectedIe {
                 id,
                 name: name(id),

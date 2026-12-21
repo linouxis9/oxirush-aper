@@ -54,6 +54,8 @@ pub struct Reader<'a> {
     length: usize,
     // Octets after the ones that fit in a bit count. `finish` reports them.
     beyond: usize,
+    // Whether a value was read that may be outside its extension root.
+    later: bool,
     // `None` for a reader that does not note them.
     faults: Option<Faults>,
 }
@@ -86,6 +88,7 @@ impl<'a> Reader<'a> {
             left: 0,
             length: octets.len(),
             beyond,
+            later: false,
             faults: None,
         }
     }
@@ -118,6 +121,11 @@ impl<'a> Reader<'a> {
     pub fn faults(&self) -> &Faults {
         const NONE: &Faults = &Faults::new();
         self.faults.as_ref().unwrap_or(NONE)
+    }
+
+    // Whether a value was read that may be outside its extension root.
+    pub(crate) fn later(&self) -> bool {
+        self.later
     }
 
     #[cold]
@@ -358,9 +366,16 @@ impl<'a> Reader<'a> {
         Ok((lower as u64).wrapping_add(offset) as i64)
     }
 
+    // The start of a value in the extension form: the place of its extension bit,
+    // which was read.
+    fn extension(&mut self) -> usize {
+        self.later = true;
+        self.position() - 1
+    }
+
     #[cold]
     fn unsigned_extension(&mut self, lower: u64, upper: u64) -> Result<u64, Error> {
-        let start = self.position() - 1;
+        let start = self.extension();
         let number = self.whole_number(true)?;
         let number = u64::try_from(number).map_err(|_| Error::does_not_fit(64))?;
         self.note_root((lower..=upper).contains(&number), start);
@@ -369,7 +384,7 @@ impl<'a> Reader<'a> {
 
     #[cold]
     fn signed_extension(&mut self, lower: i64, upper: i64) -> Result<i64, Error> {
-        let start = self.position() - 1;
+        let start = self.extension();
         let number = self.whole_number(true)?;
         let number = i64::try_from(number).map_err(|_| Error::does_not_fit(64))?;
         self.note_root((lower..=upper).contains(&number), start);
@@ -587,6 +602,7 @@ impl<'a> Reader<'a> {
 
     #[cold]
     fn addition_index(&mut self, root: u64, additions: u64) -> Result<u64, Error> {
+        self.later = true;
         let index = self.small()?;
         if index < additions {
             return Ok(root + index);
@@ -645,6 +661,7 @@ impl<'a> Reader<'a> {
     ///
     /// The input ends too early.
     pub fn additions(&mut self) -> Result<Additions<'a>, Error> {
+        self.later = true;
         let bitmap = self.addition_bitmap()?;
         Ok(Additions { bitmap, next: 0 })
     }
@@ -701,7 +718,7 @@ impl<'a> Reader<'a> {
 
     #[cold]
     fn octets_extension(&mut self, lower: usize, upper: usize) -> Result<Octets<'a>, Error> {
-        let start = self.position() - 1;
+        let start = self.extension();
         let octets = self.octets_in_fragments()?;
         self.note_root((lower..=upper).contains(&octets.len()), start);
         Ok(octets)
@@ -809,7 +826,7 @@ impl<'a> Reader<'a> {
         extensible: bool,
     ) -> Result<BitString<'a>, Error> {
         if extensible && self.bit()? {
-            let start = self.position() - 1;
+            let start = self.extension();
             let bits = self.bit_string_in_fragments()?;
             self.note_root((lower..=upper).contains(&bits.len()), start);
             return Ok(bits);
