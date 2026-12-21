@@ -91,7 +91,8 @@ pub fn message_octets<'f, F: Field<'f>>(ies: &[F]) -> Result<Vec<u8>, Error> {
 /// extension additions when it has some, as they are.
 fn written<'f, F: Field<'f>>(ies: &[F], additions: Option<&[u8]>) -> Result<Vec<u8>, Error> {
     let values: usize = ies.iter().map(|ie| ie.value().len() + 5).sum();
-    let mut octets = Vec::with_capacity(3 + values);
+    // The writer stores eight octets at once, and keeps those that it needs.
+    let mut octets = Vec::with_capacity(3 + values + 8);
     let mut writer = Writer::new(&mut octets);
     writer.bit(additions.is_some());
     writer.size(ies.len(), 0, 65535)?;
