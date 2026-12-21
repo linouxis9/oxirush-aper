@@ -543,3 +543,27 @@ fn a_kind_that_the_specification_does_not_have_says_the_direction_of_its_pdu() {
     };
     assert_eq!((direction, procedure_code), (pdu.direction(), 2));
 }
+
+/// The octets of a message are reserved once, at their size: an IE of one octet at the
+/// end leaves less than the eight octets that the writer stores at once.
+#[test]
+fn the_octets_of_a_message_with_a_short_ie_are_allocated_once() {
+    use oxirush_toy::aper::protocol::message_octets;
+    use oxirush_toy::toy::{ProtocolIEField, ProtocolIEID};
+    let ie = ProtocolIEField {
+        id: ProtocolIEID(11),
+        criticality: oxirush_toy::Criticality::Reject,
+        value: oxirush_toy::Octets::owned(vec![0, 1]),
+    };
+    for count in 1..5 {
+        let octets = message_octets(&vec![ie.clone(); count]).unwrap();
+        assert_eq!(octets.len(), 3 + 6 * count);
+        // An octet for each length that could take two, and those that the writer stores.
+        let most = octets.len() + count + 8;
+        assert!(
+            octets.capacity() <= most,
+            "{count}: {} octets",
+            octets.capacity()
+        );
+    }
+}

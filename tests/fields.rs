@@ -1308,3 +1308,24 @@ fn octets_and_bit_strings_compare_hash_and_convert_by_their_contents() {
     );
     assert!(!Bits::new(1, 1).unwrap().is_empty());
 }
+
+#[test]
+fn a_reader_counts_the_bits_that_it_read_and_those_that_are_left() {
+    let octets = [0u8; 5];
+    let mut reader = Reader::new(&octets);
+    assert_eq!((reader.position(), reader.remaining()), (0, 40));
+    reader.bits(3).unwrap();
+    assert_eq!((reader.position(), reader.remaining()), (3, 37));
+    reader.bits(14).unwrap();
+    assert_eq!((reader.position(), reader.remaining()), (17, 23));
+    assert_eq!(reader.rest().len(), 2);
+    reader.octet().unwrap();
+    assert_eq!((reader.position(), reader.remaining()), (32, 8));
+    // A read that fails moves nothing.
+    assert!(reader.octets(2).is_err());
+    assert_eq!((reader.position(), reader.remaining()), (32, 8));
+    assert!(reader.octet_array::<2>().is_err());
+    assert_eq!((reader.position(), reader.remaining()), (32, 8));
+    reader.finish();
+    assert_eq!((reader.position(), reader.remaining()), (40, 0));
+}
