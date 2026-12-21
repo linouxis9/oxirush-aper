@@ -726,7 +726,7 @@ pub(crate) fn compared<P: Diagnostics>(
             bit: noted.bit,
         }));
     }
-    for ((id, criticality, presence), first) in set.iter().zip(first) {
+    for ((id, criticality, presence), first) in set.iter().zip(&first) {
         if *presence == Presence::Mandatory && first.is_none() {
             found.push(Deviation::MissingIe {
                 id: *id,
