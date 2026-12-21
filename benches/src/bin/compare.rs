@@ -149,6 +149,11 @@ mod ours {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
             writer.octet_string(&self.0, 0, UNBOUNDED, false)
         }
+
+        #[inline]
+        fn room(&self) -> usize {
+            self.0.len() + 8
+        }
     }
 
     /// `AMFName ::= PrintableString (SIZE(1..150, ...))`
@@ -188,8 +193,7 @@ mod ours {
 
     impl<'a> Decode<'a> for Guami {
         fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
-            let extended = reader.bit()?;
-            let present = reader.bits(1)?;
+            let present = reader.bits(2)?;
             let plmn = reader.octet_array::<3>()?;
             let region = reader.bits_sized(8, 8)?;
             let set = reader.bits_sized(10, 10)?;
@@ -198,7 +202,7 @@ mod ours {
                 true => Some(Extensions::decode(reader)?.into_owned()),
                 false => None,
             };
-            if extended {
+            if present & 2 != 0 {
                 reader.skip_additions()?;
             }
             Ok(Self {
@@ -213,8 +217,7 @@ mod ours {
 
     impl Encode for Guami {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.bit(false);
-            writer.bit(self.extensions.is_some());
+            writer.bits(self.extensions.is_some().into(), 2);
             writer.octet_array(&self.plmn);
             writer.bits_sized(self.region, 8, 8)?;
             writer.bits_sized(self.set, 10, 10)?;
@@ -260,18 +263,16 @@ mod ours {
 
     impl<'a> Decode<'a> for Location {
         fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
-            let extended = reader.bit()?;
-            let present = reader.bits(2)?;
+            let present = reader.bits(3)?;
             let cell = {
-                let extended = reader.bit()?;
-                let present = reader.bits(1)?;
+                let present = reader.bits(2)?;
                 let plmn = reader.octet_array::<3>()?;
                 let cell = reader.bits_sized(36, 36)?;
                 let extensions = match present & 1 != 0 {
                     true => Some(Extensions::decode(reader)?.into_owned()),
                     false => None,
                 };
-                if extended {
+                if present & 2 != 0 {
                     reader.skip_additions()?;
                 }
                 NrCgi {
@@ -281,15 +282,14 @@ mod ours {
                 }
             };
             let area = {
-                let extended = reader.bit()?;
-                let present = reader.bits(1)?;
+                let present = reader.bits(2)?;
                 let plmn = reader.octet_array::<3>()?;
                 let tac = reader.octet_array::<3>()?;
                 let extensions = match present & 1 != 0 {
                     true => Some(Extensions::decode(reader)?.into_owned()),
                     false => None,
                 };
-                if extended {
+                if present & 2 != 0 {
                     reader.skip_additions()?;
                 }
                 Tai {
@@ -306,7 +306,7 @@ mod ours {
                 true => Some(Extensions::decode(reader)?.into_owned()),
                 false => None,
             };
-            if extended {
+            if present & 4 != 0 {
                 reader.skip_additions()?;
             }
             Ok(Self {
@@ -320,18 +320,16 @@ mod ours {
 
     impl Encode for Location {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.bit(false);
-            writer.bit(self.time.is_some());
-            writer.bit(self.extensions.is_some());
-            writer.bit(false);
-            writer.bit(self.cell.extensions.is_some());
+            let present =
+                u64::from(self.time.is_some()) << 1 | u64::from(self.extensions.is_some());
+            writer.bits(present, 3);
+            writer.bits(self.cell.extensions.is_some().into(), 2);
             writer.octet_array(&self.cell.plmn);
             writer.bits_sized(self.cell.cell, 36, 36)?;
             if let Some(extensions) = &self.cell.extensions {
                 extensions.encode(writer)?;
             }
-            writer.bit(false);
-            writer.bit(self.area.extensions.is_some());
+            writer.bits(self.area.extensions.is_some().into(), 2);
             writer.octet_array(&self.area.plmn);
             writer.octet_array(&self.area.tac);
             if let Some(extensions) = &self.area.extensions {
