@@ -41,7 +41,11 @@ All notable changes to `oxirush-aper` are recorded here.
 - `check` encodes the value of an IE again only when the value uses an extension of its
   type. It takes about 45 % fewer instructions for a PDU of NGAP, and 40 % fewer for one
   of S1AP.
-- `check_structure` takes about 30 % fewer instructions.
+- A PDU and the IEs of a message are read at fixed places where a sender wrote them in the
+  usual layout. `decode` of a PDU takes a quarter of the instructions, `protocol_ies` 30 %
+  fewer. Another layout is read as before.
+- `check_structure` allocates nothing for a message without a deviation, and takes less
+  than half the instructions.
 - The tree of a PDU is written and read faster (feature `inspect`): `to_tree` and
   `from_tree` take about half the instructions for PDUs of NGAP and of S1AP, and
   allocate less. A value is decoded once to make its tree, where it was decoded, encoded

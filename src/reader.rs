@@ -171,6 +171,13 @@ impl<'a> Reader<'a> {
         self.rest
     }
 
+    // Moves an aligned reader to `rest`, the end of its octets that the caller has not read.
+    #[inline]
+    pub(crate) fn go_to(&mut self, rest: &'a [u8]) {
+        debug_assert!(self.left == 0 && rest.len() <= self.rest.len());
+        self.rest = rest;
+    }
+
     /// Ends the value and moves the reader to the end of the input.
     ///
     /// A reader that records faults then reports non-zero padding and any

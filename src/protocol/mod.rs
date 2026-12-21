@@ -65,7 +65,8 @@ pub use pdu::{
     message_octets, of_message, protocol_ies, set_protocol_ies,
 };
 pub use read::{
-    __Entry, __Holds, __Source, __Walk, __pdu_holds, Ies, Items, Source, items_of_fields,
+    __Entry, __Holds, __Source, __Walk, __pdu_holds, __usual_pdu, Ies, Items, Source,
+    items_of_fields,
 };
 
 use crate::check::Diagnostics;

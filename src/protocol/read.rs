@@ -5,7 +5,7 @@ use alloc::borrow::Cow;
 use core::marker::PhantomData;
 
 use super::errors::{__undecodable_ie, __wrong_message};
-use super::{Container, Field, Ie, InProtocol, List, Message, Pdu, Protocol};
+use super::{Container, Direction, Field, Ie, InProtocol, List, Message, Pdu, Protocol};
 use crate::{Criticality, Decode, Error, Reader};
 
 /// What a container's IEs are read from: the octets of the message of a PDU, which are
@@ -226,40 +226,84 @@ pub enum __Walk<'s, P: Protocol> {
     Failed(Option<Error>),
 }
 
+/// The criticality and the open type that `octets` start with, in the layout that a sender
+/// mostly writes, and the octets after them: the criticality in the first octet, and the
+/// octets of the type after their length in one octet or in two. `None` for another layout,
+/// and for one that a reader notes a fault of. The codec reads those, and it reads the same
+/// from this layout, which the tests hold them to.
+#[inline(always)]
+fn criticality_and_value(octets: &[u8]) -> Option<(Criticality, &[u8], &[u8])> {
+    let [criticality, rest @ ..] = octets else {
+        return None;
+    };
+    // Its six low bits are padding.
+    let criticality = match criticality {
+        0x00 => Criticality::Reject,
+        0x40 => Criticality::Ignore,
+        0x80 => Criticality::Notify,
+        _ => return None,
+    };
+    let (length, rest) = match rest {
+        [length @ 0..=0x7f, rest @ ..] => (usize::from(*length), rest),
+        [first @ 0x80..=0xbf, second, rest @ ..] => {
+            let length = usize::from(first & 0x3f) << 8 | usize::from(*second);
+            // A shorter length is written in one octet.
+            (length >= 0x80).then_some((length, rest))?
+        }
+        _ => return None,
+    };
+    let (value, rest) = rest.split_at_checked(length)?;
+    Some((criticality, value, rest))
+}
+
+/// The IE at the start of `octets`, in the layout of [`criticality_and_value`] after its
+/// identifier in two octets, and the octets after it.
+#[inline(always)]
+pub(super) fn usual(octets: &[u8]) -> Option<(u16, Criticality, &[u8], &[u8])> {
+    let (id, rest) = octets.split_first_chunk()?;
+    let (criticality, value, rest) = criticality_and_value(rest)?;
+    Some((u16::from_be_bytes(*id), criticality, value, rest))
+}
+
+/// The PDU that `octets` are, in the layout of [`criticality_and_value`] after its
+/// direction and its procedure code in an octet each.
+#[doc(hidden)]
+#[inline(always)]
+pub fn __usual_pdu(octets: &[u8]) -> Option<(Direction, u8, Criticality, &[u8])> {
+    let [direction, procedure_code, rest @ ..] = octets else {
+        return None;
+    };
+    // The index of the alternative after the extension bit of the CHOICE, then padding.
+    let direction = match direction {
+        0x00 => Direction::Initiating,
+        0x20 => Direction::Successful,
+        0x40 => Direction::Unsuccessful,
+        _ => return None,
+    };
+    let (criticality, value, _) = criticality_and_value(rest)?;
+    Some((direction, *procedure_code, criticality, value))
+}
+
 /// The next IE of the octets of a container, which starts on the octet `at`: its
-/// identifier, its criticality, its value and the octet after it. The usual layout is read
-/// octet by octet: the identifier in two octets, the criticality in the next, and the
-/// value after its length in one octet or in two. What is otherwise, a value in fragments
-/// or octets that end early, the codec of the IE reads, as it reads it in a message: the
-/// two read the same IE, which the tests hold them to.
+/// identifier, its criticality, its value and the octet after it.
 #[inline(always)]
 fn field<'s, P: Protocol>(
     octets: &'s [u8],
     at: usize,
 ) -> Result<(u16, Criticality, Value<'s>, usize), Error> {
-    if let [high, low, criticality, rest @ ..] = &octets[at..]
-        // A criticality has three values in its two bits, and no extension marker.
-        && let Some(criticality) = Criticality::ALL.get(usize::from(*criticality >> 6))
-    {
-        let (length, header) = match rest {
-            [length @ 0..=0x7f, ..] => (usize::from(*length), 4),
-            [first @ 0x80..=0xbf, second, ..] => {
-                (usize::from(first & 0x3f) << 8 | usize::from(*second), 5)
-            }
-            _ => (usize::MAX, 0),
-        };
-        let start = at + header;
-        if header > 0 && length <= octets.len() - start {
-            let id = u16::from_be_bytes([*high, *low]);
-            let value = Value::Whole(&octets[start..start + length]);
-            return Ok((id, *criticality, value, start + length));
-        }
+    match usual(&octets[at..]) {
+        Some((id, criticality, value, rest)) => Ok((
+            id,
+            criticality,
+            Value::Whole(value),
+            octets.len() - rest.len(),
+        )),
+        None => unusual::<P>(octets, at),
     }
-    unusual::<P>(octets, at)
 }
 
-/// The IE that starts on the octet `at` of the octets of a container, in another layout
-/// than the usual one, as the codec of the IE reads it.
+/// The IE that starts on the octet `at` of the octets of a container, in another layout than
+/// the one of [`usual`], as the codec of the IE reads it.
 #[cold]
 #[inline(never)]
 fn unusual<'s, P: Protocol>(

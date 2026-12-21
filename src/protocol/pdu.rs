@@ -6,6 +6,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use super::errors::__undecodable_ie;
+use super::read::usual;
 use super::{Direction, Field, Message, Pdu, Protocol, Transfer, object_set};
 use crate::check::{Deviation, Wrong, compared};
 use crate::{
@@ -38,7 +39,15 @@ fn message_ies<P: Protocol>(octets: &[u8], noting: bool) -> Result<Read<'_, P>, 
         let count = reader.size(0, 65535)?;
         let mut list = reader.list(count);
         for _ in 0..count {
-            list.push(P::Field::decode(&mut reader)?);
+            // Each IE starts on an octet, as the count before it ends on one.
+            let field = match usual(reader.rest()) {
+                Some((id, criticality, value, rest)) => {
+                    reader.go_to(rest);
+                    P::Field::__new(id, criticality, value.into())
+                }
+                None => P::Field::decode(&mut reader)?,
+            };
+            list.push(field);
         }
         Ok::<_, Error>(list)
     })();
@@ -447,7 +456,13 @@ macro_rules! __pdu {
             #[doc = concat!("# Ok::<(), ", stringify!($name), "::Error>(())")]
             /// ```
             pub fn decode(bytes: &'a [u8]) -> Result<Self, $crate::Error> {
-                $crate::decode(bytes)
+                match $crate::protocol::__usual_pdu(bytes) {
+                    Some((direction, code, criticality, value)) => {
+                        let value = value.into();
+                        Ok($crate::protocol::Pdu::__of(direction, code, criticality, value))
+                    }
+                    None => $crate::decode(bytes),
+                }
             }
 
             /// The octets of this PDU, in aligned PER.
