@@ -692,6 +692,11 @@ struct Bindings {
     /// The types that are a PLMN identity, each with the types that it is a name for,
     /// down to the one that is three octets: none when it is three octets itself.
     plmns: BTreeMap<String, Vec<String>>,
+    /// The SEQUENCE types that hold an open type, each with the member that it is: the
+    /// field of a container of IEs.
+    open_fields: BTreeMap<String, String>,
+    /// The names for a list of these types.
+    containers: BTreeSet<String>,
 }
 
 impl Bindings {
@@ -732,6 +737,8 @@ impl Bindings {
                 .map(|(name, holds)| (name.to_string(), holds.to_string()))
                 .collect(),
             plmns: BTreeMap::new(),
+            open_fields: BTreeMap::new(),
+            containers: BTreeSet::new(),
         };
         // A PLMN identity is three octets, or a name for a type that is.
         for plmn in plmns {
@@ -815,9 +822,50 @@ impl Bindings {
                 && members.iter().all(|member| bindings.is_field(&member.kind))
             {
                 bindings.plain.insert(definition.name.clone());
+                let mut open = members.iter().filter(|m| matches!(m.kind, Kind::Open));
+                if let Some(member) = open.next() {
+                    let (name, member) = (definition.name.clone(), member.name.clone());
+                    bindings.open_fields.insert(name, member);
+                }
+            }
+        }
+        for definition in definitions() {
+            if let Shape::Alias(Kind::List { of, .. }) = &definition.shape
+                && let Kind::Named(field) = of.as_ref()
+                && bindings.open_fields.contains_key(field)
+            {
+                bindings.containers.insert(definition.name.clone());
             }
         }
         Ok(bindings)
+    }
+
+    /// The octets that the encoding of `value`, of a kind, takes, but for a few of its
+    /// lengths: for a string that may be longer than what `room` gives by default, and for
+    /// a container of IEs.
+    fn room(&self, kind: &Kind, value: &str) -> Option<String> {
+        match kind {
+            Kind::Octets(range) if range.upper.is_none_or(|upper| upper > 56) => {
+                Some(format!("{value}.len() + 8"))
+            }
+            Kind::Open => Some(format!("{value}.len() + 8")),
+            Kind::List { of, .. } => match of.as_ref() {
+                Kind::Named(field) => self.open_fields.get(field).map(|member| {
+                    format!("{value}.iter().map(|item| item.{member}.len() + 8).sum::<usize>() + 8")
+                }),
+                _ => None,
+            },
+            Kind::Named(name) if self.containers.contains(name) => Some(format!("{value}.room()")),
+            _ => None,
+        }
+    }
+
+    /// The function `room` of a type, when its values have another one than the default.
+    fn room_of(&self, out: &mut String, kind: &Kind, value: &str) -> Result<()> {
+        if let Some(room) = self.room(kind, value) {
+            writeln!(out, "#[inline]\nfn room(&self) -> usize {{ {room} }}")?;
+        }
+        Ok(())
     }
 
     /// Whether a value of a kind is one field: a number, a string, an open type, or a
@@ -1483,7 +1531,9 @@ impl Bindings {
                 )?;
                 self.encode(out, kind, "self.0", false, "?")?;
                 writeln!(out, "Ok(())")?;
-                writeln!(out, "}} }}")?;
+                writeln!(out, "}}")?;
+                self.room_of(out, kind, "self.0")?;
+                writeln!(out, "}}")?;
             }
         }
         Ok(())
@@ -1560,10 +1610,10 @@ impl Bindings {
         named: &str,
     ) -> Result<()> {
         let optional: Vec<&Member> = members.iter().filter(|member| member.optional).collect();
-        ensure!(
-            optional.len() <= 64,
-            "more than 64 members that may be absent"
-        );
+        // The extension bit, then a bit for each member that may be absent: one
+        // number of the reader and of the writer.
+        let bits = optional.len() + usize::from(definition.extensible);
+        ensure!(bits <= 64, "more than 64 bits before the members");
         // A SEQUENCE of a few fields, none of which is a value with members of its
         // own, is read and written where it is used: the field of a protocol IE
         // container is one, and a message is a list of them. The field is read by the
@@ -1583,11 +1633,8 @@ impl Bindings {
             out,
             "{inline}fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {{"
         )?;
-        if definition.extensible {
-            writeln!(out, "let extended = reader.bit()?;")?;
-        }
-        if !optional.is_empty() {
-            writeln!(out, "let present = reader.bits({})?;", optional.len())?;
+        if bits > 0 {
+            writeln!(out, "let present = reader.bits({bits})?;")?;
         }
         let mut position = 0;
         for member in members {
@@ -1613,7 +1660,11 @@ impl Bindings {
         }
         if definition.extensible {
             // The additions of a later version are skipped.
-            writeln!(out, "if extended {{ reader.skip_additions()?; }}")?;
+            let bit = 1u64 << optional.len();
+            writeln!(
+                out,
+                "if present & {bit} != 0 {{ reader.skip_additions()?; }}"
+            )?;
         }
         let names: Vec<&str> = members.iter().map(|member| member.name.as_str()).collect();
         writeln!(out, "Ok(Self {{ {} }})", names.join(", "))?;
@@ -1624,11 +1675,19 @@ impl Bindings {
             out,
             "{inline}fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {{"
         )?;
-        if definition.extensible {
-            writeln!(out, "writer.bit(false);")?;
-        }
-        for member in &optional {
-            writeln!(out, "writer.bit(self.{}.is_some());", member.name)?;
+        if bits > 0 {
+            let present = optional.iter().enumerate().map(|(position, member)| {
+                let bit = format!("u64::from(self.{}.is_some())", member.name);
+                match optional.len() - 1 - position {
+                    0 => bit,
+                    place => format!("{bit} << {place}"),
+                }
+            });
+            let present = match optional.is_empty() {
+                true => "0".to_string(),
+                false => present.collect::<Vec<_>>().join(" | "),
+            };
+            writeln!(out, "writer.bits({present}, {bits});")?;
         }
         // A value of a member that does not encode is an error that says the member, as
         // the reader says the one where a decoding stopped.
@@ -1647,7 +1706,14 @@ impl Bindings {
             }
         }
         writeln!(out, "Ok(())")?;
-        writeln!(out, "}} }}")?;
+        writeln!(out, "}}")?;
+        // A message is its container of IEs.
+        if let [member] = members
+            && !member.optional
+        {
+            self.room_of(out, &member.kind, &format!("self.{}", member.name))?;
+        }
+        writeln!(out, "}}")?;
         Ok(())
     }
 

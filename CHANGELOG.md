@@ -41,6 +41,8 @@ All notable changes to `oxirush-aper` are recorded here.
 - `check` encodes the value of an IE again only when the value uses an extension of its
   type. It takes about 45 % fewer instructions for a PDU of NGAP, and 40 % fewer for one
   of S1AP.
+- The bindings read and write the extension bit and the presence bits of a SEQUENCE as
+  one number. Generate them again to get this.
 - The feature `inspect` takes oxirush-utils 0.6.
 - A reader takes three encodings that it refused, and notes each as a new `Fault`:
   the bitmap of 64 extension additions or fewer with its length in the form of more
