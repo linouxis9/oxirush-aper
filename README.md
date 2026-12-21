@@ -364,24 +364,24 @@ has what a noting reader noted. Every reader refuses:
 
 Five values of NGAP, written by hand as the generated bindings of
 oxirush-ngap write them, against the derive of
-[rasn](https://crates.io/crates/rasn) 0.29 on the same type. Both read and
+[rasn](https://crates.io/crates/rasn) 0.30 on the same type. Both read and
 write the same octets.
 
-| Value (octets) | Decoding | rasn 0.29 | Encoding | rasn 0.29 |
+| Value (octets) | Decoding | rasn 0.30 | Encoding | rasn 0.30 |
 |---|---|---|---|---|
-| AMF-UE-NGAP-ID (2) | 18 ns | 2.8× slower | 49 ns | 2.6× slower |
-| NAS-PDU (61) | 22 ns | 4.3× slower | 145 ns | 1.4× slower |
-| AMFName (18) | 74 ns | 4.9× slower | 116 ns | 3.4× slower |
-| GUAMI (7) | 47 ns | 11× slower | 59 ns | 5.1× slower |
-| UserLocationInformationNR (19) | 56 ns | 8.4× slower | 174 ns | 3.2× slower |
+| AMF-UE-NGAP-ID (2) | 11 ns | 5.4× slower | 36 ns | 3.5× slower |
+| NAS-PDU (61) | 10 ns | 10× slower | 37 ns | 5.4× slower |
+| AMFName (18) | 45 ns | 8.2× slower | 51 ns | 7.7× slower |
+| GUAMI (7) | 34 ns | 13× slower | 36 ns | 8.2× slower |
+| UserLocationInformationNR (19) | 51 ns | 9.4× slower | 40 ns | 14× slower |
 
 Medians of ten rounds, the two crates in turns, on one core of an Intel Xeon
-E5-2680 v4 (a KVM guest, Linux 7.0, Rust 1.100.0), at 3ae0f3c on
-2026-11-15. The rasn cells say how much slower rasn is than this crate; the
+E5-2680 v4 (a KVM guest, Linux 7.0, Rust 1.98.1), at c635f6b on
+2026-12-21. The rasn cells say how much slower rasn is than this crate; the
 medians differ by more than 10 % and the ten times do not overlap for any
-value. Decoding these values
-allocates nothing. [`benches/README.md`](benches/README.md) has
-the cycles, the instructions, the allocations, the method and the command.
+value. Decoding these values allocates nothing.
+[`benches/README.md`](benches/README.md) has the cycles, the instructions, the
+allocations, the method and the command.
 
 ## Tests and fuzzing
 
