@@ -147,7 +147,15 @@ fn an_ie_of_another_message_is_reported() -> Result<(), Error> {
         position: 2,
         criticality: Criticality::Ignore,
     };
-    assert_eq!(checked(&pdu, tree), [unexpected]);
+    let reported = [unexpected];
+    assert_eq!(checked(&pdu, tree), reported);
+
+    // Its value is not read: octets that are no NodeName are not reported.
+    let mut ies = pdu.protocol_ies()?.into_owned();
+    ies.0[2].value = Octets::owned(Vec::new());
+    let mut spoiled = pdu.clone();
+    spoiled.set_protocol_ies(ies)?;
+    assert_eq!(spoiled.check()?, reported);
     Ok(())
 }
 
