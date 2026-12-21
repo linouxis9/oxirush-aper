@@ -210,6 +210,16 @@ pub trait Encode: AsnType {
     ///
     /// The value is outside a constraint of its type.
     fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error>;
+
+    /// Returns the number of octets to reserve for the encoding.
+    ///
+    /// [`encode`](crate::encode()) allocates this much at the start. It is only a
+    /// hint. Implement it for a type that holds long octet strings, so that the
+    /// vector does not grow while the value is written.
+    #[inline]
+    fn room(&self) -> usize {
+        64
+    }
 }
 
 /// NULL. It takes no bits.
@@ -356,7 +366,7 @@ pub fn decode_strict<'a, T: Decode<'a>>(octets: &'a [u8]) -> Result<T, Error> {
 /// # Ok::<(), oxirush_aper::Error>(())
 /// ```
 pub fn encode<T: Encode>(value: &T) -> Result<Vec<u8>, Error> {
-    let mut octets = Vec::new();
+    let mut octets = Vec::with_capacity(value.room());
     encode_into(value, &mut octets)?;
     Ok(octets)
 }
@@ -373,7 +383,7 @@ pub fn encode<T: Encode>(value: &T) -> Result<Vec<u8>, Error> {
 /// [`ErrorKind::Encode`]: a part of the value is outside its constraint. The error
 /// names the type and the field.
 pub fn encode_strict<T: Encode>(value: &T) -> Result<Vec<u8>, Error> {
-    let mut octets = Vec::new();
+    let mut octets = Vec::with_capacity(value.room());
     match value.encode(&mut Writer::strict(&mut octets)) {
         Ok(()) => {
             if octets.is_empty() {
@@ -388,6 +398,28 @@ pub fn encode_strict<T: Encode>(value: &T) -> Result<Vec<u8>, Error> {
 /// Encodes a value and appends it to `octets`.
 ///
 /// If this fails, `octets` is unchanged.
+///
+/// To send many messages, use one vector for all of them. It keeps its memory
+/// when you clear it, so later messages allocate nothing:
+///
+/// ```
+/// use oxirush_aper::{Error, encode_into};
+///
+/// fn send(octets: &[u8]) {
+///     // Write to the socket here
+/// #   assert!(!octets.is_empty());
+/// }
+///
+/// let mut octets = Vec::new();
+/// for flag in [true, false, true] {
+///     octets.clear();
+///     encode_into(&flag, &mut octets)?;
+///     send(&octets);
+/// }
+/// # Ok::<(), Error>(())
+/// ```
+///
+/// The octets are added after those that the vector has:
 ///
 /// ```
 /// // A BOOLEAN, one bit in an octet, then a NULL, no bit, which is one zero octet

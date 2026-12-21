@@ -19,6 +19,8 @@ All notable changes to `oxirush-aper` are recorded here.
   of a successful or an unsuccessful outcome, which the outcome answers. It is `None`
   for an initiating message and for a procedure that the specification does not have.
   The protocol crates have it with no change of their generated files.
+- `Encode::room`: the number of octets that `encode` reserves for a value, 64 by default.
+  The generated types return the length of the octets that they hold.
 
 ### Changed
 
@@ -34,6 +36,8 @@ All notable changes to `oxirush-aper` are recorded here.
   | GUAMI | 465 → 243 | 276 → 168 |
   | UserLocationInformationNR | 1,284 → 297 | 336 → 276 |
 
+- `encode` allocates once for these values. An octet string of 60 octets took two
+  allocations.
 - The feature `inspect` takes oxirush-utils 0.6.
 - A reader takes three encodings that it refused, and notes each as a new `Fault`:
   the bitmap of 64 extension additions or fewer with its length in the form of more

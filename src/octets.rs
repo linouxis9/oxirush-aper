@@ -218,6 +218,11 @@ impl crate::Encode for Octets<'_> {
     fn encode(&self, writer: &mut crate::Writer<'_>) -> Result<(), crate::Error> {
         writer.octet_string(self, 0, crate::UNBOUNDED, false)
     }
+
+    #[inline]
+    fn room(&self) -> usize {
+        self.len() + 8
+    }
 }
 
 #[cfg(feature = "inspect")]
