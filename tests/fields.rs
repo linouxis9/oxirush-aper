@@ -1329,3 +1329,17 @@ fn a_reader_counts_the_bits_that_it_read_and_those_that_are_left() {
     reader.finish();
     assert_eq!((reader.position(), reader.remaining()), (40, 0));
 }
+
+#[test]
+fn additions_of_which_none_is_present_are_refused_whatever_their_number() {
+    for count in [0, 1, 63, 64, 65, 200, 16_384] {
+        let mut octets = Vec::new();
+        let refused = Writer::new(&mut octets).additions(&vec![false; count]);
+        assert_eq!(
+            refused.unwrap_err().to_string(),
+            "the value does not encode: a SEQUENCE has no addition to write",
+            "{count}"
+        );
+        assert!(octets.is_empty());
+    }
+}
