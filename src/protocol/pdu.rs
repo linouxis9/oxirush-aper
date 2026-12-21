@@ -349,7 +349,12 @@ fn transfer_checked<'a, T: Transfer<'a>>(
     octets: &[u8],
     values: bool,
 ) -> Result<Vec<Deviation<T::Protocol>>, Error> {
-    const { assert!(T::__OBJECT_SET.len() <= LARGEST_SET) }
+    const {
+        assert!(
+            T::__OBJECT_SET.len() <= LARGEST_SET,
+            "the object set of a transfer has at most 128 IEs"
+        )
+    }
     let mut found = Vec::new();
     let checked = container_deviations(T::NAME, T::__OBJECT_SET, octets, values, &mut found);
     checked.map_err(|error| error.decoding(T::NAME))?;
