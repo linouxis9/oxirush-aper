@@ -154,11 +154,9 @@ impl Form {
                 return Err(format!("{number} does not fit in {bits} bits"));
             }
             let octets = bits.div_ceil(8);
-            let width = octets as usize * 2;
-            Ok(oxirush_utils::tree!(format!(
-                "{:0width$x}",
-                number << (octets * 8 - bits)
-            )))
+            let number = (number << (octets * 8 - bits)).to_be_bytes();
+            // The number is 64 bits at most.
+            Ok(utils::octets(&number[number.len() - octets as usize..]))
         };
         let Some(text) = shown.as_str() else {
             return match (self, shown.as_u64()) {
@@ -462,7 +460,16 @@ pub fn read_text(
     value: &Value,
     of: Characters,
 ) -> Result<Cow<'static, str>, Refused> {
-    let text = Cow::Owned(reading.text(value)?.to_string());
+    characters(reading, value, of).map(|text| Cow::Owned(text.into()))
+}
+
+// `read_text`, without a copy.
+pub(crate) fn characters<'v>(
+    reading: &mut Reading,
+    value: &'v Value,
+    of: Characters,
+) -> Result<&'v str, Refused> {
+    let text = reading.text(value)?;
     let (alphabet, name) = match of {
         Characters::Utf8 => return Ok(text),
         Characters::Printable => (Alphabet::Printable, "a PrintableString"),
