@@ -1,42 +1,26 @@
-//! The values of generated bindings as trees of `oxirush_utils::tree`: a [`Value`] is
-//! written and read, and no text.
+//! Converts ASN.1 values to JSON trees and back.
 //!
-//! A value has the form of the JSON Encoding Rules, ITU-T X.697 (02/2021), but for what
-//! follows, and but for the well-known types of 3GPP that have a readable [`Form`], as
-//! `"208-93"` for a PLMN identity, which their trees show and are read in as well. A
-//! string of decimal digits is never read as octets there: octets whose hexadecimal has
-//! no letter are written after `0x`. In the JSON Encoding Rules such a string is octets,
-//! and the values of a PDU that another implementation wrote in them are read as a tree
-//! has them through `inspect::tree_of_jer`.
+//! The form is that of the JSON Encoding Rules (ITU-T X.697), with a few
+//! readable exceptions such as `"208-93"` for a PLMN. See [`Form`].
 //!
 //! | ASN.1 | JSON |
 //! | --- | --- |
-//! | `BOOLEAN` | `true` or `false` |
-//! | `INTEGER` | A number |
-//! | `ENUMERATED` | The name of the value, a string |
-//! | `BIT STRING` of one size | Its octets in hexadecimal, the last one padded with zero bits |
-//! | `BIT STRING` whose size varies | `{"value": HEXADECIMAL, "length": BITS}`. Where the type gives one size and an extension marker, a string of that size is its octets in hexadecimal, and one of another size has its length: X.697 §24.3 has every string of such a type with its length |
-//! | `OCTET STRING` | Its octets in hexadecimal |
-//! | `NULL` | `null`, which is a value: an alternative of the type `NULL` is `{"pLMNWide": null}` |
-//! | `OBJECT IDENTIFIER` | Its arcs in decimal, with a full stop between them |
-//! | A character string | A string |
-//! | `SEQUENCE` | An object with a member for each component, by the name that ASN.1 gives it, in the order of the components, and none for a component that is absent |
-//! | `SEQUENCE OF` | A list |
-//! | `CHOICE` | An object with one member: the name of the alternative, with its value |
-//! | An open type | Its octets in hexadecimal: X.697 §41 has the value that the octets hold, which the trees of the bindings show in their place |
+//! | BOOLEAN | `true` or `false` |
+//! | INTEGER | A number |
+//! | ENUMERATED | The name of the value |
+//! | BIT STRING of a fixed size | Its octets in hexadecimal |
+//! | BIT STRING of a variable size | `{"value": "c0", "length": 3}` |
+//! | OCTET STRING, open type | Its octets in hexadecimal |
+//! | NULL | `null` |
+//! | OBJECT IDENTIFIER | Text such as `"0.4.0.1989"` |
+//! | Character string | Text |
+//! | SEQUENCE | An object. Absent components are left out |
+//! | SEQUENCE OF | A list |
+//! | CHOICE | An object with one member: the name of the alternative |
 //!
-//! Hexadecimal is written in lower case and read in either, and the members of an
-//! object keep the order in which they are written: the forms are those of
-//! `oxirush_utils::tree`, whose `Value` keeps the order of its members by itself.
-//!
-//! A type has its tree through [`Tree`], which generated code implements with
-//! the functions of this module and the [`Reading`] of `oxirush-utils`: the names of
-//! the members of a SEQUENCE are a table, and a constraint is the arguments of a call.
-//! Reading is strict, as nothing reads its result back to compare: a member that the
-//! type does not have, a second alternative of a `CHOICE`, padding bits that are not
-//! zero and an integer outside the constraint of its type are each refused, with the
-//! names on the way to the value. A name is read however it is written, as the trees
-//! read every name.
+//! Reading is strict. An unknown name, a second alternative of a CHOICE, a
+//! non-zero unused bit and a number outside its constraint are errors. The case
+//! of names and of hexadecimal digits does not matter.
 
 use alloc::borrow::Cow;
 use alloc::format;
@@ -55,18 +39,17 @@ use oxirush_utils::identity::Plmn;
 use crate::reader::Alphabet;
 use crate::{BitString, Bits, Error, ErrorKind, ObjectIdentifier, Octets};
 
-/// The value of the type `T` that `value` writes.
+/// Reads a value from its tree.
 ///
 /// # Errors
 ///
-/// An error of the kind `Value`, or `NoSuchMember` for a name that the type does not
-/// have, which says why the value is not one of its type and where, by the names that
-/// ASN.1 gives on the way to it.
+/// - `NoSuchMember`: the type has no member with this name.
+/// - `Value`: the tree does not have the form of the type.
 pub fn from_value<T: Tree>(value: &Value) -> Result<T, Error> {
     utils::from_value(value).map_err(refused)
 }
 
-/// The error of the crate for a tree that is refused as a value of its type.
+/// Converts an error of the tree into an error of this crate.
 pub fn refused(error: utils::Error) -> Error {
     let kind = match error.kind() {
         Fault::NoSuchMember => ErrorKind::Path,
@@ -75,10 +58,7 @@ pub fn refused(error: utils::Error) -> Error {
     Error::new(kind, error.to_string())
 }
 
-// ── From a value to JSON ────────────────────────────────────────────────────
-
-/// The JSON form of a short bit string of the size constraint `lower..=upper`: its
-/// octets when its type gives it one size, and its octets with its length otherwise.
+/// Returns the tree of a BIT STRING of up to 64 bits.
 pub fn bits(value: Bits, lower: usize, upper: usize) -> Value {
     let octets = value.to_vec();
     match lower == upper {
@@ -87,10 +67,9 @@ pub fn bits(value: Bits, lower: usize, upper: usize) -> Value {
     }
 }
 
-/// The JSON form of a bit string of the size constraint `lower..=upper`, which has an
-/// extension marker when it is `extensible`: its octets when it has the one size that
-/// its type gives it, and its octets with its length otherwise. A string of a type of
-/// one size and no marker is its octets, whatever its size.
+/// Returns the tree of a BIT STRING.
+///
+/// The length is left out if the string has the fixed size of its type.
 pub fn bit_string(value: &BitString<'_>, lower: usize, upper: usize, extensible: bool) -> Value {
     match lower == upper && (value.len() == lower || !extensible) {
         true => utils::octets(value.as_octets()),
@@ -98,36 +77,33 @@ pub fn bit_string(value: &BitString<'_>, lower: usize, upper: usize, extensible:
     }
 }
 
-/// The JSON form of an object identifier: its arcs in decimal, with a full stop
-/// between them.
+/// Returns the tree of an OBJECT IDENTIFIER, such as `"0.4.0.1989"`.
 pub fn object_identifier(identifier: &ObjectIdentifier) -> Value {
     Value::String(identifier.to_string().into())
 }
 
-// ── The readable forms ──────────────────────────────────────────────────────
-
-/// The readable form of the values of a well-known type, which its tree shows, and in
-/// which it is read as well as in the form of the JSON Encoding Rules: generated code
-/// writes its tree with [`readable`] and reads it with [`read_readable`].
+/// A readable form for the values of some 3GPP types.
 ///
-/// More forms may come with a later version: a `match` leaves the others to `_`.
+/// Reading accepts both this form and that of the JSON Encoding Rules. If the
+/// octets of a value consist of decimal digits only, write them after `0x`, as
+/// in `"0x134001"`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Form {
-    /// A PLMN identity as its MCC and MNC: `"208-93"`.
+    /// A PLMN, such as `"208-93"`.
     Plmn,
-    /// The digits of an identity in TBCD, as an IMSI has them.
+    /// Decimal digits, such as an IMSI.
     Digits,
-    /// An identifier or a counter of this many bits, as a number.
+    /// A bit string or octets of this many bits, as a number.
     Number(u32),
-    /// A transport layer address: an IPv4 address, an IPv6 address, or both with a comma.
+    /// An IPv4 address, an IPv6 address, or both separated by a comma.
     Address,
 }
 
 impl Form {
-    /// The readable form of a value as its ASN.1 type has it; `None` when it has none.
+    /// Converts a value into the readable form, or returns `None` if it has
+    /// none.
     pub fn read(self, jer: &Value) -> Option<Value> {
-        // The decimal digits that these half octets are; none when one of them is no digit.
         let digits = |digits: &[u8]| {
             let text = digits
                 .iter()
@@ -136,7 +112,6 @@ impl Form {
         };
         match self {
             Self::Plmn => {
-                // Octets that are no PLMN identity stay octets.
                 let octets = <[u8; 3]>::try_from(unhex(jer.as_str()?)?).ok()?;
                 let plmn = Plmn::from_ap_octets(octets).ok()?;
                 Some(oxirush_utils::tree!(format!(
@@ -148,7 +123,7 @@ impl Form {
             Self::Digits => {
                 let octets = unhex(jer.as_str()?)?;
                 let nibbles: Vec<u8> = octets.iter().flat_map(|o| [o & 15, o >> 4]).collect();
-                // A filler takes the place of a last digit that is not there.
+                // Removes the filler.
                 let nibbles = nibbles.strip_suffix(&[15]).unwrap_or(&nibbles);
                 digits(nibbles).map(Value::from)
             }
@@ -166,16 +141,13 @@ impl Form {
         }
     }
 
-    /// The value as its ASN.1 type has it, from its readable form. A value in another
-    /// form is kept as it is: the form of the type is still taken, and the codec refuses
-    /// what is neither. A string of decimal digits is never read as octets: octets whose
-    /// hexadecimal has no letter are written after `0x`, as `"0x134001"`.
+    /// Converts the readable form into the form of the JSON Encoding Rules.
+    ///
+    /// A value in any other form is returned unchanged.
     ///
     /// # Errors
     ///
-    /// Why what is written in the readable form is no value of it, and a string of
-    /// decimal digits that a PLMN identity or a number would read in two ways, which the
-    /// error names.
+    /// The value is invalid, or could mean both digits and octets.
     pub fn write(self, shown: &Value) -> Result<Value, String> {
         let number = |bits: u32, number: u64| {
             if bits < 64 && number >> bits != 0 {
@@ -196,8 +168,7 @@ impl Form {
         };
         let bcd = |digits: &str| digits.bytes().map(|digit| digit & 15).collect::<Vec<_>>();
         let all_digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
-        // Octets in hexadecimal after `0x`, as they are written where digits would be read
-        // in another way.
+        // Octets after `0x`.
         let hexadecimal = |octets: &str| {
             unhex(octets)
                 .map(|octets| Value::String(hex(&octets).into()))
@@ -208,7 +179,6 @@ impl Form {
         match self {
             Self::Plmn if text.contains('-') => {
                 let (mcc, mnc) = text.split_once('-').unwrap_or_default();
-                // The three digits of an MCC, and the two or three of an MNC.
                 let plmn = (all_digits(mcc) && all_digits(mnc))
                     .then(|| Plmn::new(mcc, mnc).ok())
                     .flatten();
@@ -229,7 +199,7 @@ impl Form {
                 )),
                 _ => hexadecimal(&text[2..]),
             },
-            // Six digits are the digits of an MCC and an MNC of three, and three octets.
+            // Ambiguous: an MCC and an MNC of three digits, or three octets.
             Self::Plmn if all_digits(text) && text.len() == 6 => {
                 let (mcc, mnc) = text.split_at(3);
                 let octets = unhex(text).and_then(|octets| <[u8; 3]>::try_from(octets).ok());
@@ -248,8 +218,7 @@ impl Form {
                     "{text}: a PLMN identity is MCC-MNC: write \"{mcc}-{mnc}\""
                 ))
             }
-            // Without a hyphen it is its three octets: what is neither says both forms,
-            // where the codec would say that it is no octets.
+            // Neither form, so the error names both.
             Self::Plmn if text.len() != 6 || !text.bytes().all(|b| b.is_ascii_hexdigit()) => {
                 Err(format!(
                     "{text}: a PLMN identity is MCC-MNC, as 208-93, or its three octets in \
@@ -262,14 +231,13 @@ impl Form {
                 let octets = pairs.map(|pair| pair.get(1).copied().unwrap_or(15) << 4 | pair[0]);
                 Ok(Value::String(hex(&octets.collect::<Vec<_>>()).into()))
             }
-            // A number in quotes, which the octets of its type in hexadecimal would be too.
+            // Ambiguous: a number in quotes, or octets.
             Self::Number(bits) if all_digits(text) => {
                 let octets = bits.div_ceil(8);
                 let as_octets = (text.len() == octets as usize * 2)
                     .then(|| u64::from_str_radix(text, 16).ok())
                     .flatten()
                     .map(|read| read >> (octets * 8 - bits));
-                // The number as JSON writes it: without the zeros before its first digit.
                 let number = text.trim_start_matches('0');
                 let number = if number.is_empty() { "0" } else { number };
                 Err(match as_octets {
@@ -302,12 +270,10 @@ impl Form {
     }
 }
 
-/// The text of a transport layer address of `length` bits, which `octets` hold: an IPv4
-/// address, an IPv6 address, or both after a comma (TS 38.414 clause 5.1); `None` for
-/// another length.
+// TS 38.414 clause 5.1.
 pub(crate) fn address(octets: &[u8], length: usize) -> Option<String> {
     let v4 = |octets: &[u8]| {
-        // Four numbers and their dots, written without the machinery of `fmt`.
+        // Faster than `fmt`.
         let mut text = String::with_capacity(15);
         for (at, octet) in octets.iter().enumerate() {
             if at > 0 {
@@ -333,9 +299,8 @@ pub(crate) fn address(octets: &[u8], length: usize) -> Option<String> {
     }
 }
 
-/// The tree of a value of a well-known type, whose tree in the form of the JSON
-/// Encoding Rules is `jer`: its readable form, where the form gives the value back as it
-/// was, and `jer` otherwise, as octets that are no PLMN identity.
+/// Converts a value into its readable form, if it converts back to the same
+/// value.
 pub fn readable(form: Form, jer: Value) -> Value {
     match form.read(&jer) {
         Some(shown) if form.write(&shown).is_ok_and(|again| again == jer) => shown,
@@ -343,41 +308,35 @@ pub fn readable(form: Form, jer: Value) -> Value {
     }
 }
 
-/// The tree in the form of the JSON Encoding Rules of a value of a well-known type, which
-/// `value` writes in its readable form or in that one.
+/// Reads a value in its readable form or in that of the JSON Encoding Rules.
 ///
 /// # Errors
 ///
-/// What is written in the readable form and is no value of it, refused in `reading`.
+/// The value is invalid.
 pub fn read_readable(reading: &mut Reading, form: Form, value: &Value) -> Result<Value, Refused> {
     form.write(value)
         .map_err(|why| reading.refuse(Fault::Value, why))
 }
 
-// ── From JSON to a value ────────────────────────────────────────────────────
-
-/// Refuse a value that is not written as its type is: `expected` says what is
-/// expected, where `found` is written, which the refusal shows the start of unless it is
-/// [secret](Reading::secret).
 fn mismatch(reading: &mut Reading, expected: &str, found: &Value) -> Refused {
     let why = format!("{expected}, and {} is written", reading.shown(found));
     reading.refuse(Fault::Value, why)
 }
 
-/// Octets in hexadecimal: an OCTET STRING whose size varies, and an open type.
+/// Reads octets from hexadecimal.
 ///
 /// # Errors
 ///
-/// What is no octets in hexadecimal, refused in `reading`.
+/// The value is not hexadecimal.
 pub fn read_octets(reading: &mut Reading, value: &Value) -> Result<Octets<'static>, Refused> {
     reading.octets(value).map(Octets::owned)
 }
 
-/// A short bit string of the size constraint `lower..=upper`.
+/// Reads a BIT STRING of up to 64 bits.
 ///
 /// # Errors
 ///
-/// What is no bit string of the constraint, refused in `reading`.
+/// The value is not a bit string of this size.
 pub fn read_bits(
     reading: &mut Reading,
     value: &Value,
@@ -398,13 +357,13 @@ pub fn read_bits(
     }
 }
 
-/// A bit string of the size constraint `lower..=upper`, which has an extension marker
-/// when it is `extensible`. Its size is compared with the constraint where it is
-/// encoded.
+/// Reads a BIT STRING.
+///
+/// The size is checked when the value is encoded.
 ///
 /// # Errors
 ///
-/// What is no bit string of the type, refused in `reading`.
+/// The value is not a bit string.
 pub fn read_bit_string(
     reading: &mut Reading,
     value: &Value,
@@ -416,7 +375,6 @@ pub fn read_bit_string(
     BitString::new(octets, length).map_err(|error| reading.refuse(Fault::Value, error.to_string()))
 }
 
-/// The octets and the length of a bit string of a type of this size constraint.
 fn bit_octets(
     reading: &mut Reading,
     value: &Value,
@@ -428,7 +386,6 @@ fn bit_octets(
                                written as {\"value\": HEXADECIMAL, \"length\": BITS}";
     let one_size = (lower == upper).then_some(lower);
     let (digits, length) = match (value, one_size) {
-        // A string of the one size of its type is its octets.
         (Value::String(digits), Some(size)) => (&**digits, size),
         (Value::Object(members), size) if size.is_none() || extensible => {
             let digits = members.get("value").and_then(Value::as_str);
@@ -483,26 +440,23 @@ fn bit_octets(
     Ok((octets, length))
 }
 
-/// The character strings, by the characters that each has.
-///
-/// More strings may come with a later version: a `match` leaves the others to `_`.
+/// The character strings of ASN.1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Characters {
-    /// A UTF8String: every character.
+    /// UTF8String.
     Utf8,
-    /// A PrintableString.
+    /// PrintableString.
     Printable,
-    /// A VisibleString.
+    /// VisibleString.
     Visible,
 }
 
-/// A character string of the characters `of`.
+/// Reads a character string.
 ///
 /// # Errors
 ///
-/// What is no string, and a character that the string does not have, refused in
-/// `reading`.
+/// The value is not text, or has a character that the type does not allow.
 pub fn read_text(
     reading: &mut Reading,
     value: &Value,
@@ -521,11 +475,11 @@ pub fn read_text(
     Err(reading.refuse(Fault::Value, why))
 }
 
-/// An OBJECT IDENTIFIER.
+/// Reads an OBJECT IDENTIFIER.
 ///
 /// # Errors
 ///
-/// What is no object identifier, refused in `reading`.
+/// The value is not an object identifier.
 pub fn read_object_identifier(
     reading: &mut Reading,
     value: &Value,

@@ -1,4 +1,4 @@
-//! OBJECT IDENTIFIER values.
+//! Object identifiers.
 
 use alloc::format;
 use alloc::string::String;
@@ -7,7 +7,7 @@ use core::fmt;
 
 use crate::{Error, ErrorKind};
 
-/// An OBJECT IDENTIFIER: its arcs.
+/// An OBJECT IDENTIFIER.
 ///
 /// ```
 /// use oxirush_aper::ObjectIdentifier;
@@ -25,13 +25,15 @@ use crate::{Error, ErrorKind};
 pub struct ObjectIdentifier(Vec<u32>);
 
 impl ObjectIdentifier {
-    /// The object identifier of these arcs.
+    /// Creates an object identifier from its arcs.
     ///
     /// # Errors
     ///
-    /// An error of the kind `Argument` for fewer than two arcs, a first arc above 2,
-    /// and a second arc that the first one does not have (ITU-T X.660 (07/2011)
-    /// §A.2): 40 or more under 0 and 1.
+    /// [`ErrorKind::Argument`](crate::ErrorKind::Argument):
+    ///
+    /// - There are fewer than two arcs.
+    /// - The first arc is above 2.
+    /// - The first arc is 0 or 1, and the second is above 39.
     pub fn new(arcs: Vec<u32>) -> Result<Self, Error> {
         let argument = |what: String| Error::new(ErrorKind::Argument, what);
         match arcs[..] {
@@ -52,15 +54,12 @@ impl ObjectIdentifier {
         }
     }
 
-    /// The arcs.
+    /// Returns the arcs.
     pub fn arcs(&self) -> &[u32] {
         &self.0
     }
 
-    /// The contents octets that the Basic Encoding Rules give the identifier (ITU-T
-    /// X.690 (02/2021) §8.19): the first two arcs in one number, then each arc, seven
-    /// bits to an octet, the most significant first, with a bit that says that another
-    /// octet follows.
+    // The contents octets of ITU-T X.690 §8.19.
     pub(crate) fn to_contents(&self) -> Vec<u8> {
         let mut contents = Vec::with_capacity(self.0.len() + 2);
         let first = u64::from(self.0[0]) * 40 + u64::from(self.0[1]);
@@ -75,14 +74,11 @@ impl ObjectIdentifier {
         contents
     }
 
-    /// The identifier of contents octets.
     pub(crate) fn from_contents(contents: &[u8]) -> Result<Self, Error> {
         let mut arcs = Vec::new();
         let mut number: u64 = 0;
         let mut started = false;
         for octet in contents {
-            // A writer gives a number as few octets as hold it (X.690 §8.19.2). One that
-            // starts with octets that hold nothing is read as the number that it is.
             started = true;
             number = number << 7 | u64::from(octet & 0x7f);
             if number > u64::from(u32::MAX) {
@@ -111,7 +107,7 @@ impl ObjectIdentifier {
     }
 }
 
-/// The arcs in decimal, with a full stop between them: `0.4.0.1989.0`.
+/// Writes the arcs with dots between them, such as `0.4.0.1989.0`.
 impl fmt::Display for ObjectIdentifier {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         for (at, arc) in self.0.iter().enumerate() {
@@ -124,8 +120,7 @@ impl fmt::Display for ObjectIdentifier {
     }
 }
 
-/// The identifier that `text` writes: its arcs in decimal, with a full stop between
-/// them.
+/// Parses decimal arcs with dots between them.
 impl core::str::FromStr for ObjectIdentifier {
     type Err = Error;
 
@@ -152,7 +147,7 @@ mod tests {
 
     #[test]
     fn an_object_identifier_is_its_arcs_and_the_contents_octets_of_ber() {
-        // ITU-T X.690 (02/2021) §8.19.5: {joint-iso-itu-t 100 3} is 0x813403.
+        // The example of X.690 §8.19.5.
         let example = ObjectIdentifier::new(vec![2, 100, 3]).unwrap();
         assert_eq!(example.to_contents(), [0x81, 0x34, 0x03]);
         assert_eq!(
@@ -183,10 +178,9 @@ mod tests {
         assert!("1.2.x".parse::<ObjectIdentifier>().is_err());
         assert!("".parse::<ObjectIdentifier>().is_err());
 
-        // An arc that starts with an octet that holds nothing is the number that it is.
         let padded = ObjectIdentifier::from_contents(&[0x2a, 0x80, 0x01]).unwrap();
         assert_eq!(padded.arcs(), [1, 2, 1]);
-        // No arc, an arc that does not end, and one of more than 32 bits.
+        // No arc, an arc that does not end, and an arc of more than 32 bits.
         for contents in [&[][..], &[0x81], &[0x2a, 0x90, 0x80, 0x80, 0x80, 0x00]] {
             let error = ObjectIdentifier::from_contents(contents).unwrap_err();
             assert_eq!(error.kind(), ErrorKind::Decode, "{contents:02x?}");

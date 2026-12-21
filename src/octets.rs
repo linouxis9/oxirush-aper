@@ -1,17 +1,14 @@
-//! Octets that are borrowed from what was decoded, or owned.
+//! Octet strings that are borrowed or owned.
 
 use alloc::borrow::Cow;
 use alloc::vec::Vec;
 use core::fmt;
 use core::ops::Deref;
 
-/// The octets of an OCTET STRING or of an open type: borrowed from the octets that
-/// they were decoded from, or owned.
+/// An OCTET STRING or the content of an open type, borrowed or owned.
 ///
-/// A decoder borrows: the NAS-PDU of a message is a slice of the PDU, and reading it
-/// allocates nothing. A value that is built owns its octets, or borrows them from the
-/// caller. [`into_owned`](Self::into_owned) makes a value that borrows nothing, which
-/// is kept after the octets that it was decoded from are gone.
+/// Decoding borrows from the input, so reading a NAS-PDU copies nothing. Call
+/// [`into_owned`](Self::into_owned) to keep the octets longer than the input.
 ///
 /// ```
 /// use oxirush_aper::Octets;
@@ -35,31 +32,32 @@ use core::ops::Deref;
 pub struct Octets<'a>(Cow<'a, [u8]>);
 
 impl<'a> Octets<'a> {
-    /// No octet.
+    /// An empty octet string.
     pub const EMPTY: Self = Self(Cow::Borrowed(&[]));
 
-    /// Octets that are borrowed.
+    /// Borrows a slice.
     pub const fn borrowed(octets: &'a [u8]) -> Self {
         Self(Cow::Borrowed(octets))
     }
 
-    /// Octets that are owned.
+    /// Takes ownership of a vector.
     pub const fn owned(octets: Vec<u8>) -> Octets<'static> {
         Octets(Cow::Owned(octets))
     }
 
-    /// The octets.
+    /// Returns the octets as a slice.
     pub fn as_slice(&self) -> &[u8] {
         &self.0
     }
 
-    /// Whether the octets are borrowed.
+    /// Returns `true` if the octets are borrowed.
     pub fn is_borrowed(&self) -> bool {
         matches!(self.0, Cow::Borrowed(_))
     }
 
-    /// The octets for as long as what they are borrowed from, when they are borrowed:
-    /// the slice outlives this value.
+    /// Returns the borrowed slice, or `None` if the octets are owned.
+    ///
+    /// The slice can outlive this value.
     pub fn as_borrowed(&self) -> Option<&'a [u8]> {
         match self.0 {
             Cow::Borrowed(octets) => Some(octets),
@@ -67,19 +65,21 @@ impl<'a> Octets<'a> {
         }
     }
 
-    /// The same octets, owned and kept as long as they are needed: `Octets<'static>`
-    /// is the type to write in a struct. They are copied when they were borrowed.
+    /// Returns an owned copy, for a struct that keeps it.
+    ///
+    /// Octets that are already owned are moved, not copied.
     #[doc(alias("to_owned", "owned", "keep"))]
     pub fn into_owned(self) -> Octets<'static> {
         Octets(Cow::Owned(self.0.into_owned()))
     }
 
-    /// The octets as a vector: they are copied when they were borrowed.
+    /// Converts the octets into a vector. Borrowed octets are copied.
     pub fn into_vec(self) -> Vec<u8> {
         self.0.into_owned()
     }
 
-    /// The octets, to change them: they are copied first when they were borrowed.
+    /// Returns the octets as a mutable vector. Borrowed octets are copied
+    /// first.
     pub fn to_mut(&mut self) -> &mut Vec<u8> {
         self.0.to_mut()
     }
@@ -203,7 +203,7 @@ impl PartialEq<Octets<'_>> for Vec<u8> {
     }
 }
 
-/// As a type of its own, octets are an OCTET STRING without a size constraint.
+/// An OCTET STRING without a size constraint.
 impl crate::AsnType for Octets<'_> {
     const NAME: &'static str = "OCTET STRING";
 }
@@ -236,14 +236,13 @@ impl crate::json::Tree for Octets<'_> {
     }
 }
 
-/// The octets in hexadecimal, in lower case.
+/// Writes lower-case hexadecimal.
 impl fmt::Debug for Octets<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write_hex(self.as_slice(), formatter)
     }
 }
 
-/// Octets in hexadecimal, in lower case.
 pub(crate) fn write_hex(octets: &[u8], formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     for octet in octets {
         write!(formatter, "{octet:02x}")?;

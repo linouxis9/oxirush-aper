@@ -15,16 +15,15 @@
    limitations under the License.
 */
 
-//! What a reader takes although ITU-T X.691 gives it another form.
+//! Encodings that a reader accepts although X.691 does not allow them.
 
 use core::fmt;
 
-/// An encoding that X.691 gives one form for, in another: the value is whole, and a
-/// sender by the clause writes it otherwise. A reader takes it, as the encoder of a
-/// peer may write it, and notes it: see [`Reader::faults`](crate::Reader::faults).
+/// An error in an encoding that the reader could still read.
 ///
-/// What announces something that is not there is no fault, and does not decode: an
-/// extension bit without an addition, or a length that the octets do not have.
+/// X.691 allows one encoding for each value. Some encoders write others. See
+/// [`decode_with_faults`](crate::decode_with_faults) and
+/// [`Reader::noting`](crate::Reader::noting).
 ///
 /// ```
 /// use oxirush_aper::{Fault, Octets, Reader};
@@ -40,50 +39,34 @@ use core::fmt;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Fault {
-    /// A length of 127 or less in the two octets of a length from 128 to 16383: it is
-    /// one octet (§11.9.3.6).
+    /// A length up to 127 is in two octets instead of one.
     LengthInTwoOctets,
-    /// A fragment of less than four times 16K items before another fragment: a
-    /// fragment is the largest that the items allow (§11.9.3.8.1).
+    /// A long value is split into smaller fragments than necessary.
     SmallFragment,
-    /// A normally small number of 63 or less in the form of 64 and more: it is six
-    /// bits after a zero bit (§11.6.1).
+    /// A normally small number up to 63 has the form of a larger one.
     SmallNumberAsLarge,
-    /// A normally small length of 64 or less in the form of more than 64, as the
-    /// bitmap of the extension additions has it: it is six bits after a zero bit
-    /// (§11.9.3.4).
+    /// A normally small length up to 64 has the form of a larger one.
     SmallLengthAsLarge,
-    /// The extension bit of a SEQUENCE set, and no extension addition present: a
-    /// bitmap of no bit, or of which no bit is set. The bit is set for an addition
-    /// that is present, and zero otherwise (§19.1).
+    /// The extension bit of a SEQUENCE is set, but no extension is present.
     NoAddition,
-    /// An extension addition that a reader skips, in an open type of no octet: it
-    /// holds a complete encoding, and an empty one is one zero octet (§11.2.1,
-    /// §11.1.4).
+    /// An unknown extension is empty. It must have at least one octet.
     EmptyOpenType,
-    /// Octets after a complete encoding: it ends with the zero bits that make its value
-    /// a multiple of eight bits (§11.1.4). The value is what the octets before them
-    /// encode.
+    /// Octets follow the value.
     TrailingOctets,
-    /// A value or a size of the root of an extensible constraint after the extension bit
-    /// set, in the form of one outside the root: the bit is zero for the root
-    /// (§13.1, §16.6, §17.3, §30.4).
+    /// A value inside its constraint is encoded as an extension.
     RootAsExtension,
-    /// A whole number in more octets than it needs: octets that only extend it before
-    /// the least that hold it (§11.3.6, §11.4.6).
+    /// A number has more octets than it needs.
     LongNumber,
-    /// Padding bits that are not zero, before an octet-aligned field or at the end of
-    /// a complete encoding (§11.1.4).
+    /// Padding bits are not 0.
     Padding,
-    /// An arc of an OBJECT IDENTIFIER whose first octet holds nothing: the octets of
-    /// an arc are the fewest that hold it, so the first is not 0x80 (ITU-T X.690
-    /// §8.19.2, which X.691 §24 takes).
+    /// An arc of an OBJECT IDENTIFIER has more octets than it needs.
     LongArc,
 }
 
 impl Fault {
-    /// The clause that gives the encoding its one form, as `11.9.3.6`, of the
-    /// recommendation that [`standard`](Self::standard) names.
+    /// Returns the clause that the encoding breaks, such as `11.9.3.6`.
+    ///
+    /// [`standard`](Self::standard) returns the document of the clause.
     pub const fn clause(self) -> &'static str {
         match self {
             Self::LengthInTwoOctets => "11.9.3.6",
@@ -100,9 +83,8 @@ impl Fault {
         }
     }
 
-    /// The recommendation of ITU-T (02/2021) that has the clause: `X.691`, and
-    /// `X.690` for the arcs of an object identifier, whose contents octets are those
-    /// of the Basic Encoding Rules.
+    /// Returns the document of the clause: `X.691`, or `X.690` for
+    /// [`LongArc`](Self::LongArc).
     pub const fn standard(self) -> &'static str {
         match self {
             Self::LongArc => "X.690",
@@ -136,13 +118,12 @@ impl fmt::Display for Fault {
     }
 }
 
-/// A fault that a reader noted, and where it is.
+/// A [`Fault`] and its place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Noted {
-    /// What is in another form than the one of its clause.
+    /// The fault.
     pub fault: Fault,
-    /// The bit of the octets of the reader at which it is: where a length, a number or
-    /// a fragment starts, and the first bit of a padding.
+    /// The position in bits from the start of the input.
     pub bit: usize,
 }
 
@@ -152,10 +133,10 @@ impl fmt::Display for Noted {
     }
 }
 
-/// The faults of one reading, in the order of the octets. It is a list of [`Noted`],
-/// which it derefs to: the first four, held in place without an allocation, and
-/// [`count`](Self::count) says how many the reader met. It is empty for octets that
-/// are written by the clauses.
+/// The faults of one value, in the order of the octets.
+///
+/// It dereferences to a slice of [`Noted`]. Only the first four faults are
+/// kept, and [`count`](Self::count) returns the number of all faults.
 ///
 /// ```
 /// use oxirush_aper::{Fault, decode_with_faults};
@@ -169,18 +150,15 @@ impl fmt::Display for Noted {
 /// ```
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Faults {
-    /// The first faults, then what fills the list to its size.
+    // Unused entries hold a placeholder.
     first: [Noted; Self::KEPT],
     count: usize,
 }
 
 impl Faults {
-    /// How many faults the list holds: the first of a reading.
     const KEPT: usize = 4;
 
-    /// No fault.
     pub(crate) const fn new() -> Self {
-        // The first of the faults, so that a list of none is zeros.
         let unused = Noted {
             fault: Fault::LengthInTwoOctets,
             bit: 0,
@@ -191,7 +169,6 @@ impl Faults {
         }
     }
 
-    /// One more fault.
     pub(crate) fn push(&mut self, fault: Fault, bit: usize) {
         if let Some(place) = self.first.get_mut(self.count) {
             *place = Noted { fault, bit };
@@ -199,12 +176,12 @@ impl Faults {
         self.count = self.count.saturating_add(1);
     }
 
-    /// How many faults the reader met: as many as the list has, or more than it keeps.
+    /// Returns the number of faults, including those that are not kept.
     pub const fn count(&self) -> usize {
         self.count
     }
 
-    /// The faults that are kept: the first four.
+    /// Returns the first four faults.
     pub fn as_slice(&self) -> &[Noted] {
         &self.first[..self.count.min(Self::KEPT)]
     }

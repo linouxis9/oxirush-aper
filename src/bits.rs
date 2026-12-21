@@ -1,5 +1,4 @@
-//! Bit strings: a short one is a number with a length, a long one is octets with a
-//! length.
+//! Bit strings.
 
 use alloc::format;
 use alloc::vec::Vec;
@@ -8,11 +7,10 @@ use core::fmt;
 use crate::octets::write_hex;
 use crate::{Error, ErrorKind, Octets};
 
-/// A BIT STRING of 64 bits at most: a number with a length.
+/// A BIT STRING of up to 64 bits, held as a number.
 ///
-/// The first bit of the string is the most significant bit of the number, as the
-/// specifications read an identifier that is a bit string: an AMF Set ID of ten bits is
-/// the number of the set.
+/// The first bit is the most significant one. For example, an AMF Set ID is a
+/// bit string of 10 bits, and its value is the number of the set.
 ///
 /// ```
 /// use oxirush_aper::Bits;
@@ -40,18 +38,18 @@ pub struct Bits {
 }
 
 impl Bits {
-    /// No bit.
+    /// An empty bit string.
     pub const EMPTY: Self = Self {
         value: 0,
         length: 0,
     };
 
-    /// The bit string of `length` bits that is the number `value`.
+    /// Creates a bit string from a number.
     ///
     /// # Errors
     ///
-    /// An error of the kind `Argument` for more than 64 bits, and for a number that
-    /// does not fit in `length` bits.
+    /// [`ErrorKind::Argument`](crate::ErrorKind::Argument): `length` is above
+    /// 64, or `value` does not fit in it.
     pub fn new(value: u64, length: usize) -> Result<Self, Error> {
         if length > 64 {
             return Err(Error::new(
@@ -71,8 +69,9 @@ impl Bits {
         })
     }
 
-    /// The bit string that is the `length` least significant bits of `value`: 64 bits
-    /// for a longer one.
+    /// Creates a bit string from the lowest `length` bits of `value`.
+    ///
+    /// A `length` above 64 counts as 64.
     pub const fn low(value: u64, length: usize) -> Self {
         match length {
             0 => Self::EMPTY,
@@ -84,22 +83,22 @@ impl Bits {
         }
     }
 
-    /// The number that the bits are, the first bit the most significant.
+    /// Returns the bits as a number.
     pub const fn value(&self) -> u64 {
         self.value
     }
 
-    /// How many bits the string has.
+    /// Returns the number of bits.
     pub const fn len(&self) -> usize {
         self.length as usize
     }
 
-    /// Whether the string has no bit.
+    /// Returns `true` if there are no bits.
     pub const fn is_empty(&self) -> bool {
         self.length == 0
     }
 
-    /// The bit at a position, the first one at 0; `None` after the last.
+    /// Returns the bit at `position`, from 0, or `None` past the end.
     pub const fn get(&self, position: usize) -> Option<bool> {
         if position >= self.length as usize {
             return None;
@@ -107,7 +106,7 @@ impl Bits {
         Some(self.value >> (self.length as usize - 1 - position) & 1 == 1)
     }
 
-    /// The bits from the first, in eight octets, with zero bits after the last.
+    // Left aligned, padded with zeros.
     pub(crate) const fn leading(&self) -> [u8; 8] {
         match self.length {
             0 => [0; 8],
@@ -115,17 +114,20 @@ impl Bits {
         }
     }
 
-    /// The octets of the string, the last one padded with zero bits.
+    /// Returns the bits as octets. Unused bits of the last octet are 0.
     pub fn to_vec(&self) -> Vec<u8> {
         self.leading()[..self.len().div_ceil(8)].to_vec()
     }
 
-    /// The bit string of `length` bits that `octets` hold from their first bit.
+    /// Creates a bit string from the first `length` bits of `octets`.
     ///
     /// # Errors
     ///
-    /// An error of the kind `Argument` for more than 64 bits, for other octets than
-    /// `length` bits take, and for bits after the last one that are not zero.
+    /// [`ErrorKind::Argument`](crate::ErrorKind::Argument):
+    ///
+    /// - `length` is above 64.
+    /// - `octets` is too short or too long for `length`.
+    /// - An unused bit of the last octet is 1.
     pub fn from_octets(octets: &[u8], length: usize) -> Result<Self, Error> {
         check_octets(octets, length)?;
         if length > 64 {
@@ -144,8 +146,6 @@ impl Bits {
     }
 }
 
-/// Whether `octets` are the octets of a bit string of `length` bits: as many as the
-/// bits take, with zero bits after the last one.
 fn check_octets(octets: &[u8], length: usize) -> Result<(), Error> {
     if octets.len() != length.div_ceil(8) {
         return Err(Error::new(
@@ -206,18 +206,17 @@ impl From<u64> for Bits {
     }
 }
 
-/// The number in hexadecimal, and the length: `0x155/10`.
+/// Writes the number in hexadecimal and the length, such as `0x155/10`.
 impl fmt::Debug for Bits {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(formatter, "{:#x}/{}", self.value, self.length)
     }
 }
 
-/// A BIT STRING of any length: its octets, the last one padded with zero bits, and how
-/// many bits it has.
+/// A BIT STRING of any length.
 ///
-/// The octets are borrowed from what was decoded, or owned, as those of [`Octets`]. A
-/// string of 64 bits at most is held in the value itself, and never allocates.
+/// It borrows its octets from the input or owns them. Up to 64 bits are stored
+/// inline and never allocate.
 ///
 /// ```
 /// use oxirush_aper::BitString;
@@ -241,45 +240,48 @@ pub struct BitString<'a>(Held<'a>);
 
 #[derive(Clone)]
 enum Held<'a> {
-    /// 64 bits at most, from the first bit of the octets.
+    // Up to 64 bits.
     Short {
+        // Unused bits are 0.
         octets: [u8; 8],
         length: u8,
     },
     Long {
         octets: Octets<'a>,
+        // In bits.
         length: usize,
     },
 }
 
 impl<'a> BitString<'a> {
-    /// No bit.
+    /// An empty bit string.
     pub const EMPTY: Self = Self(Held::Short {
         octets: [0; 8],
         length: 0,
     });
 
-    /// The bit string of `length` bits that `octets` hold from their first bit.
+    /// Creates a bit string from the first `length` bits of `octets`.
     ///
     /// # Errors
     ///
-    /// An error of the kind `Argument` for other octets than `length` bits take, and
-    /// for bits after the last one that are not zero.
+    /// [`ErrorKind::Argument`](crate::ErrorKind::Argument):
+    ///
+    /// - `octets` is too short or too long for `length`.
+    /// - An unused bit of the last octet is 1.
     pub fn new(octets: impl Into<Octets<'a>>, length: usize) -> Result<Self, Error> {
         let octets = octets.into();
         check_octets(&octets, length)?;
         Ok(Self::of(octets, length))
     }
 
-    /// The bit string that is every bit of `octets`.
+    /// Creates a bit string from all bits of `octets`.
     pub fn from_octets(octets: impl Into<Octets<'a>>) -> Self {
         let octets = octets.into();
         let length = octets.len() * 8;
         Self::of(octets, length)
     }
 
-    /// The bit string of `length` bits whose octets are known to be those of such a
-    /// string.
+    // The length and the unused bits must be valid.
     pub(crate) fn of(octets: Octets<'a>, length: usize) -> Self {
         debug_assert!(check_octets(&octets, length).is_ok());
         if length > 64 {
@@ -293,7 +295,7 @@ impl<'a> BitString<'a> {
         })
     }
 
-    /// How many bits the string has.
+    /// Returns the number of bits.
     pub fn len(&self) -> usize {
         match &self.0 {
             Held::Short { length, .. } => usize::from(*length),
@@ -301,12 +303,12 @@ impl<'a> BitString<'a> {
         }
     }
 
-    /// Whether the string has no bit.
+    /// Returns `true` if there are no bits.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
-    /// The octets of the string, the last one padded with zero bits.
+    /// Returns the octets. Unused bits of the last octet are 0.
     pub fn as_octets(&self) -> &[u8] {
         match &self.0 {
             Held::Short { octets, length } => &octets[..usize::from(*length).div_ceil(8)],
@@ -314,7 +316,7 @@ impl<'a> BitString<'a> {
         }
     }
 
-    /// The bit at a position, the first one at 0; `None` after the last.
+    /// Returns the bit at `position`, from 0, or `None` past the end.
     pub fn get(&self, position: usize) -> Option<bool> {
         if position >= self.len() {
             return None;
@@ -322,7 +324,7 @@ impl<'a> BitString<'a> {
         Some(self.as_octets()[position / 8] & (0x80 >> (position % 8)) != 0)
     }
 
-    /// The string as a number, when it has 64 bits at most.
+    /// Returns the bits as [`Bits`], or `None` if there are more than 64.
     pub fn to_bits(&self) -> Option<Bits> {
         match &self.0 {
             Held::Short { octets, length } => Some(Bits::low(
@@ -335,9 +337,7 @@ impl<'a> BitString<'a> {
         }
     }
 
-    /// The same string, with octets that it owns, kept as long as it is needed:
-    /// `BitString<'static>` is the type to write in a struct. The octets are copied
-    /// when they were borrowed.
+    /// Returns an owned copy, for a struct that keeps it.
     #[doc(alias("to_owned", "owned", "keep"))]
     pub fn into_owned(self) -> BitString<'static> {
         BitString(match self.0 {
@@ -377,7 +377,7 @@ impl PartialOrd for BitString<'_> {
     }
 }
 
-/// By the bits, a string before those that it starts.
+/// Compares bit by bit. A prefix comes first.
 impl Ord for BitString<'_> {
     fn cmp(&self, other: &Self) -> core::cmp::Ordering {
         let octets = self.as_octets().cmp(other.as_octets());
@@ -418,7 +418,7 @@ impl From<Bits> for BitString<'_> {
     }
 }
 
-/// The octets in hexadecimal, and the length: `abcde0/20`.
+/// Writes the octets in hexadecimal and the length, such as `abcde0/20`.
 impl fmt::Debug for BitString<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write_hex(self.as_octets(), formatter)?;

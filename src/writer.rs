@@ -1,20 +1,18 @@
-//! Writing aligned PER: the fields of ITU-T X.691 (02/2021), into octets.
+//! Writes aligned PER.
 
 use alloc::vec::Vec;
 
 use crate::reader::Alphabet;
 use crate::{BitString, Bits, Error, ObjectIdentifier, UNBOUNDED};
 
-/// How many items a fragment of 16K items has (X.691 §11.9.3.8).
+// The items of one fragment unit (X.691 §11.9.3.8).
 const SIXTEEN_K: usize = 16384;
 
-/// A writer of aligned PER: it appends the fields of an encoding to the octets of its
-/// caller.
+/// Writes the fields of an aligned PER encoding, one after the other.
 ///
-/// Each method writes one field of ITU-T X.691. A field that is octet-aligned starts
-/// the next octet, after padding bits that are zero. The bounds of a constraint are
-/// arguments, which a caller writes as constants, and a value outside them is an
-/// error.
+/// Each method appends one field to a vector. It writes padding by itself. The
+/// arguments `lower`, `upper` and `extensible` are the constraint of the ASN.1
+/// type, as for a [`Reader`](crate::Reader#constraints).
 ///
 /// ```
 /// use oxirush_aper::Writer;
@@ -27,17 +25,23 @@ const SIXTEEN_K: usize = 16384;
 /// assert_eq!(octets, [0b1010_0000, 0x12, 0x34]);
 /// # Ok::<(), oxirush_aper::Error>(())
 /// ```
+///
+/// # Errors
+///
+/// A method fails if the value is outside its constraint. A value outside an
+/// extensible constraint is accepted, unless you created the writer with
+/// [`strict`](Self::strict).
 #[derive(Debug)]
 pub struct Writer<'a> {
     octets: &'a mut Vec<u8>,
-    /// How many bits of the last octet are not written yet: none at an octet boundary.
+    // Unused bits of the last octet.
     free: usize,
-    /// Whether a value outside the root of an extensible constraint is refused.
+    // Refuses values outside the root.
     strict: bool,
 }
 
 impl<'a> Writer<'a> {
-    /// A writer that appends to `octets`, from an octet boundary.
+    /// Creates a writer that appends to `octets`.
     #[inline]
     pub fn new(octets: &'a mut Vec<u8>) -> Self {
         Self {
@@ -47,9 +51,7 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// A writer that appends to `octets`, and refuses a value outside the root of an
-    /// extensible constraint, where the writer of [`new`](Self::new) writes it as an
-    /// extension: [`encode_strict`](crate::encode_strict) encodes with it.
+    /// Creates a writer that refuses extension values.
     ///
     /// ```
     /// use oxirush_aper::{ErrorKind, Writer};
@@ -73,23 +75,20 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// How many octets the writer and its caller have written, with the one that is
-    /// not full.
+    /// Returns the length of the vector, including what it held before.
     #[inline]
     pub fn len(&self) -> usize {
         self.octets.len()
     }
 
-    /// Whether nothing is written.
+    /// Returns `true` if the vector is empty.
     #[inline]
     pub fn is_empty(&self) -> bool {
         self.octets.is_empty()
     }
 
-    // ── Bits and octets ─────────────────────────────────────────────────────
-
-    /// One bit: a BOOLEAN (X.691 §12), and the bit of an extension marker or of a
-    /// member that may be absent.
+    /// Writes one bit: a BOOLEAN, an extension bit, or the presence of an
+    /// optional field.
     #[inline]
     pub fn bit(&mut self, bit: bool) {
         if self.free == 0 {
@@ -103,8 +102,9 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// The `count` least significant bits of `value`, the most significant first: 64
-    /// bits at most. They are not aligned.
+    /// Writes the lowest `count` bits of `value`, the most significant first.
+    ///
+    /// `count` is at most 64.
     #[inline]
     pub fn bits(&mut self, value: u64, count: usize) {
         debug_assert!(count <= 64);
@@ -128,46 +128,38 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// Go to the next octet boundary: the padding of an octet-aligned field is zero
-    /// bits (X.691 §11.1.4).
+    /// Writes zero bits up to the next octet boundary.
     #[inline]
     pub fn align(&mut self) {
         self.free = 0;
     }
 
-    /// One octet, octet-aligned.
+    /// Writes one aligned octet.
     #[inline]
     pub fn octet(&mut self, octet: u8) {
         self.free = 0;
         self.octets.push(octet);
     }
 
-    /// Octets, octet-aligned.
+    /// Writes aligned octets.
     #[inline]
     pub fn octets(&mut self, octets: &[u8]) {
         self.free = 0;
         self.octets.extend_from_slice(octets);
     }
 
-    /// The first `count` bits of `octets`, from an octet boundary. What follows them
-    /// is not aligned.
     fn aligned_bits(&mut self, octets: &[u8], count: usize) {
         self.free = 0;
         self.octets.extend_from_slice(octets);
         self.free = octets.len() * 8 - count;
     }
 
-    // ── Whole numbers ───────────────────────────────────────────────────────
-
-    /// An INTEGER of the constraint `lower..=upper` (X.691 §13.2.2): a constrained
-    /// whole number (§11.5). When the constraint is `extensible` (§13.1), a bit comes
-    /// first, and a number outside the root is written after it as an unconstrained
-    /// one, which a receiver of a later version of the type reads.
+    /// Writes an INTEGER without negative values.
     ///
     /// # Errors
     ///
-    /// A number outside the constraint is an error, unless the constraint is
-    /// `extensible` and the writer is not [`strict`](Self::strict).
+    /// `value` is outside its constraint. See [the errors of a
+    /// writer](Self#errors).
     #[inline]
     pub fn unsigned(
         &mut self,
@@ -188,12 +180,11 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
-    /// An INTEGER of the constraint `lower..=upper`, as [`unsigned`](Self::unsigned)
-    /// writes one, where the bounds may be negative.
+    /// Writes an INTEGER that may be negative.
     ///
     /// # Errors
     ///
-    /// Those of [`unsigned`](Self::unsigned).
+    /// Same as [`unsigned`](Self::unsigned).
     #[inline]
     pub fn signed(
         &mut self,
@@ -217,9 +208,6 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
-    /// The extension bit of a number of an `extensible` constraint, and the error of a
-    /// number `outside` it that the writer does not write: the number, the lower bound
-    /// and the upper one, which `bounds` gives.
     #[inline]
     fn root(
         &mut self,
@@ -241,8 +229,7 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
-    /// How far a constrained whole number is from its lower bound, for a constraint
-    /// whose upper bound is `span` above the lower one.
+    // X.691 §11.5.
     #[inline]
     fn offset(&mut self, offset: u64, span: u64) {
         match span {
@@ -254,8 +241,7 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// The indefinite length case (X.691 §11.5.7.4, §13.2.6 a): the number of octets
-    /// that the number takes, then these octets.
+    // The indefinite length case (X.691 §11.5.7.4).
     fn offset_with_length(&mut self, offset: u64, span: u64) {
         let most = (64 - span.leading_zeros() as usize).div_ceil(8);
         let length_bits = usize::BITS as usize - (most - 1).leading_zeros() as usize;
@@ -264,13 +250,11 @@ impl<'a> Writer<'a> {
         self.octets(&offset.to_be_bytes()[8 - length..]);
     }
 
-    /// A whole number after the unconstrained length of its octets, which are as few
-    /// as hold it: in two's complement when it is `signed`.
+    // A length and the fewest octets that hold the number.
     fn whole_number(&mut self, value: i128, signed: bool) {
         let octets = value.to_be_bytes();
         let fill = if value < 0 { 0xff } else { 0x00 };
         let mut first = octets.iter().position(|octet| *octet != fill).unwrap_or(15);
-        // The first bit of a number in two's complement is its sign.
         if signed && first > 0 && (octets[first] & 0x80 != 0) != (value < 0) {
             first -= 1;
         }
@@ -278,7 +262,8 @@ impl<'a> Writer<'a> {
         self.octets(&octets[first..]);
     }
 
-    /// A normally small non-negative whole number (X.691 §11.6).
+    /// Writes a normally small number (X.691 §11.6), such as the index of an
+    /// extension.
     pub fn small(&mut self, value: u64) {
         if value < 64 {
             self.bit(false);
@@ -289,13 +274,11 @@ impl<'a> Writer<'a> {
         }
     }
 
-    // ── Lengths ─────────────────────────────────────────────────────────────
-
-    /// An unconstrained length determinant (X.691 §11.9.3.5 to §11.9.3.8) for `left`
-    /// items that are still to be written: how many of them follow it. When these are
-    /// fewer than `left`, or `left` is a multiple of 16384, they are a fragment, and
-    /// another length follows them: the caller writes them, then calls again with what
-    /// is left, down to a length of less than 16384.
+    /// Writes a length without an upper bound (X.691 §11.9.3.5).
+    ///
+    /// `left` is the number of items that you still have to write. The result
+    /// is the number to write now, and `true` if you must call this again for
+    /// the rest. Lists of 16,384 items or more are split this way.
     ///
     /// ```
     /// use oxirush_aper::Writer;
@@ -326,8 +309,7 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// The size of a string or of a list whose size constraint is `lower..=upper`,
-    /// with an upper bound below 64K: a constrained whole number (X.691 §11.9.3.3).
+    /// Writes the size of a string or a list whose `upper` is below 65,536.
     ///
     /// ```
     /// use oxirush_aper::{Reader, Writer};
@@ -345,7 +327,7 @@ impl<'a> Writer<'a> {
     ///
     /// # Errors
     ///
-    /// A size outside the constraint is an error.
+    /// `size` is outside its constraint.
     #[inline]
     pub fn size(&mut self, size: usize, lower: usize, upper: usize) -> Result<(), Error> {
         debug_assert!(lower <= upper && upper < 65536);
@@ -356,18 +338,22 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
-    /// Whether `size` is within the size constraint `lower..=upper`, for a list that is
-    /// written after an unconstrained length, in fragments.
+    /// Checks a size against its constraint.
+    ///
+    /// Use it for a list that you write in fragments.
+    ///
+    /// # Errors
+    ///
+    /// `size` is outside its constraint.
     pub fn check_size(size: usize, lower: usize, upper: usize) -> Result<(), Error> {
         check_size(size, lower, upper)
     }
 
-    // ── ENUMERATED and CHOICE ───────────────────────────────────────────────
-
-    /// The index of a value of an ENUMERATED (X.691 §14) or of an alternative of a
-    /// CHOICE (§23) that has `root` of them before its extension marker, when it is
-    /// `extensible`. The first addition has the index `root`, and the alternative of a
-    /// CHOICE that is an addition follows in an open type.
+    /// Writes the index of an ENUMERATED value or a CHOICE alternative.
+    ///
+    /// `root` is the number of values before the `...`. The first value after
+    /// it has the index `root`. Write the content of a CHOICE addition as an
+    /// [open type](Self::open_type).
     ///
     /// ```
     /// use oxirush_aper::{Reader, Writer};
@@ -392,11 +378,10 @@ impl<'a> Writer<'a> {
         }
     }
 
-    // ── SEQUENCE ────────────────────────────────────────────────────────────
-
-    /// The bitmap of the extension additions of a SEQUENCE (X.691 §19.7, §19.8),
-    /// whose extension bit is set: whether each addition is present, in their order.
-    /// Each one that is present follows in an open type.
+    /// Writes which extensions of a SEQUENCE are present.
+    ///
+    /// Write an extension bit of 1 first. Then write each extension that is
+    /// present as an [open type](Self::open_type), in order.
     ///
     /// ```
     /// use oxirush_aper::Writer;
@@ -415,8 +400,7 @@ impl<'a> Writer<'a> {
     ///
     /// # Errors
     ///
-    /// No addition, and none that is present, is an error: the extension bit is then
-    /// not set (§19.1), and nothing follows the root.
+    /// No extension is present. Write an extension bit of 0 instead.
     pub fn additions(&mut self, present: &[bool]) -> Result<(), Error> {
         let count = match present.contains(&true) {
             true => present.len(),
@@ -446,10 +430,7 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
-    // ── OCTET STRING ────────────────────────────────────────────────────────
-
-    /// An OCTET STRING of `N` octets (X.691 §17.6, §17.7): a bit-field for two octets
-    /// at most, and octet-aligned otherwise.
+    /// Writes an OCTET STRING of exactly `N` octets.
     #[inline]
     pub fn octet_array<const N: usize>(&mut self, octets: &[u8; N]) {
         if N > 2 {
@@ -461,14 +442,12 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// An OCTET STRING of the size constraint `lower..=upper` (X.691 §17), with
-    /// [`UNBOUNDED`] for no upper bound. When the constraint is `extensible` (§17.3), a
-    /// bit comes first, and a string of another size follows it after its length.
+    /// Writes an OCTET STRING.
     ///
     /// # Errors
     ///
-    /// A size outside the constraint is an error, unless the constraint is
-    /// `extensible` and the writer is not [`strict`](Self::strict).
+    /// The size is outside its constraint. See [the errors of a
+    /// writer](Self#errors).
     #[inline]
     pub fn octet_string(
         &mut self,
@@ -492,14 +471,14 @@ impl<'a> Writer<'a> {
                 .iter()
                 .for_each(|octet| self.bits((*octet).into(), 8));
         } else if !octets.is_empty() {
-            // Nothing is added for no octet, and no padding.
+            // An empty string has no padding.
             self.octets(octets);
         }
         Ok(())
     }
 
-    /// The extension bit of a string of a `size` of an extensible constraint: whether it
-    /// is outside the root, where a writer that is [`strict`](Self::strict) refuses it.
+    // Writes the extension bit and returns whether the size is outside the
+    // root.
     #[inline]
     fn outside_root(&mut self, size: usize, lower: usize, upper: usize) -> Result<bool, Error> {
         let outside = size < lower || size > upper;
@@ -510,19 +489,19 @@ impl<'a> Writer<'a> {
         Ok(outside)
     }
 
-    /// An open type (X.691 §11.2): the octets of the complete encoding of a value,
-    /// after their length. The octets are written as they are given: those that
-    /// [`encode`](crate::encode) gives are one at least (§11.1.4), and no octet, which
-    /// is no complete encoding, is written as a length of zero.
+    /// Writes an open type: the encoding of a value, with its length in front.
+    ///
+    /// `octets` must be a complete encoding, as [`encode`](crate::encode)
+    /// returns it. This is not checked.
     #[inline]
     pub fn open_type(&mut self, octets: &[u8]) {
         self.octets_in_fragments(octets);
     }
 
-    /// Start an open type whose value is written next, by this writer: the place of
-    /// its length is kept, and [`end_open_type`](Self::end_open_type) fills it once
-    /// the value is written. This writes a value into the octets that hold it, without
-    /// octets of its own.
+    /// Starts an open type, whose value you write next.
+    ///
+    /// Pass the result to [`end_open_type`](Self::end_open_type) after the
+    /// value. This avoids a separate vector for the value.
     ///
     /// ```
     /// use oxirush_aper::Writer;
@@ -542,8 +521,9 @@ impl<'a> Writer<'a> {
         self.octets.len()
     }
 
-    /// End the open type that started at `start`: its value is whole, padded to an
-    /// octet, and its length is written before it.
+    /// Ends an open type and fills in its length.
+    ///
+    /// `start` is the result of [`begin_open_type`](Self::begin_open_type).
     ///
     /// ```
     /// use oxirush_aper::Writer;
@@ -563,7 +543,7 @@ impl<'a> Writer<'a> {
     #[inline]
     pub fn end_open_type(&mut self, start: usize) {
         self.free = 0;
-        // The encoding of no bit is one zero octet (X.691 §11.1.4).
+        // A value without bits is encoded as one zero octet (X.691 §11.1.4).
         if self.octets.len() == start {
             self.octets.push(0);
         }
@@ -574,8 +554,7 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// The length of an open type of 128 octets or more, whose value starts at
-    /// `start` after one octet that was kept for its length.
+    // Makes room for a longer length than the one octet that was reserved.
     #[cold]
     fn long_open_type(&mut self, start: usize, length: usize) {
         if length < SIXTEEN_K {
@@ -588,7 +567,6 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// Octets after their unconstrained length, in fragments from 16384 octets.
     #[inline]
     fn octets_in_fragments(&mut self, octets: &[u8]) {
         let mut left = octets;
@@ -602,15 +580,11 @@ impl<'a> Writer<'a> {
         }
     }
 
-    // ── BIT STRING ──────────────────────────────────────────────────────────
-
-    /// A BIT STRING of 64 bits at most, of the size constraint `lower..=upper` (X.691
-    /// §16.9 to §16.11): a bit-field for one size of 16 bits at most, and octet-aligned
-    /// otherwise, after its length when its size varies.
+    /// Writes a BIT STRING of up to 64 bits.
     ///
     /// # Errors
     ///
-    /// A size outside the constraint is an error.
+    /// The size is outside its constraint.
     #[inline]
     pub fn bits_sized(&mut self, bits: Bits, lower: usize, upper: usize) -> Result<(), Error> {
         debug_assert!(lower <= upper && upper <= 64);
@@ -626,13 +600,12 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
-    /// A BIT STRING of the size constraint `lower..=upper` (X.691 §16), with
-    /// [`UNBOUNDED`] for no upper bound. When the constraint is `extensible` (§16.6), a
-    /// bit comes first, and a string of another size follows it after its length.
+    /// Writes a BIT STRING.
     ///
     /// # Errors
     ///
-    /// Those of [`octet_string`](Self::octet_string).
+    /// The size is outside its constraint. See [the errors of a
+    /// writer](Self#errors).
     #[inline]
     pub fn bit_string(
         &mut self,
@@ -663,7 +636,6 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
-    /// The first `count` bits of `octets`, not aligned.
     fn bit_field(&mut self, octets: &[u8], count: usize) {
         let mut left = count;
         for octet in octets {
@@ -673,8 +645,6 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// A bit string after its unconstrained length, which counts bits, in fragments
-    /// from 16384 bits.
     fn bit_string_in_fragments(&mut self, bits: &BitString<'_>) {
         let mut octets = bits.as_octets();
         let mut left = bits.len();
@@ -690,16 +660,13 @@ impl<'a> Writer<'a> {
         }
     }
 
-    // ── Character strings ───────────────────────────────────────────────────
-
-    /// A PrintableString of the size constraint `lower..=upper` (X.691 §30.5), with
-    /// [`UNBOUNDED`] for no upper bound, and a bit first when the constraint is
-    /// `extensible` (§30.4).
+    /// Writes a PrintableString.
     ///
     /// # Errors
     ///
-    /// A character that the type does not have is an error, and so is a size outside
-    /// the constraint, as [`octet_string`](Self::octet_string) has it.
+    /// - `text` has a character that the type does not allow.
+    /// - The size is outside its constraint. See [the errors of a
+    ///   writer](Self#errors).
     pub fn printable_string(
         &mut self,
         text: &str,
@@ -710,11 +677,11 @@ impl<'a> Writer<'a> {
         self.known_multiplier(text, lower, upper, extensible, Alphabet::Printable)
     }
 
-    /// A VisibleString, as [`printable_string`](Self::printable_string) writes one.
+    /// Writes a VisibleString.
     ///
     /// # Errors
     ///
-    /// Those of [`printable_string`](Self::printable_string).
+    /// Same as [`printable_string`](Self::printable_string).
     pub fn visible_string(
         &mut self,
         text: &str,
@@ -725,13 +692,14 @@ impl<'a> Writer<'a> {
         self.known_multiplier(text, lower, upper, extensible, Alphabet::Visible)
     }
 
-    /// A UTF8String (X.691 §30.6): the length of its octets, then its octets. A size
-    /// constraint on it is not PER-visible (§10.3.7).
+    /// Writes a UTF8String.
+    ///
+    /// It takes no size, because PER does not encode the size constraint of a
+    /// UTF8String.
     pub fn utf8_string(&mut self, text: &str) {
         self.octets_in_fragments(text.as_bytes());
     }
 
-    /// A string of a known-multiplier type whose characters are eight bits.
     fn known_multiplier(
         &mut self,
         text: &str,
@@ -751,7 +719,7 @@ impl<'a> Writer<'a> {
             )));
         }
         let size = octets.len();
-        // Outside the root, the string is encoded as one without a size constraint.
+        // Outside the root, the string has no size constraint.
         let (lower, upper) = match extensible && self.outside_root(size, lower, upper)? {
             true => (0, UNBOUNDED),
             false => (lower, upper),
@@ -762,8 +730,7 @@ impl<'a> Writer<'a> {
             return Ok(());
         }
         self.size(size, lower, upper)?;
-        // One size of two characters at most, and a size that varies up to one
-        // character, are bit-fields (X.691 §30.5.6, §30.5.7).
+        // Short strings are not aligned (X.691 §30.5.6, §30.5.7).
         let aligned = if lower == upper {
             upper * 8 > 16
         } else {
@@ -779,17 +746,13 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
-    // ── OBJECT IDENTIFIER ───────────────────────────────────────────────────
-
-    /// An OBJECT IDENTIFIER (X.691 §24): the length of its contents octets, then the
-    /// contents octets that the Basic Encoding Rules give it.
+    /// Writes an OBJECT IDENTIFIER.
     pub fn object_identifier(&mut self, identifier: &ObjectIdentifier) {
         let contents = identifier.to_contents();
         self.octets_in_fragments(&contents);
     }
 }
 
-/// A size that is written after an unconstrained length is within `lower..=upper`.
 fn check_size(size: usize, lower: usize, upper: usize) -> Result<(), Error> {
     if (lower..=upper).contains(&size) {
         return Ok(());

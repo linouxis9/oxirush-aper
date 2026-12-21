@@ -15,8 +15,11 @@
    limitations under the License.
 */
 
-//! Aligned PER (ITU-T X.691, the ALIGNED variant of BASIC-PER) for generated bindings
-//! of 3GPP-style ASN.1: a reader, a writer, and the types of the values.
+//! Aligned PER (ITU-T X.691), the binary encoding of NGAP and S1AP.
+//!
+//! [oxirush-ngap](https://docs.rs/oxirush-ngap) and
+//! [oxirush-s1ap](https://docs.rs/oxirush-s1ap) are built on this crate. Use it
+//! directly to write the codec of another ASN.1 type.
 //!
 //! ```rust
 //! use oxirush_aper::{Reader, Writer};
@@ -49,44 +52,42 @@
 //! }
 //! ```
 //!
-//! # Tasks
+//! # Where to start
 //!
-//! The [README](https://github.com/linouxis9/oxirush-aper#readme) has an example of
-//! each.
+//! - [`Decode`] and [`Encode`]: implement them for your own types.
+//! - [`Reader`] and [`Writer`]: read and write the fields of a type.
+//! - [`decode`], [`encode`] and [`encode_into`]: convert whole values.
+//! - [`decode_with_faults`]: finds errors in the encoding of a peer.
+//! - [`check`]: checks the IEs of a message against its specification.
+//! - [`protocol`]: the macros of a protocol crate.
 //!
-//! | Task | Items |
-//! |------|-------|
-//! | Write the codec of a type | [`AsnType`], [`Decode`], [`Encode`], [`decode`], [`encode`], [`encode_into`] |
-//! | Read and write the fields, and map ASN.1 types to Rust | [`Reader`], [`Writer`], [`UNBOUNDED`] |
-//! | Hold a bit string | [`Bits`], [`BitString`] |
-//! | Read and write an open type | [`Reader::open_type`], [`Writer::begin_open_type`], [`Writer::end_open_type`], [`Octets`] |
-//! | Read extension additions | [`Reader::additions`], [`Additions`], [`Writer::additions`], [`Reader::skip_additions`] |
-//! | Accept what other encoders write | [`decode_with_faults`], [`decode_strict`], [`Fault`], [`Reader::noting`] |
-//! | Check a PDU against the object set of its message | [`check`] |
-//! | The macros and the readers of a protocol crate | [`protocol`] |
+//! The [README](https://github.com/linouxis9/oxirush-aper#readme) has an
+//! example of each task.
 //!
-//! A [`Reader`] and a [`Writer`] have a method for each field of X.691 that the two
-//! protocols of the family use. They work on octets where the encoding is aligned and
-//! on bits where it is not, the bounds of a constraint are their arguments, and a
-//! reader allocates nothing but the lists and the strings in fragments of what it
-//! reads.
+//! # Types
 //!
-//! The values are native numbers, arrays for an OCTET STRING of one size, [`Octets`]
-//! for the others and for an open type, [`Bits`] for a BIT STRING of 64 bits at most,
-//! [`BitString`] for a longer one, `Cow<str>` for a character string and
-//! [`ObjectIdentifier`].
+//! | ASN.1 | Rust |
+//! |-------|------|
+//! | INTEGER, ENUMERATED | Native integers |
+//! | BOOLEAN, NULL | `bool`, `()` |
+//! | OCTET STRING of a fixed size | `[u8; N]` |
+//! | OCTET STRING, open type | [`Octets`] |
+//! | BIT STRING of up to 64 bits | [`Bits`] |
+//! | BIT STRING | [`BitString`] |
+//! | Character strings | `Cow<str>` |
+//! | OBJECT IDENTIFIER | [`ObjectIdentifier`] |
 //!
 //! # The OxiRush family
 //!
-//! - [oxirush-utils](https://docs.rs/oxirush-utils): the 3GPP identities, the JSON tree with its paths, and the fields and tables that the codecs are laid out on.
-//! - [oxirush-aper](https://docs.rs/oxirush-aper): aligned PER, the runtime of the NGAP and S1AP codecs.
-//! - [oxirush-nas](https://docs.rs/oxirush-nas): the NAS messages of 5GS and EPS.
-//! - [oxirush-security](https://docs.rs/oxirush-security): NAS security, AKA and the derivation of keys.
+//! - [oxirush-utils](https://docs.rs/oxirush-utils): 3GPP identities and JSON trees.
+//! - [oxirush-aper](https://docs.rs/oxirush-aper): the aligned PER codec of NGAP and S1AP.
+//! - [oxirush-nas](https://docs.rs/oxirush-nas): the NAS messages of 5G and 4G.
+//! - [oxirush-security](https://docs.rs/oxirush-security): NAS security, AKA and key derivation.
 //! - [oxirush-ngap](https://docs.rs/oxirush-ngap): NGAP, between a gNB and an AMF.
 //! - [oxirush-s1ap](https://docs.rs/oxirush-s1ap): S1AP, between an eNB and an MME.
-//! - [oxirush-gtp-u](https://docs.rs/oxirush-gtp-u): GTP-U tunnels, with a user-plane test peer.
-//! - [oxirush-pfcp](https://docs.rs/oxirush-pfcp): PFCP, between the control plane and the user plane.
-//! - [oxirush-sctp](https://docs.rs/oxirush-sctp): SCTP sockets, which carry NGAP and S1AP.
+//! - [oxirush-gtp-u](https://docs.rs/oxirush-gtp-u): GTP-U tunnels and a test UPF.
+//! - [oxirush-pfcp](https://docs.rs/oxirush-pfcp): PFCP, between an SMF and a UPF.
+//! - [oxirush-sctp](https://docs.rs/oxirush-sctp): SCTP sockets for NGAP and S1AP.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -98,15 +99,14 @@ extern crate std;
 
 mod bits;
 pub mod check;
-// What the tests of the protocol crates check of their tables, for those tests alone.
+// For the tests of the protocol crates.
 #[cfg(feature = "__checks")]
 #[doc(hidden)]
 pub mod checks;
 mod error;
 mod faults;
-// The plumbing of the generated crates, hidden from the documentation: it changes with
-// them, and oxirush-ngap and oxirush-s1ap depend on the one version of this crate that is
-// released with theirs (`=0.4.0`), so that no other version of it reaches their builds.
+// For the protocol crates only. It changes with them, so they pin the exact
+// version of this crate.
 #[cfg(feature = "inspect")]
 #[doc(hidden)]
 pub mod inspect;
@@ -117,16 +117,13 @@ mod octets;
 mod oid;
 pub mod protocol;
 mod reader;
-// The lengths and the fragments that the reader and the writer loop on, which the unit
-// tests check before the tests of tests/ run.
 #[cfg(test)]
 mod tests;
 mod writer;
 
 use alloc::vec::Vec;
 
-/// The examples of the README, which are compiled and run with the tests of the
-/// documentation: each checks what it gives with `assert_eq!`.
+/// Compiles and runs the examples of the README.
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 struct Readme;
@@ -140,7 +137,7 @@ pub use protocol::{Criticality, Direction, ObjectSet, Presence};
 pub use reader::{Additions, Reader};
 pub use writer::Writer;
 
-/// The upper bound of a size constraint that has none, as `SIZE (1..MAX)`.
+/// The upper bound of a size without a limit, as in `SIZE (1..MAX)`.
 ///
 /// ```
 /// use oxirush_aper::{Reader, UNBOUNDED, Writer};
@@ -154,17 +151,18 @@ pub use writer::Writer;
 /// ```
 pub const UNBOUNDED: usize = usize::MAX;
 
-/// A type of an ASN.1 module. The example of [`Decode`] implements it.
+/// An ASN.1 type. See the example of [`Decode`].
 pub trait AsnType {
-    /// The name that ASN.1 gives the type, as `AMF-UE-NGAP-ID`: an error names the
-    /// type by it.
+    /// The name of the type in ASN.1, such as `AMF-UE-NGAP-ID`. Errors contain
+    /// it.
     const NAME: &'static str;
 }
 
-/// A type whose values are read in aligned PER. `'a` is how long the octets live that a
-/// value borrows from.
+/// A type that can be decoded from aligned PER.
 ///
-/// A type of a module implements [`AsnType`], `Decode` and [`Encode`]:
+/// The lifetime `'a` is that of the octets, which a value may borrow.
+///
+/// # Examples
 ///
 /// ```
 /// use oxirush_aper::{AsnType, Decode, Encode, Error, Reader, Writer};
@@ -196,18 +194,25 @@ pub trait AsnType {
 /// # Ok::<(), Error>(())
 /// ```
 pub trait Decode<'a>: AsnType + Sized {
-    /// The value at the reader, which is moved after it.
+    /// Decodes a value and moves the reader past it.
+    ///
+    /// # Errors
+    ///
+    /// The octets do not hold a value of this type.
     fn decode(reader: &mut Reader<'a>) -> Result<Self, Error>;
 }
 
-/// A type whose values are written in aligned PER. The example of [`Decode`]
-/// implements it.
+/// A type that can be encoded in aligned PER. See the example of [`Decode`].
 pub trait Encode: AsnType {
-    /// Write the value.
+    /// Encodes the value.
+    ///
+    /// # Errors
+    ///
+    /// The value is outside a constraint of its type.
     fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error>;
 }
 
-/// NULL: no bit.
+/// NULL. It takes no bits.
 impl AsnType for () {
     const NAME: &'static str = "NULL";
 }
@@ -224,7 +229,7 @@ impl Encode for () {
     }
 }
 
-/// BOOLEAN: one bit.
+/// BOOLEAN. It takes one bit.
 impl AsnType for bool {
     const NAME: &'static str = "BOOLEAN";
 }
@@ -242,10 +247,10 @@ impl Encode for bool {
     }
 }
 
-/// The value of the type `T` that `octets` are the complete encoding of (X.691 §11.1):
-/// one value, whole. What the value holds of octets and of strings is borrowed from
-/// `octets`. Octets after the value are read as a peer may send them, and are not kept:
-/// [`decode_with_faults`] notes them as [`Fault::TrailingOctets`].
+/// Decodes a value from its complete encoding.
+///
+/// The value borrows octets and strings from the input. Octets after the value
+/// are ignored. Use [`decode_with_faults`] to detect them.
 ///
 /// ```
 /// use oxirush_aper::Octets;
@@ -263,8 +268,8 @@ impl Encode for bool {
 ///
 /// # Errors
 ///
-/// An error of the kind `Decode`, which names the type, says why, and gives the field
-/// where the decoding stopped.
+/// [`ErrorKind::Decode`]: the octets do not hold a value of this type. The error
+/// names the type and the field.
 pub fn decode<'a, T: Decode<'a>>(octets: &'a [u8]) -> Result<T, Error> {
     if octets.is_empty() {
         return Err(Error::decode("there are no octets").decoding(T::NAME));
@@ -272,15 +277,13 @@ pub fn decode<'a, T: Decode<'a>>(octets: &'a [u8]) -> Result<T, Error> {
     T::decode(&mut Reader::new(octets)).map_err(|error| error.decoding(T::NAME))
 }
 
-/// The value of the type `T` that `octets` are the complete encoding of, as [`decode`]
-/// reads it, and what of the encoding is in another form than the one that X.691 gives
-/// it: the [`Faults`] of the reader, with the padding of the end among them. They are
-/// none for octets that are written by the clauses.
+/// Decodes a value and reports what is wrong with its encoding.
 ///
-/// A value in such a form is whole, and the encoder of a peer may write it: a receiver
-/// reads it, a tool that tests the peer says that its encoder is not canonical, and
-/// [`decode_strict`] refuses it. What a value holds as the octets of an open type is not
-/// read here, and has its faults where it is decoded.
+/// X.691 allows one encoding for each value. Some encoders write others that
+/// are still readable, such as a length in two octets instead of one. This
+/// function returns those [`Faults`] with the value.
+///
+/// It does not look inside the octets of an open type. Decode them separately.
 ///
 /// ```
 /// use oxirush_aper::{Fault, Octets, decode_with_faults};
@@ -295,7 +298,7 @@ pub fn decode<'a, T: Decode<'a>>(octets: &'a [u8]) -> Result<T, Error> {
 ///
 /// # Errors
 ///
-/// Those of [`decode`].
+/// Same as [`decode`].
 pub fn decode_with_faults<'a, T: Decode<'a>>(octets: &'a [u8]) -> Result<(T, Faults), Error> {
     if octets.is_empty() {
         return Err(Error::decode("there are no octets").decoding(T::NAME));
@@ -305,15 +308,11 @@ pub fn decode_with_faults<'a, T: Decode<'a>>(octets: &'a [u8]) -> Result<(T, Fau
         Ok(value) => value,
         Err(error) => return Err(error.decoding(T::NAME)),
     };
-    // The bits after the value, up to the end of its last octet, are padding, and
-    // octets after it trail.
     reader.finish();
     Ok((value, *reader.faults()))
 }
 
-/// The value of the type `T` that `octets` are the complete encoding of, when they are
-/// the one encoding that X.691 gives the value: what [`decode`] reads in another form,
-/// a [`Fault`], is an error here. The counterpart of [`encode_strict`].
+/// Decodes a value and rejects an encoding that X.691 does not allow.
 ///
 /// ```
 /// use oxirush_aper::{Octets, decode, decode_strict};
@@ -326,8 +325,8 @@ pub fn decode_with_faults<'a, T: Decode<'a>>(octets: &'a [u8]) -> Result<(T, Fau
 ///
 /// # Errors
 ///
-/// Those of [`decode`], and an error of the kind `Decode` that says the first fault,
-/// its clause and the bit at which it is.
+/// [`ErrorKind::Decode`]: [`decode`] fails, or [`decode_with_faults`] would report
+/// a fault.
 pub fn decode_strict<'a, T: Decode<'a>>(octets: &'a [u8]) -> Result<T, Error> {
     let (value, faults) = decode_with_faults(octets)?;
     match faults.first() {
@@ -341,13 +340,12 @@ pub fn decode_strict<'a, T: Decode<'a>>(octets: &'a [u8]) -> Result<T, Error> {
     }
 }
 
-/// The complete encoding of `value` (X.691 §11.1): its fields, zero bits up to the end
-/// of the last octet, and one zero octet for a value that has no field.
+/// Encodes a value.
 ///
 /// # Errors
 ///
-/// An error of the kind `Encode`, which names the type and says why, as for a number
-/// outside its constraint.
+/// [`ErrorKind::Encode`]: a part of the value is outside its constraint. The error
+/// names the type.
 ///
 /// ```
 /// use oxirush_aper::Octets;
@@ -363,19 +361,17 @@ pub fn encode<T: Encode>(value: &T) -> Result<Vec<u8>, Error> {
     Ok(octets)
 }
 
-/// The complete encoding of `value`, as [`encode`] gives it, for a value that is one of
-/// this version of its type: a number or a size outside the root of an extensible
-/// constraint, which `encode` writes as an extension, is an error.
+/// Encodes a value and rejects values that only a later version of the type
+/// allows.
 ///
-/// An extensible constraint, as `INTEGER (0..255, ...)` or `SIZE (1..150, ...)`, has a
-/// receiver read what a later version of the type allows, so `encode` writes any value.
-/// The sender of this version sends none of them: a name of no character is no AMF
-/// name, though it encodes.
+/// A constraint such as `INTEGER (0..255, ...)` can be extended by a later
+/// version, so [`encode`] accepts any number for it. This function accepts only
+/// 0 to 255.
 ///
 /// # Errors
 ///
-/// An error of the kind `Encode`, which names the type, says why, and gives the field
-/// that does not encode.
+/// [`ErrorKind::Encode`]: a part of the value is outside its constraint. The error
+/// names the type and the field.
 pub fn encode_strict<T: Encode>(value: &T) -> Result<Vec<u8>, Error> {
     let mut octets = Vec::new();
     match value.encode(&mut Writer::strict(&mut octets)) {
@@ -389,8 +385,9 @@ pub fn encode_strict<T: Encode>(value: &T) -> Result<Vec<u8>, Error> {
     }
 }
 
-/// Append the complete encoding of `value` to `octets`. After an error, `octets` are
-/// as they were.
+/// Encodes a value and appends it to `octets`.
+///
+/// If this fails, `octets` is unchanged.
 ///
 /// ```
 /// // A BOOLEAN, one bit in an octet, then a NULL, no bit, which is one zero octet
@@ -400,6 +397,10 @@ pub fn encode_strict<T: Encode>(value: &T) -> Result<Vec<u8>, Error> {
 /// assert_eq!(octets, [0xff, 0x80, 0x00]);
 /// # Ok::<(), oxirush_aper::Error>(())
 /// ```
+///
+/// # Errors
+///
+/// Same as [`encode`].
 pub fn encode_into<T: Encode>(value: &T, octets: &mut Vec<u8>) -> Result<(), Error> {
     let start = octets.len();
     match value.encode(&mut Writer::new(octets)) {

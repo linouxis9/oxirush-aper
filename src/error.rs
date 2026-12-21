@@ -1,5 +1,4 @@
-//! The error of the crate and of the bindings built on it: a kind that a caller matches
-//! on, and a message for the one who reads it.
+//! The error type of this crate and of the protocol crates.
 
 use alloc::boxed::Box;
 use alloc::format;
@@ -9,68 +8,56 @@ use core::fmt;
 
 use crate::Criticality;
 
-/// What went wrong: the part of an [`Error`] that a caller matches on.
+/// The kind of an [`Error`].
 ///
-/// The codec of this crate gives `Decode` and `Encode`. The other kinds are those of
-/// the bindings that are built on it, which have one error type for their messages,
-/// their IEs and their JSON forms.
-///
-/// More kinds may come with a later version: match the ones that matter, and leave the
-/// others to `_`.
+/// This crate itself returns `Decode`, `Encode` and `Argument`. The other kinds
+/// come from the protocol crates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ErrorKind {
-    /// Octets are not the value that they are decoded as, in aligned PER: they end
-    /// before the value does, go on after it, or hold a value outside its constraint.
+    /// The octets are not a valid encoding of the type.
     Decode,
-    /// A value does not encode in aligned PER, as an integer outside its constraint.
+    /// The value cannot be encoded, for example because it is outside its
+    /// constraint.
     Encode,
-    /// A PDU that holds another message than the one that it is decoded as, and the
-    /// protocol IEs of a PDU whose message has none.
+    /// The PDU holds another message than the expected one, or a message
+    /// without IEs.
     WrongMessage,
-    /// A required IE that the message does not have.
+    /// The message lacks a required IE.
     MissingIe,
-    /// An IE, or a transfer, that is there and does not decode as its type.
+    /// An IE of the message does not decode.
     UndecodableIe,
-    /// An argument that is not what a function takes, as an MCC of two digits.
+    /// An argument is invalid, such as an MCC of two digits.
     Argument,
-    /// A name of a message, or a direction and a procedure code, that the protocol
-    /// does not have.
+    /// The protocol has no such message.
     UnknownMessage,
-    /// A name or an identifier of an IE that the protocol does not have, or has no
-    /// type for where it is.
+    /// The protocol has no such IE, or not in this place.
     UnknownIe,
-    /// A path that is not well formed, a name that the value at its place cannot have,
-    /// an edit whose path selects nothing, or a path past the limits of the inspection.
+    /// A path is malformed, too long, or selects nothing to edit.
     Path,
-    /// JSON that is not a value of its ASN.1 type: of another form, with a name that an
-    /// ENUMERATED does not have, outside a constraint, or nested past the limits of the
-    /// inspection; JSON that is no tree; and an edit that is refused.
+    /// A JSON value does not have the form of its ASN.1 type, or an edit is
+    /// refused.
     Value,
 }
 
-/// The IE of a message that an error is about: [`Error::ie`] of an error of the kind
-/// `MissingIe` or `UndecodableIe` that the bindings of a protocol made.
+/// The IE that an error is about. See [`Error::ie`].
 ///
-/// It is what the Criticality Diagnostics of an answer say of an IE (3GPP TS 38.413
-/// clauses 10.3.4 and 10.3.5, TS 36.413 clause 10.3): its identifier, and its
-/// criticality.
+/// It has what a Criticality Diagnostics IE needs (TS 38.413 clause 10.3, TS
+/// 36.413 clause 10.3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub struct ErrorIe {
     /// The identifier of the IE.
     pub id: u16,
-    /// Its criticality: the one that it was received with, for an IE that is there,
-    /// and the one that the object set of the message assigns it, for an IE that is
-    /// missing.
+    /// The criticality: the received one, or that of the specification if the
+    /// IE is missing.
     pub criticality: Criticality,
-    /// Its position among the IEs of the message, which starts at 0; `None` for an IE
-    /// that is missing.
+    /// The index of the IE in the message, or `None` if it is missing.
     pub position: Option<usize>,
 }
 
 impl ErrorIe {
-    /// The IE of an identifier and a criticality, at a position when it is there.
+    /// Creates the description of an IE.
     #[doc(hidden)]
     pub fn new(id: u16, criticality: Criticality, position: Option<usize>) -> Self {
         Self {
@@ -81,21 +68,19 @@ impl ErrorIe {
     }
 }
 
-/// For the bindings: `map_err(in_field("x"))` gives the error of the member `x` of a
-/// SEQUENCE, which did not decode or encode, the name of that member, as
-/// [`Error::in_field`] does.
+/// Adds the name of a field to an error: `map_err(in_field("x"))`.
+///
+/// Same as [`Error::in_field`], for generated code.
 #[doc(hidden)]
 #[inline]
 pub fn in_field(name: &'static str) -> impl FnOnce(Error) -> Error {
     move |error| error.in_field(name)
 }
 
-/// The error of every function of the crate that can fail, and of the bindings that
-/// are built on it.
+/// The error of this crate and of the protocol crates.
 ///
-/// [`kind`](Self::kind) is what a caller matches on. `Display` says what is wrong, in
-/// the words of the specification where it has them, then why, and for octets that do
-/// not decode the field of the bindings where the decoding stopped:
+/// Match on its [`kind`](Self::kind). The text says what is wrong and in which
+/// field:
 ///
 /// ```
 /// use oxirush_aper::{ErrorKind, Reader};
@@ -109,27 +94,23 @@ pub fn in_field(name: &'static str) -> impl FnOnce(Error) -> Error {
 /// );
 /// ```
 ///
-/// Two errors are equal when they have the same kind and the same message. An error is
-/// one pointer, so that a `Result` of a small value stays small.
+/// Two errors are equal if their kind and their text are equal.
 #[derive(Clone)]
 pub struct Error(Box<Inner>);
 
 #[derive(Clone)]
 struct Inner {
     kind: ErrorKind,
-    /// What is wrong, and after it the reason, where the message has one apart: what
-    /// the codec says of octets or of a value.
+    // What is wrong, then the reason if there is one.
     what: String,
     why: Option<String>,
-    /// The fields of the bindings on the way to where a decoding stopped, the
-    /// innermost first.
+    // The innermost field first.
     fields: Vec<&'static str>,
-    /// The IE of a message that the error is about.
     ie: Option<ErrorIe>,
 }
 
 impl Error {
-    /// An error of a kind, which says `what` is wrong.
+    /// Creates an error.
     #[doc(hidden)]
     pub fn new(kind: ErrorKind, what: impl Into<String>) -> Self {
         Self(Box::new(Inner {
@@ -141,13 +122,12 @@ impl Error {
         }))
     }
 
-    /// What went wrong, as a caller matches on it.
+    /// Returns the kind of the error.
     pub fn kind(&self) -> ErrorKind {
         self.0.kind
     }
 
-    /// The same error, with the reason of what is wrong, which the message has after
-    /// it.
+    /// Adds a reason, which the text has at its end.
     #[must_use]
     #[doc(hidden)]
     pub fn because(mut self, why: impl Into<String>) -> Self {
@@ -155,8 +135,7 @@ impl Error {
         self
     }
 
-    /// The same error, told of `what`: what it said is wrong becomes the reason, where
-    /// it gave none apart.
+    /// Replaces the first part of the text. The old text becomes the reason.
     #[must_use]
     #[doc(hidden)]
     pub fn of(mut self, what: impl Into<String>) -> Self {
@@ -167,7 +146,7 @@ impl Error {
         self
     }
 
-    /// The same error, of another kind.
+    /// Changes the kind.
     #[must_use]
     #[doc(hidden)]
     pub fn with_kind(mut self, kind: ErrorKind) -> Self {
@@ -175,14 +154,15 @@ impl Error {
         self
     }
 
-    /// The IE of a message that the error is about, when it is about one: an error of
-    /// the kind `MissingIe` or `UndecodableIe` that the bindings of a protocol made, as
-    /// the macro that extracts IEs makes one for an IE that the message does not have.
+    /// Returns the IE that the error is about.
+    ///
+    /// Errors of the kinds `MissingIe` and `UndecodableIe` have one if they
+    /// come from a protocol crate.
     pub fn ie(&self) -> Option<ErrorIe> {
         self.0.ie
     }
 
-    /// The same error, about an IE of a message.
+    /// Adds the IE that the error is about.
     #[must_use]
     #[doc(hidden)]
     pub fn about_ie(mut self, ie: ErrorIe) -> Self {
@@ -190,7 +170,7 @@ impl Error {
         self
     }
 
-    /// The same error, with the message that `reword` makes of the one that it has.
+    /// Changes the text.
     #[must_use]
     #[doc(hidden)]
     pub fn reworded(self, reword: impl FnOnce(&str) -> String) -> Self {
@@ -199,22 +179,20 @@ impl Error {
         reworded
     }
 
-    /// The reason of what is wrong, where the message has one apart, and what is wrong
-    /// otherwise, with the field of the bindings where a decoding stopped.
+    /// Returns the reason, or the whole text if there is no separate reason.
     pub fn reason(&self) -> String {
         let mut reason = self.0.why.clone().unwrap_or_else(|| self.0.what.clone());
         self.write_fields(&mut reason);
         reason
     }
 
-    /// The fields of the bindings on the way to where a decoding stopped, the outermost
-    /// first: none for an error that is no decoding error, or that stopped in no field.
+    /// Returns the names of the fields where decoding stopped, the outermost
+    /// first.
     pub fn fields(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.0.fields.iter().rev().copied()
     }
 
-    /// The same error, which was met in the field `name` of the bindings. A decoder of a
-    /// SEQUENCE names the member that did not decode.
+    /// Adds the name of the field that failed.
     #[cold]
     #[must_use]
     #[doc(hidden)]
@@ -223,8 +201,7 @@ impl Error {
         self
     }
 
-    /// Octets that are not a value of the type that ASN.1 names `name`: this error is
-    /// why.
+    /// Says that a value of the ASN.1 type `name` does not decode.
     #[cold]
     #[must_use]
     #[doc(hidden)]
@@ -237,8 +214,7 @@ impl Error {
         self
     }
 
-    /// A value of the type that ASN.1 names `name` that does not encode: this error is
-    /// why.
+    /// Says that a value of the ASN.1 type `name` does not encode.
     #[cold]
     #[must_use]
     #[doc(hidden)]
@@ -251,37 +227,31 @@ impl Error {
         self
     }
 
-    /// Octets that do not decode, and why.
     #[cold]
     pub(crate) fn decode(why: impl Into<String>) -> Self {
         Self::new(ErrorKind::Decode, "the octets do not decode").because(why)
     }
 
-    /// A value that does not encode, and why.
     #[cold]
     pub(crate) fn encode(why: impl Into<String>) -> Self {
         Self::new(ErrorKind::Encode, "the value does not encode").because(why)
     }
 
-    /// The octets end before the value does.
     #[cold]
     pub(crate) fn ended() -> Self {
         Self::decode("the octets end before the value does")
     }
 
-    /// A number that is read outside its constraint.
     #[cold]
     pub(crate) fn number_read_outside(value: i128, lower: i128, upper: i128) -> Self {
         Self::decode(outside(value, lower, upper))
     }
 
-    /// A number that is written outside its constraint.
     #[cold]
     pub(crate) fn number_written_outside(value: i128, lower: i128, upper: i128) -> Self {
         Self::encode(outside(value, lower, upper))
     }
 
-    /// A size that is read outside its constraint.
     #[cold]
     pub(crate) fn number_written_outside_root(value: i128, lower: i128, upper: i128) -> Self {
         Self::encode(format!(
@@ -306,13 +276,11 @@ impl Error {
         Self::decode(size_outside(size, lower, upper))
     }
 
-    /// A size that is written outside its constraint.
     #[cold]
     pub(crate) fn size_written_outside(size: usize, lower: usize, upper: Option<usize>) -> Self {
         Self::encode(size_outside(size, lower, upper))
     }
 
-    /// A number that is read and that the type of the bindings does not hold.
     #[cold]
     pub(crate) fn does_not_fit(bits: u32) -> Self {
         Self::decode(format!("the number does not fit in {bits} bits"))
@@ -333,13 +301,11 @@ impl Error {
     }
 }
 
-/// The errors that the bindings of an application protocol make of a PDU, of its message
-/// and of its IEs, in one wording for every protocol. A program that uses bindings
-/// matches on the [`kind`](Error::kind) of their errors, and makes none of these.
+/// Errors that protocol crates create.
 impl Error {
-    /// A PDU of another message than the one that ASN.1 names `expected`: `held` is the
-    /// name of the message of its `direction` and of the procedure `code`, when the
-    /// specification has one.
+    /// Creates the error for a PDU that holds another message than `expected`.
+    ///
+    /// `held` is the name of the actual message, if it is known.
     #[doc(hidden)]
     pub fn wrong_message(
         expected: &str,
@@ -360,8 +326,7 @@ impl Error {
         Self::new(ErrorKind::WrongMessage, message)
     }
 
-    /// A PDU of the message that ASN.1 names `name`, which has no container of
-    /// protocol IEs.
+    /// Creates the error for a message that has no IEs.
     #[doc(hidden)]
     pub fn no_protocol_ies(name: &str) -> Self {
         let what =
@@ -369,8 +334,8 @@ impl Error {
         Self::new(ErrorKind::WrongMessage, what)
     }
 
-    /// A PDU whose direction and procedure code the specification has no message for,
-    /// and so no object set.
+    /// Creates the error for a direction and procedure code that the protocol
+    /// lacks.
     #[doc(hidden)]
     pub fn no_message_of(direction: crate::Direction, code: u8) -> Self {
         let what = format!(
@@ -380,9 +345,7 @@ impl Error {
         Self::new(ErrorKind::UnknownMessage, what)
     }
 
-    /// This error is why the message of a PDU does not decode as a container of
-    /// protocol IEs: the message that ASN.1 names `name`, when the specification has
-    /// one for the PDU.
+    /// Says that a message does not decode. `name` is `None` if it is unknown.
     #[must_use]
     #[doc(hidden)]
     pub fn of_message(self, name: Option<&str>) -> Self {
@@ -394,7 +357,7 @@ impl Error {
         })
     }
 
-    /// This error is why `count` protocol IEs do not encode as a message.
+    /// Says that `count` IEs do not encode.
     #[must_use]
     #[doc(hidden)]
     pub fn of_protocol_ies(self, count: usize) -> Self {
@@ -403,8 +366,7 @@ impl Error {
         ))
     }
 
-    /// The IE that a message names `ie`, which the field `field` requires, is not in a
-    /// message of the type `message`.
+    /// Creates the error for a message that lacks an IE.
     ///
     /// ```
     /// use oxirush_aper::{Error, ErrorKind};
@@ -422,8 +384,7 @@ impl Error {
         Self::new(ErrorKind::MissingIe, what)
     }
 
-    /// This error is why the IE that a message names `ie` does not decode, in a message
-    /// of the type `message`.
+    /// Says that an IE does not decode.
     ///
     /// ```
     /// use oxirush_aper::{ErrorKind, Reader};
@@ -441,14 +402,11 @@ impl Error {
     #[must_use]
     #[doc(hidden)]
     pub fn undecodable_ie(self, message: &str, ie: &str) -> Self {
-        // What the codec said of the octets, without the type that it took them for.
         self.of(format!("the {ie} of this {message} does not decode"))
             .with_kind(ErrorKind::UndecodableIe)
     }
 
-    /// A value of the type that ASN.1 names `name` that is written in JSON and does
-    /// not encode: it is outside a constraint of its type, and so no value of that
-    /// type. This error is what the codec said of it.
+    /// Says that a JSON value is outside a constraint of the ASN.1 type `name`.
     #[must_use]
     #[doc(hidden)]
     pub fn outside_its_type(self, name: &str) -> Self {
@@ -457,12 +415,10 @@ impl Error {
     }
 }
 
-/// Why a number is outside its constraint.
 fn outside(value: i128, lower: i128, upper: i128) -> String {
     format!("{value} is outside its constraint ({lower}..{upper})")
 }
 
-/// Why a size is outside its constraint.
 fn size_outside(size: usize, lower: usize, upper: Option<usize>) -> String {
     match upper {
         Some(upper) if upper == lower => {
@@ -526,8 +482,7 @@ mod tests {
             shown,
             "Error { kind: Argument, message: \"an MCC has three digits\" }"
         );
-        // One pointer, and a result has a number beside it: 16 octets on 64 bits, 12 on
-        // the 32 bits of x86, where a number of 64 bits is aligned on 4 octets.
+        // One pointer. A `u64` is aligned on 4 octets on 32-bit x86.
         assert_eq!(size_of::<Error>(), size_of::<usize>());
         let beside = size_of::<u64>() + size_of::<usize>();
         assert_eq!(
@@ -552,7 +507,6 @@ mod tests {
              its field `protocol_ies.id`"
         );
         assert_eq!(named.fields().collect::<Vec<_>>(), ["protocol_ies", "id"]);
-        // Told of something else, what the codec said is the reason.
         let told = named.of("the Cause of this message does not decode");
         assert_eq!(
             told.to_string(),

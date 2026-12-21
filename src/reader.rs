@@ -1,4 +1,4 @@
-//! Reading aligned PER: the fields of ITU-T X.691 (02/2021), from octets.
+//! Reads aligned PER.
 
 use alloc::borrow::Cow;
 use alloc::string::String;
@@ -6,26 +6,17 @@ use alloc::vec::Vec;
 
 use crate::{BitString, Bits, Error, Fault, Faults, ObjectIdentifier, Octets, UNBOUNDED};
 
-/// How many items a fragment of 16K items has (X.691 §11.9.3.8).
+// The items of one fragment unit (X.691 §11.9.3.8).
 const SIXTEEN_K: usize = 16384;
 
-/// The most that a list reserves before its elements are read, in bytes: a count is
-/// what a peer claims, and the elements are what it sent.
+// In octets. A count comes from the peer, so a list never reserves more than
+// this for it.
 const RESERVED: usize = 4096;
 
-/// A reader of aligned PER: the octets of an encoding, and how far they are read.
+/// Reads the fields of an aligned PER encoding, one after the other.
 ///
-/// Each method reads one field of ITU-T X.691 and moves on. A field that is
-/// octet-aligned skips the bits up to the next octet first. The bounds of a constraint
-/// are arguments, which a caller writes as constants.
-///
-/// A value that is whole, in another form than the one that its clause gives it, is
-/// read, as the encoder of a peer may write it: a length of 127 or less in two octets,
-/// a fragment that is not the largest, a small number in the form of a larger one, a
-/// whole number in more octets than it needs, padding bits that are not zero, and an
-/// arc of an object identifier that starts with an octet that holds nothing. A
-/// reader that [`noting`](Self::noting) made notes each, [`faults`](Self::faults) has
-/// what it noted, and [`decode_strict`](crate::decode_strict) refuses it.
+/// Each method reads one field and moves past it. It skips padding by itself.
+/// Values borrow from the input.
 ///
 /// ```
 /// use oxirush_aper::Reader;
@@ -37,32 +28,40 @@ const RESERVED: usize = 4096;
 /// # Ok::<(), oxirush_aper::Error>(())
 /// ```
 ///
-/// A value that holds octets borrows them from the octets of the reader, and lives as
-/// long as they do.
+/// # Constraints
+///
+/// Most methods take the constraint of the ASN.1 type as arguments:
+///
+/// | Argument | Meaning |
+/// |----------|---------|
+/// | `lower`, `upper` | The smallest and largest value or size, inclusive. Use [`UNBOUNDED`] for a size without a limit |
+/// | `extensible` | Whether the constraint ends with `, ...` |
+///
+/// # Errors
+///
+/// A method fails if the input ends too early, or if the value is outside its
+/// constraint. Create the reader with [`noting`](Self::noting) to also find
+/// encodings that are readable but not valid.
 #[derive(Clone, Debug)]
 pub struct Reader<'a> {
     octets: &'a [u8],
-    /// How many octets follow those that the reader takes, as a count of bits holds no
-    /// more than `usize::MAX / 8` of them: [`finish`](Self::finish) notes them too.
+    // Octets after the ones that fit in a bit count. `finish` reports them.
     beyond: usize,
-    /// How many bits are read.
+    // In bits.
     at: usize,
-    /// What was read in another form than the one of its clause, when the reader
-    /// notes it.
+    // Only filled by a reader that `noting` created.
     faults: Faults,
     noting: bool,
 }
 
 impl<'a> Reader<'a> {
-    /// A reader at the first bit of `octets`.
+    /// Creates a reader at the start of `octets`.
     #[inline]
     pub fn new(octets: &'a [u8]) -> Self {
-        // The position is a count of bits: 512 MiB of octets at most on 32 bits.
+        // The position is in bits, so 32-bit systems read at most 512 MiB.
         Self::taking(octets, usize::MAX / 8)
     }
 
-    /// A reader of the first `most` of `octets`, and of none of those that follow,
-    /// which only [`finish`](Self::finish) counts.
     #[inline]
     fn taking(octets: &'a [u8], most: usize) -> Self {
         let beyond = octets.len().saturating_sub(most);
@@ -75,10 +74,9 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// A reader at the first bit of `octets` that notes what it reads in another form
-    /// than the one that its clause gives: see [`Fault`], and [`faults`](Self::faults).
-    /// It reads what a reader of [`new`](Self::new) reads, which looks at no padding
-    /// bit and notes nothing.
+    /// Creates a reader that also records encoding faults. See [`Fault`].
+    ///
+    /// It reads the same values as a reader from [`new`](Self::new).
     ///
     /// ```
     /// use oxirush_aper::{Fault, Reader, UNBOUNDED};
@@ -96,16 +94,15 @@ impl<'a> Reader<'a> {
         reader
     }
 
-    /// What a reader that [`noting`](Self::noting) made read so far in another form
-    /// than the one that its clause gives, each with the bit of the octets at which it
-    /// is. None for a reader of [`new`](Self::new).
+    /// Returns the faults found so far.
+    ///
+    /// This is empty if the reader was not created with
+    /// [`noting`](Self::noting).
     #[inline]
     pub fn faults(&self) -> &Faults {
         &self.faults
     }
 
-    /// Note a fault at a bit, when the reader notes: no part of reading octets that
-    /// are written by the clauses.
     #[cold]
     #[inline(never)]
     fn note(&mut self, fault: Fault, bit: usize) {
@@ -114,8 +111,8 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Note a value or a size of the root of an extensible constraint that is after the
-    /// extension bit at `bit`, which is set (X.691 §13.1, §16.6, §17.3, §30.4).
+    // A value inside the root must not use the extension form (X.691 §13.1,
+    // §16.6, §17.3, §30.4).
     #[inline]
     fn note_root(&mut self, in_root: bool, bit: usize) {
         if in_root {
@@ -123,8 +120,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Note the bits up to the next octet boundary when one of them is not zero (X.691
-    /// §11.1.4). They are not skipped here.
+    // Padding must be zero (X.691 §11.1.4). This does not skip it.
     #[inline]
     fn padding(&mut self) {
         let shift = self.at & 7;
@@ -137,33 +133,29 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// How many bits are read.
+    /// Returns the number of bits read.
     #[inline]
     pub fn position(&self) -> usize {
         self.at
     }
 
-    /// How many bits are left.
+    /// Returns the number of bits left.
     #[inline]
     pub fn remaining(&self) -> usize {
         self.octets.len() * 8 - self.at
     }
 
-    /// The octets that are left, from the next octet boundary.
+    /// Returns the octets left, from the next octet boundary.
     #[inline]
     pub fn rest(&self) -> &'a [u8] {
         &self.octets[self.at.div_ceil(8)..]
     }
 
-    /// The end of a complete encoding (X.691 §11.1.4): the padding bits of the last
-    /// octet of the value, and no octet after it. An encoding of no bit is one zero
-    /// octet, whose bits are padding.
+    /// Ends the value and moves the reader to the end of the input.
     ///
-    /// The value is what was read. Octets after it are taken as a peer may send them,
-    /// and a reader that notes faults notes them as [`Fault::TrailingOctets`] at the bit
-    /// where they start; the octets that follow the most that a reader takes,
-    /// `usize::MAX / 8` of them, are among them. The reader is then at the end of its
-    /// octets: [`rest`](Self::rest) gives the octets after the value before this call.
+    /// A reader that records faults then reports non-zero padding and any
+    /// octets after the value. To use those octets, call [`rest`](Self::rest)
+    /// first.
     ///
     /// ```
     /// use oxirush_aper::{Fault, Reader};
@@ -180,7 +172,7 @@ impl<'a> Reader<'a> {
     pub fn finish(&mut self) {
         let end = self.octets.len() * 8;
         let after = match self.at {
-            // The octet of an encoding of no bit
+            // A value without bits is encoded as one zero octet.
             0 if !self.octets.is_empty() => {
                 if self.octets[0] != 0 {
                     self.note(Fault::Padding, 0);
@@ -198,10 +190,8 @@ impl<'a> Reader<'a> {
         (self.at, self.beyond) = (end, 0);
     }
 
-    // ── Bits and octets ─────────────────────────────────────────────────────
-
-    /// One bit: a BOOLEAN (X.691 §12), and the bit of an extension marker or of a
-    /// member that may be absent.
+    /// Reads one bit: a BOOLEAN, an extension bit, or the presence of an
+    /// optional field.
     #[inline]
     pub fn bit(&mut self) -> Result<bool, Error> {
         let Some(octet) = self.octets.get(self.at >> 3) else {
@@ -212,8 +202,7 @@ impl<'a> Reader<'a> {
         Ok(bit)
     }
 
-    /// The next `count` bits as a number, the first bit the most significant: 64 bits
-    /// at most. They are not aligned.
+    /// Reads up to 64 bits as a number, the most significant bit first.
     #[inline]
     pub fn bits(&mut self, count: usize) -> Result<u64, Error> {
         debug_assert!(count <= 64);
@@ -222,14 +211,13 @@ impl<'a> Reader<'a> {
             return Err(Error::ended());
         }
         self.at += count;
-        // Bits within one octet, as the index of an ENUMERATED and the bits of a
-        // preamble are: the octet is there, as the bits are.
+        // Fast path: the bits are in one octet.
         if shift + count <= 8 {
             let octet = self.octets.get(first).copied().unwrap_or(0);
             let (wide, mask) = (u16::from(octet), (1u16 << count) - 1);
             return Ok(u64::from(wide >> (8 - shift - count) & mask));
         }
-        // Eight octets hold the bits, unless they start late in the first one.
+        // Fast path: read eight octets at once.
         if let Some(word) = self.octets.get(first..first + 8)
             && shift + count <= 64
         {
@@ -241,35 +229,28 @@ impl<'a> Reader<'a> {
         Ok(self.bits_near_the_end(first, shift, count))
     }
 
-    /// `count` bits from the bit `shift` of the octet `first`, which are there and are
-    /// in more than one octet: those near the end of the octets, and 64 bits that
-    /// start within an octet.
+    // Near the end of the input, or if the bits span nine octets.
     fn bits_near_the_end(&self, first: usize, shift: usize, count: usize) -> u64 {
         let last = (first * 8 + shift + count).div_ceil(8);
         let held = &self.octets[first..last];
-        // Nine octets at most: eight of them in a word, and the bits of the ninth.
         let (whole, rest) = held.split_at(held.len().min(8));
         let mut word = [0; 8];
         word[..whole.len()].copy_from_slice(whole);
         let word = u64::from_be_bytes(word);
         match rest.first() {
             None => (word << shift) >> (64 - count),
-            // The 64 bits from `shift`, of which the last `shift` are in the ninth
-            // octet, then the first `count` of them.
             Some(ninth) => (word << shift | u64::from(*ninth) >> (8 - shift)) >> (64 - count),
         }
     }
 
-    /// Skip the bits up to the next octet boundary: the padding of an octet-aligned
-    /// field, and that of the end of a complete encoding (X.691 §11.1.4). Bits of it
-    /// that are not zero are noted.
+    /// Skips the padding up to the next octet boundary.
     #[inline]
     pub fn align(&mut self) {
         self.padding();
         self.at = (self.at + 7) & !7;
     }
 
-    /// One octet, octet-aligned.
+    /// Reads one aligned octet.
     #[inline]
     pub fn octet(&mut self) -> Result<u8, Error> {
         self.padding();
@@ -281,7 +262,7 @@ impl<'a> Reader<'a> {
         Ok(*octet)
     }
 
-    /// The next `count` octets, octet-aligned.
+    /// Reads `count` aligned octets.
     #[inline]
     pub fn octets(&mut self, count: usize) -> Result<&'a [u8], Error> {
         self.padding();
@@ -296,8 +277,7 @@ impl<'a> Reader<'a> {
         Ok(held)
     }
 
-    /// The next `count` bits from an octet boundary, as the octets that hold them, the
-    /// last one padded with zero bits. What follows them is not aligned.
+    // Unused bits of the last octet are cleared.
     fn aligned_bits(&mut self, count: usize) -> Result<Octets<'a>, Error> {
         self.padding();
         let start = (self.at + 7) >> 3;
@@ -311,8 +291,8 @@ impl<'a> Reader<'a> {
         self.at = (start << 3) + count;
         let unused = length * 8 - count;
         match held.last() {
-            // The bits after the last one are those of the next field, or padding
-            // that is not zero.
+            // The unused bits belong to the next field, or are non-zero
+            // padding.
             Some(last) if (last.trailing_zeros() as usize) < unused => {
                 let mut owned = held.to_vec();
                 owned[length - 1] &= 0xff << unused;
@@ -322,21 +302,13 @@ impl<'a> Reader<'a> {
         }
     }
 
-    // ── Whole numbers ───────────────────────────────────────────────────────
-
-    /// An INTEGER of the constraint `lower..=upper` (X.691 §13.2.2), held in 64 bits
-    /// without a sign: a constrained whole number (§11.5), which is no bit for one
-    /// value, a bit-field for a range of 255 values at most, one octet for 256, two
-    /// octets up to 64K, and above that the number of its octets, then its octets.
-    /// When the constraint is `extensible` (§13.1), a bit comes first, and when it is
-    /// set the number is any, as an unconstrained one: a number of the root in that
-    /// form is read, and noted as [`Fault::RootAsExtension`].
+    /// Reads an INTEGER without negative values.
     ///
     /// # Errors
     ///
-    /// A number outside the root of the constraint is an error, and so is one after the
-    /// extension bit that is negative or of more than 64 bits: the bindings have no type
-    /// for it.
+    /// - The number is outside its constraint.
+    /// - The constraint is extensible, and the number is negative or needs more
+    ///   than 64 bits.
     #[inline]
     pub fn unsigned(&mut self, lower: u64, upper: u64, extensible: bool) -> Result<u64, Error> {
         let start = self.at;
@@ -361,8 +333,11 @@ impl<'a> Reader<'a> {
         Ok(lower + offset)
     }
 
-    /// An INTEGER of the constraint `lower..=upper`, as [`unsigned`](Self::unsigned)
-    /// reads one, where the bounds may be negative: held in 64 bits with a sign.
+    /// Reads an INTEGER that may be negative.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`unsigned`](Self::unsigned), for the range of an `i64`.
     #[inline]
     pub fn signed(&mut self, lower: i64, upper: i64, extensible: bool) -> Result<i64, Error> {
         let start = self.at;
@@ -388,9 +363,8 @@ impl<'a> Reader<'a> {
         Ok((lower as u64).wrapping_add(offset) as i64)
     }
 
-    /// How far a constrained whole number is from its lower bound, for a constraint
-    /// whose upper bound is `span` above the lower one. The field may hold more than
-    /// `span`.
+    // The distance from the lower bound (X.691 §11.5). The result may be above
+    // `span`.
     #[inline]
     fn offset(&mut self, span: u64) -> Result<u64, Error> {
         match span {
@@ -405,15 +379,12 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// The indefinite length case (X.691 §11.5.7.4, §13.2.6 a): the number of octets,
-    /// which is constrained to what the range takes, then the octets.
+    // The indefinite length case (X.691 §11.5.7.4).
     fn offset_with_length(&mut self, span: u64) -> Result<u64, Error> {
         let most = (64 - span.leading_zeros() as usize).div_ceil(8);
         let length_bits = usize::BITS as usize - (most - 1).leading_zeros() as usize;
-        // The field of the length holds eight at most.
         let length = self.bits(length_bits)? as usize + 1;
         let octets = self.octets(length)?;
-        // The least octets that hold the number (§11.3.6).
         if length > 1 && octets[0] == 0 {
             self.note(Fault::LongNumber, self.at - length * 8);
         }
@@ -422,14 +393,8 @@ impl<'a> Reader<'a> {
             .fold(0, |number, octet| number << 8 | u64::from(*octet)))
     }
 
-    /// A whole number after the unconstrained length of its octets: in two's
-    /// complement when it is `signed`.
-    ///
-    /// A writer gives a number the least octets that hold it (X.691 §11.3.6, §11.4.6).
-    /// A reader takes octets that only extend the sign before them, and notes them, as
-    /// long as the octets are no more than a number of 64 bits may have: eight, and
-    /// nine in two's complement, where a number of 2^63 or more has a zero octet first.
-    /// More octets are refused whatever they hold.
+    // A length and a number (X.691 §11.3.6, §11.4.6). Extra leading octets are
+    // accepted up to the size of a 64-bit number, plus one for a sign.
     fn whole_number(&mut self, signed: bool) -> Result<i128, Error> {
         let octets = self.open_type()?;
         if octets.is_empty() {
@@ -438,8 +403,6 @@ impl<'a> Reader<'a> {
         if octets.len() > if signed { 9 } else { 8 } {
             return Err(Error::does_not_fit(64));
         }
-        // The least octets: the first eight bits are not all zero, and in two's
-        // complement the first nine are neither all zero nor all ones.
         if let [first, second, ..] = &octets[..] {
             let extends = match signed {
                 true => (*first == 0 && *second < 0x80) || (*first == 0xff && *second >= 0x80),
@@ -455,28 +418,27 @@ impl<'a> Reader<'a> {
         Ok(number.fold(start, |number, octet| number << 8 | i128::from(*octet)))
     }
 
-    /// A normally small non-negative whole number (X.691 §11.6): the index of an
-    /// alternative or of a value that a later version adds.
+    /// Reads a normally small number (X.691 §11.6), such as the index of an
+    /// extension.
     pub fn small(&mut self) -> Result<u64, Error> {
         if !self.bit()? {
             return self.bits(6);
         }
         let start = self.at - 1;
-        // A semi-constrained whole number of the lower bound 0 (§11.7).
         let number = self.whole_number(false)?;
         let number = u64::try_from(number).map_err(|_| Error::does_not_fit(64))?;
-        // 63 and less are six bits after a zero bit (§11.6.1).
+        // Numbers up to 63 must use six bits (§11.6.1).
         if number <= 63 {
             self.note(Fault::SmallNumberAsLarge, start);
         }
         Ok(number)
     }
 
-    // ── Lengths ─────────────────────────────────────────────────────────────
-
-    /// An unconstrained length determinant (X.691 §11.9.3.5 to §11.9.3.8): how many
-    /// items follow it, and whether another length follows these items, which then
-    /// are a fragment of one to four times 16K items.
+    /// Reads a length without an upper bound (X.691 §11.9.3.5).
+    ///
+    /// Returns the number of items that follow, and `true` if another length
+    /// comes after them. Long values are split into fragments of up to 65,536
+    /// items this way.
     ///
     /// ```
     /// use oxirush_aper::Reader;
@@ -496,7 +458,6 @@ impl<'a> Reader<'a> {
             0x80..=0xbf => {
                 let second = self.octet()?;
                 let length = usize::from(first & 0x3f) << 8 | usize::from(second);
-                // 127 and less are one octet (§11.9.3.6).
                 if length < 0x80 {
                     self.note(Fault::LengthInTwoOctets, self.at - 16);
                 }
@@ -509,13 +470,10 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// The length determinant that follows a fragment of `fragment` items, as
-    /// [`length`](Self::length) reads it: how many items follow it, and whether they
-    /// are a fragment too.
+    /// Reads the length after a fragment of `fragment` items.
     ///
-    /// A fragment is the largest that the items allow (X.691 §11.9.3.8.1), so the one
-    /// before another has four times 16K items. A smaller one is read, and a reader
-    /// that notes its faults notes it.
+    /// Same as [`length`](Self::length), but it also records a
+    /// [`Fault::SmallFragment`].
     ///
     /// ```
     /// use oxirush_aper::{Fault, Reader};
@@ -537,9 +495,11 @@ impl<'a> Reader<'a> {
         Ok((count, more))
     }
 
-    /// The size of a string or of a list whose size constraint is `lower..=upper`,
-    /// with an upper bound below 64K: a constrained whole number (X.691 §11.9.3.3).
-    /// For a size of one value there is no field.
+    /// Reads the size of a string or a list whose `upper` is below 65,536.
+    ///
+    /// # Errors
+    ///
+    /// The size is outside its constraint.
     #[inline]
     pub fn size(&mut self, lower: usize, upper: usize) -> Result<usize, Error> {
         debug_assert!(lower <= upper && upper < 65536);
@@ -555,21 +515,19 @@ impl<'a> Reader<'a> {
         Ok(lower + offset as usize)
     }
 
-    /// Whether `size`, which was read after an unconstrained length, is within the size
-    /// constraint `lower..=upper`: the elements of a list in fragments are counted by
-    /// its reader.
+    /// Checks a size against its constraint.
+    ///
+    /// Use it for a list that you read in fragments.
+    ///
+    /// # Errors
+    ///
+    /// The size is outside its constraint.
     pub fn check_size(size: usize, lower: usize, upper: usize) -> Result<(), Error> {
         check_size(size, lower, upper)
     }
 
-    /// The bitmap of the extension additions (X.691 §19.7, §19.8) after its length, a
-    /// normally small length (§11.9.3.4): 64 bits at most have their length, less one,
-    /// in six bits, and more bits an unconstrained length.
-    ///
-    /// The clauses leave a sender one encoding, and a reader takes others and notes
-    /// them: 64 bits at most counted in the form of more (§11.9.3.4), and a bitmap of
-    /// no bit or of which no bit is set, as the extension bit is set for an addition
-    /// that is present and for nothing else (§19.1).
+    // X.691 §19.7 and §11.9.3.4. An empty bitmap, or one without a set bit, is
+    // a fault.
     fn addition_bitmap(&mut self) -> Result<BitString<'a>, Error> {
         let start = self.at;
         let bitmap = if self.bit()? {
@@ -588,18 +546,16 @@ impl<'a> Reader<'a> {
         Ok(bitmap)
     }
 
-    // ── ENUMERATED and CHOICE ───────────────────────────────────────────────
-
-    /// The index of a value of an ENUMERATED (X.691 §14) or of an alternative of a
-    /// CHOICE (§23) that has `root` of them before its extension marker and
-    /// `additions` after it, when it is `extensible`. They are counted in their order,
-    /// those of the root first: the first addition has the index `root`, and the
-    /// alternative of a CHOICE that is an addition follows in an open type.
+    /// Reads the index of an ENUMERATED value or a CHOICE alternative.
+    ///
+    /// `root` is the number of values before the `...`, and `additions` the
+    /// number after it. The first addition has the index `root`. The content of
+    /// a CHOICE addition follows as an [open type](Self::open_type).
     ///
     /// # Errors
     ///
-    /// An index that the type does not have is an error: a field of two bits holds four
-    /// indexes for three values, and a later version may add one.
+    /// The type has no value with this index. A later version of the type may
+    /// have added it.
     #[inline]
     pub fn index(&mut self, root: u64, additions: u64, extensible: bool) -> Result<u64, Error> {
         debug_assert!(root > 0);
@@ -621,12 +577,10 @@ impl<'a> Reader<'a> {
         )))
     }
 
-    // ── SEQUENCE ────────────────────────────────────────────────────────────
-
-    /// Skip the extension additions of a SEQUENCE whose extension bit is set (X.691
-    /// §19.7 to §19.9): the bitmap of their presence, then an open type for each one
-    /// that is present. A later version of a specification adds them, and a reader of
-    /// an earlier one does not know them.
+    /// Skips the extensions of a SEQUENCE.
+    ///
+    /// Call it after an extension bit that is set, if your type knows no
+    /// extensions.
     ///
     /// ```
     /// use oxirush_aper::Reader;
@@ -644,22 +598,18 @@ impl<'a> Reader<'a> {
     /// # Ok::<(), oxirush_aper::Error>(())
     /// ```
     ///
-    /// A reader takes what the clauses write otherwise and a peer may write, and notes
-    /// it: a bitmap of no bit or of which no bit is set, as the extension bit is set
-    /// when an addition is present (§19.1, §19.8); a bitmap of 64 bits at most whose
-    /// length is in the form of more (§11.9.3.4); and an addition of no octet (§11.1.4).
-    ///
     /// # Errors
     ///
-    /// Octets that end before the bitmap or an addition does.
+    /// The input ends too early.
     pub fn skip_additions(&mut self) -> Result<(), Error> {
         let additions = self.additions()?;
         additions.skip_rest(self)
     }
 
-    /// The extension additions of a SEQUENCE whose extension bit is set: which of them
-    /// are present. Each one that is present follows in an open type, in their order.
-    /// The bitmap is read as [`skip_additions`](Self::skip_additions) reads it.
+    /// Reads which extensions of a SEQUENCE are present.
+    ///
+    /// Call it after an extension bit that is set. Each extension that is
+    /// present follows as an [open type](Self::open_type), in order.
     ///
     /// ```
     /// use oxirush_aper::Reader;
@@ -673,15 +623,16 @@ impl<'a> Reader<'a> {
     /// additions.skip_rest(&mut reader)?;
     /// # Ok::<(), oxirush_aper::Error>(())
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// The input ends too early.
     pub fn additions(&mut self) -> Result<Additions<'a>, Error> {
         let bitmap = self.addition_bitmap()?;
         Ok(Additions { bitmap, next: 0 })
     }
 
-    // ── OCTET STRING ────────────────────────────────────────────────────────
-
-    /// An OCTET STRING of `N` octets (X.691 §17.6, §17.7): a bit-field for two octets
-    /// at most, and octet-aligned otherwise.
+    /// Reads an OCTET STRING of exactly `N` octets.
     #[inline]
     pub fn octet_array<const N: usize>(&mut self) -> Result<[u8; N], Error> {
         let mut array = [0; N];
@@ -695,14 +646,11 @@ impl<'a> Reader<'a> {
         Ok(array)
     }
 
-    /// An OCTET STRING of the size constraint `lower..=upper` (X.691 §17), with
-    /// [`UNBOUNDED`] for no upper bound. The octets are borrowed. When the constraint is
-    /// `extensible` (§17.3), a bit comes first, and when it is set the string is of any
-    /// size: a size of the root in that form is read, and noted as
-    /// [`Fault::RootAsExtension`].
+    /// Reads an OCTET STRING.
     ///
-    /// A string of 16384 octets or more is in fragments when its size has no bound
-    /// below 64K, and is then copied.
+    /// The octets are borrowed, except for a string of 16,384 octets or more
+    /// without an upper bound below 65,536. Such a string arrives in fragments
+    /// and is copied.
     #[inline]
     pub fn octet_string(
         &mut self,
@@ -721,7 +669,7 @@ impl<'a> Reader<'a> {
             return check_size(octets.len(), lower, upper).map(|()| octets);
         }
         if lower == upper {
-            // Two octets at most are a bit-field.
+            // Up to two octets are not aligned.
             return match lower {
                 0 => Ok(Octets::EMPTY),
                 1..=2 => {
@@ -732,19 +680,17 @@ impl<'a> Reader<'a> {
             };
         }
         match self.size(lower, upper)? {
-            // Nothing is added for no octet, and no padding.
+            // An empty string has no padding.
             0 => Ok(Octets::EMPTY),
             size => self.octets(size).map(Octets::borrowed),
         }
     }
 
-    /// The octets of an open type (X.691 §11.2): the complete encoding of a value,
-    /// after its length. The octets are borrowed, unless they are in fragments.
+    /// Reads an open type: a value with its length in front.
     ///
-    /// A value that is decoded from an open type borrows from the input too, when it
-    /// is read from the octets that [`Octets::as_borrowed`] gives: they live as long as
-    /// the input. An open type of 16384 octets or more comes in fragments, which are
-    /// gathered: it owns its octets, and what is decoded from it is copied out.
+    /// Returns the octets of the value. They are borrowed if the value is
+    /// shorter than 16,384 octets. To keep the lifetime of the input, decode
+    /// from [`Octets::as_borrowed`]:
     ///
     /// ```
     /// use oxirush_aper::{Error, Octets, Reader};
@@ -770,7 +716,6 @@ impl<'a> Reader<'a> {
         self.octets_in_fragments()
     }
 
-    /// Octets after their unconstrained length: borrowed when they are in one piece.
     #[inline]
     fn octets_in_fragments(&mut self) -> Result<Octets<'a>, Error> {
         let (count, more) = self.length()?;
@@ -781,7 +726,6 @@ impl<'a> Reader<'a> {
         self.more_fragments(first).map(Octets::owned)
     }
 
-    /// The octets of the fragments that follow `first`, after it.
     #[cold]
     fn more_fragments(&mut self, first: &[u8]) -> Result<Vec<u8>, Error> {
         let mut gathered = first.to_vec();
@@ -796,9 +740,6 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Skip the open type of an extension addition: the complete encoding of a value
-    /// (X.691 §19.9, §11.2.1), which is one octet at least (§11.1.4). One of no octet is
-    /// noted.
     fn skip_open_type(&mut self) -> Result<(), Error> {
         let start = self.at.next_multiple_of(8);
         let mut octets = 0;
@@ -817,11 +758,7 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
-    // ── BIT STRING ──────────────────────────────────────────────────────────
-
-    /// A BIT STRING of 64 bits at most, of the size constraint `lower..=upper` (X.691
-    /// §16.9 to §16.11): a bit-field for one size of 16 bits at most, and octet-aligned
-    /// otherwise, after its length when its size varies.
+    /// Reads a BIT STRING of up to 64 bits.
     #[inline]
     pub fn bits_sized(&mut self, lower: usize, upper: usize) -> Result<Bits, Error> {
         debug_assert!(lower <= upper && upper <= 64);
@@ -835,14 +772,10 @@ impl<'a> Reader<'a> {
         Ok(Bits::low(self.bits(size)?, size))
     }
 
-    /// A BIT STRING of the size constraint `lower..=upper` (X.691 §16), with
-    /// [`UNBOUNDED`] for no upper bound. The octets are borrowed where the string is
-    /// octet-aligned, and one of 64 bits at most is held without an allocation.
+    /// Reads a BIT STRING.
     ///
-    /// A string of 16384 bits or more is in fragments when its size has no bound
-    /// below 64K, and is then copied. When the constraint is `extensible` (§16.6), a bit
-    /// comes first, and when it is set the string is of any size: a size of the root
-    /// in that form is read, and noted as [`Fault::RootAsExtension`].
+    /// A long string is borrowed if it is aligned and in one piece. Up to 64
+    /// bits never allocate.
     #[inline]
     pub fn bit_string(
         &mut self,
@@ -871,7 +804,6 @@ impl<'a> Reader<'a> {
         Ok(BitString::of(octets, size))
     }
 
-    /// `count` bits that are not aligned, as a bit string.
     fn bit_field(&mut self, count: usize) -> Result<BitString<'a>, Error> {
         if count <= 64 {
             return Ok(BitString::from(Bits::low(self.bits(count)?, count)));
@@ -886,15 +818,12 @@ impl<'a> Reader<'a> {
         Ok(BitString::of(Octets::owned(octets), count))
     }
 
-    /// A bit string after its unconstrained length, which counts bits: borrowed when
-    /// it is in one piece.
     fn bit_string_in_fragments(&mut self) -> Result<BitString<'a>, Error> {
         let (count, more) = self.length()?;
         if !more {
             let octets = self.aligned_bits(count)?;
             return Ok(BitString::of(octets, count));
         }
-        // A fragment is a multiple of 16384 bits, and so whole octets.
         let mut gathered = self.octets(count / 8)?.to_vec();
         let mut bits = count;
         let mut fragment = count;
@@ -911,12 +840,12 @@ impl<'a> Reader<'a> {
         }
     }
 
-    // ── Character strings ───────────────────────────────────────────────────
-
-    /// A PrintableString of the size constraint `lower..=upper` (X.691 §30.5), with
-    /// [`UNBOUNDED`] for no upper bound, and a bit first when the constraint is
-    /// `extensible` (§30.4): a character is eight bits in the aligned variant. A size of
-    /// the root after the bit set is read, and noted as [`Fault::RootAsExtension`].
+    /// Reads a PrintableString.
+    ///
+    /// # Errors
+    ///
+    /// The string has a character that the type does not allow, or its size is
+    /// outside the constraint.
     pub fn printable_string(
         &mut self,
         lower: usize,
@@ -926,7 +855,11 @@ impl<'a> Reader<'a> {
         self.known_multiplier(lower, upper, extensible, Alphabet::Printable)
     }
 
-    /// A VisibleString, as [`printable_string`](Self::printable_string) reads one.
+    /// Reads a VisibleString.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`printable_string`](Self::printable_string).
     pub fn visible_string(
         &mut self,
         lower: usize,
@@ -936,8 +869,10 @@ impl<'a> Reader<'a> {
         self.known_multiplier(lower, upper, extensible, Alphabet::Visible)
     }
 
-    /// A UTF8String (X.691 §30.6): the length of its octets, then its octets. A size
-    /// constraint on it is not PER-visible (§10.3.7), and is not looked at.
+    /// Reads a UTF8String.
+    ///
+    /// It takes no size, because PER does not encode the size constraint of a
+    /// UTF8String.
     pub fn utf8_string(&mut self) -> Result<Cow<'a, str>, Error> {
         let octets = self.octets_in_fragments()?;
         text(
@@ -947,7 +882,6 @@ impl<'a> Reader<'a> {
         )
     }
 
-    /// A string of a known-multiplier type whose characters are eight bits.
     fn known_multiplier(
         &mut self,
         lower: usize,
@@ -956,7 +890,7 @@ impl<'a> Reader<'a> {
         alphabet: Alphabet,
     ) -> Result<Cow<'a, str>, Error> {
         let within = |octets: &[u8]| octets.iter().all(|octet| alphabet.has(*octet));
-        // Outside the root, the string is encoded as one without a size constraint.
+        // Outside the root, the string has no size constraint.
         let start = self.at;
         if extensible && self.bit()? {
             let octets = self.octets_in_fragments()?;
@@ -969,8 +903,7 @@ impl<'a> Reader<'a> {
             return text(octets, within, alphabet.name());
         }
         let size = self.size(lower, upper)?;
-        // One size of two characters at most, and a size that varies up to one
-        // character, are bit-fields (X.691 §30.5.6, §30.5.7).
+        // Short strings are not aligned (X.691 §30.5.6, §30.5.7).
         let aligned = if lower == upper {
             upper * 8 > 16
         } else {
@@ -987,14 +920,11 @@ impl<'a> Reader<'a> {
         text(octets, within, alphabet.name())
     }
 
-    // ── OBJECT IDENTIFIER ───────────────────────────────────────────────────
-
-    /// An OBJECT IDENTIFIER (X.691 §24): the length of its contents octets, then the
-    /// contents octets that the Basic Encoding Rules give it.
+    /// Reads an OBJECT IDENTIFIER.
     pub fn object_identifier(&mut self) -> Result<ObjectIdentifier, Error> {
         let octets = self.octets_in_fragments()?;
         if self.noting {
-            // The first octet of each arc, where the octets before it end an arc.
+            // Finds arcs with a useless first octet.
             let start = self.at - octets.len() * 8;
             let mut first = true;
             for (at, octet) in octets.iter().enumerate() {
@@ -1007,10 +937,9 @@ impl<'a> Reader<'a> {
         ObjectIdentifier::from_contents(&octets)
     }
 
-    // ── SEQUENCE OF ─────────────────────────────────────────────────────────
-
-    /// An empty list that has room for `count` elements, as far as the octets that
-    /// are left may hold them: a count that a peer claims reserves little.
+    /// Creates an empty list for `count` elements.
+    ///
+    /// It reserves at most 4 KiB, because the count comes from the peer.
     #[inline]
     pub fn list<T>(&self, count: usize) -> Vec<T> {
         let most = RESERVED / size_of::<T>().max(1);
@@ -1018,8 +947,7 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// The extension additions of a SEQUENCE that a reader was given: which of them are
-/// present, in their order. [`Reader::additions`] gives it, and has an example.
+/// The extensions of a SEQUENCE. See [`Reader::additions`].
 #[derive(Clone, Debug)]
 pub struct Additions<'a> {
     bitmap: BitString<'a>,
@@ -1027,16 +955,21 @@ pub struct Additions<'a> {
 }
 
 impl Additions<'_> {
-    /// Whether the next addition is present: the first one at the first call. An
-    /// addition that the encoding does not count is not present.
+    /// Returns `true` if the next extension is present.
+    ///
+    /// The first call is for the first extension.
     pub fn present(&mut self) -> bool {
         let present = self.bitmap.get(self.next).unwrap_or(false);
         self.next += 1;
         present
     }
 
-    /// Skip the additions that are present and were not asked for: those that a later
-    /// version of the specification adds.
+    /// Skips the extensions that you did not ask for with
+    /// [`present`](Self::present).
+    ///
+    /// # Errors
+    ///
+    /// The input ends too early.
     pub fn skip_rest(self, reader: &mut Reader<'_>) -> Result<(), Error> {
         for position in self.next..self.bitmap.len() {
             if self.bitmap.get(position) == Some(true) {
@@ -1047,8 +980,7 @@ impl Additions<'_> {
     }
 }
 
-/// The known-multiplier character string types whose characters are eight bits in the
-/// aligned variant, each with the characters that it has.
+// Strings with eight bits a character.
 #[derive(Clone, Copy)]
 pub(crate) enum Alphabet {
     Printable,
@@ -1056,7 +988,7 @@ pub(crate) enum Alphabet {
 }
 
 impl Alphabet {
-    /// Whether the type has the character of a code (ITU-T X.680 (02/2021) §41.4).
+    // ITU-T X.680 §41.4.
     pub(crate) fn has(self, code: u8) -> bool {
         match self {
             Self::Printable => code.is_ascii_alphanumeric() || b" '()+,-./:=?".contains(&code),
@@ -1072,8 +1004,6 @@ impl Alphabet {
     }
 }
 
-/// The text that octets are, when `valid` says that they are a string of the type
-/// `name`.
 fn text<'a>(
     octets: Octets<'a>,
     valid: impl Fn(&[u8]) -> bool,
@@ -1083,7 +1013,6 @@ fn text<'a>(
     if !valid(&octets) {
         return Err(not_text());
     }
-    // What is valid is ASCII, or was checked as UTF-8.
     match octets.as_borrowed() {
         Some(borrowed) => match core::str::from_utf8(borrowed) {
             Ok(text) => Ok(Cow::Borrowed(text)),
@@ -1096,7 +1025,6 @@ fn text<'a>(
     }
 }
 
-/// A size that was read after an unconstrained length is within `lower..=upper`.
 fn check_size(size: usize, lower: usize, upper: usize) -> Result<(), Error> {
     if (lower..=upper).contains(&size) {
         return Ok(());
@@ -1109,9 +1037,8 @@ fn check_size(size: usize, lower: usize, upper: usize) -> Result<(), Error> {
 mod tests {
     use super::Reader;
 
-    /// The review of the release candidate found that the octets after the most that a
-    /// reader takes, 512 MiB of them on 32 bits, were never told: they follow the
-    /// value, as any other octets after it do.
+    /// Octets after the most that a reader takes (512 MiB on 32 bits) follow
+    /// the value too.
     #[test]
     fn the_octets_after_those_that_a_reader_takes_follow_the_value() {
         let octets = [0x05, 0x00, 0x00];
