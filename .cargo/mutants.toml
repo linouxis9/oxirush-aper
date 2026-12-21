@@ -26,36 +26,28 @@ exclude_globs = ["src/checks.rs", "src/checks/*.rs"]
 # column tells apart the mutants of the same name in one function.
 exclude_re = [
     # Fields of distinct bits: `^` joins them as `|` does. The bits of a number that is read
-    # or written octet by octet, eight at a time, a length of 14 bits and its two high bits,
-    # the blocks of a fragment under its two high bits, the length of a long open type
-    # under its first bit, the septets of an arc of an object identifier and the bit that
-    # says that more follow, the bits of the ninth octet of a long field after those of the
-    # eight before, and two digits of TBCD.
-    'src/reader\.rs:.*: replace \| with \^ in Reader<.a>::(bits_near_the_end|offset_with_length|whole_number|length)$',
-    'src/writer\.rs:.*: replace \| with \^ in Writer<.a>::(length|long_open_type)$',
+    # or written octet by octet, those of a field of bits in several octets, a length of 14
+    # bits and its two high bits, the blocks of a fragment under its two high bits, the
+    # length of a long open type under its first bit, the presence bits of the additions,
+    # the septets of an arc of an object identifier and the bit that says that more follow,
+    # and two digits of TBCD.
+    'src/reader\.rs:.*: replace \| with \^ in (Reader<.a>::(word|bits_of_octets|whole_number|length)|number)$',
+    'src/writer\.rs:.*: replace \| with \^ in Writer<.a>::(length|long_open_type|additions|short)$',
     'src/oid\.rs:.*: replace \| with \^ in ObjectIdentifier::(to|from)_contents$',
     'src/json\.rs:.*: replace \| with \^ in Form::write$',
-    'src/protocol/read\.rs:.*: replace \| with \^ in field$',
     # A range of 256 values in the case of a length: a length of no bit, then one octet,
     # aligned, as the arm of that range reads and writes it.
     'src/reader\.rs:.*: delete match arm 255 in Reader<.a>::offset$',
     'src/writer\.rs:.*: delete match arm 255 in Writer<.a>::offset$',
-    # A bitmap of no addition, which the check after it refuses with the same words.
-    'src/reader\.rs:.*: delete match arm 0 in Reader<.a>::addition_bitmap$',
     # A bit-field of 64 bits at most: those of a bit string of one size of 16 bits at most,
     # and the bitmap of 64 additions at most. A field that the loop for longer ones reads is
     # kept as the same string of 64 bits or fewer.
     'src/reader\.rs:.*: replace (<= with >|> with (==|<|>=)|<< with >>|-=? with (\+|/)=?) in Reader<.a>::bit_field$',
-    # The first octet of a number of 64 bits, or of 65 for a semi-constrained one, written
-    # in 16 octets, is the 7th at least: `>= 0` holds where `> 0` does.
-    'src/writer\.rs:.*: replace > with >= in Writer<.a>::whole_number$',
     # Digits that Plmn::new refuses, as either part that is not digits.
     'src/json\.rs:\d+:45: replace && with \|\| in Form::write$',
     # The value of NULL, which the default value is.
     'src/lib\.rs:.*: replace <impl Decode<.a> for \(\)>::decode ',
     # The paths of a tree:
-    # - `fault` is given the kind NoSuchMember alone;
-    'src/inspect/paths\.rs:.*: delete match arm ErrorKind::(Path|Limit) in fault$',
     # - the engine raises an error of these kinds without a code of the trees only in the
     #   readings of members, which the trees do not use, and for a family that opens a value
     #   where the edit is not to open one or goes through members without an end, which the
@@ -77,30 +69,47 @@ exclude_re = [
     #   listed or made: `members` gives the list the object set of the transfer of that
     #   name, which a message has none of.
     'src/inspect/paths\.rs:\d+:66: replace && with \|\| in Protocol::member_shapes$',
-    # The readers of the protocol crates read an IE in the usual layout themselves, and leave
-    # what is otherwise to the codec of the IE, which reads the same IE: a mutant that leaves
-    # more to the codec reads the same. The lengths of one octet and of two, and the octets
-    # that they are within; the walk that skips to an IE, which then reads each one; and the
+    # A PDU and an IE in the usual layout are read at fixed places, and what is otherwise is
+    # left to the codec, which reads the same PDU and the same IE: a mutant that leaves more
+    # to the codec reads the same, and the high bits of a length are none of its low bits.
+    # The same holds for the walk that skips to an IE, which then reads each one, and for the
     # head of a container of three octets at least.
-    'src/protocol/read\.rs:.*: delete match arm \[(length|first) @.* in field$',
-    'src/protocol/read\.rs:.*: replace > with (<|==|>=) in field$',
+    'src/protocol/read\.rs:.*: replace (criticality_and_value|usual|__usual_pdu) -> .* with None$',
+    'src/protocol/read\.rs:.*: delete match arm .* in (criticality_and_value|__usual_pdu)$',
+    'src/protocol/read\.rs:.*: replace \| with [&^] in criticality_and_value$',
     'src/protocol/read\.rs:.*: replace > with < in __Walk<.s, P>::next_of$',
     'src/protocol/read\.rs:.*: delete match arm \[first, high, low, \.\.\] in head$',
-    # The room that the writer of a message of protocol IEs reserves is no part of the
-    # octets.
+    # The room that is reserved for an encoding, for a message of protocol IEs, for a string
+    # with its length and for the members of a tree is no part of the octets or of the tree.
     'src/protocol/pdu\.rs:.*: replace \+ with \* in written$',
+    'src/(lib|octets)\.rs:.* in (<impl crate::Encode for Octets<.*>>|Encode)::room$',
+    'src/(lib|octets)\.rs:.*: replace (<impl crate::Encode for Octets<.*>>|Encode)::room ',
+    'src/writer\.rs:.*: replace \+ with \* in Writer<.a>::octets_in_fragments$',
+    'src/inspect/schema\.rs:\d+:39: replace - with \+ in read_type$',
+    'src/inspect/views\.rs:\d+:43: replace - with \+ in Named<.*>::row$',
+    # Whether a value uses an extension of its type: `check` encodes a value again when it
+    # does, and finds nothing when it does that for a value of the root.
+    'src/reader\.rs:.*: replace Reader<.a>::later -> bool with true$',
+    # Padding of no bit, which has no bit that is not zero.
+    'src/reader\.rs:.*: replace > with >= in Reader<.a>::padding$',
     # The name that a message gives as the holder of itself, which its reader discards: the
     # errors of a message name it by its type.
     'src/protocol/read\.rs:.*: replace <impl __Holds<M> for M>::__message ',
     # A check at compile time: the function does nothing when it runs.
     'src/protocol/build\.rs:.*: replace __message_of_protocol_ies with \(\)$',
-    # The index of an IE of the set after the last one seen is never that one: that IE was
-    # seen, and its first place is known.
-    'src/check\.rs:.*: replace < with <= in compared$',
     # A transport layer address, the one type of the readable form Address, has two sizes
     # (SIZE(1..160, ...)): the octets alone, of a string of one size, are never what the
     # tree shows of it, whatever the condition says, and an address of one bit has no text.
     'src/inspect/schema\.rs:\d+:(35|44|60|70|73): (replace (==|&&|\|\|) with (!=|\|\||&&)|delete !) in read_type$',
+    # A number is written as its type has it, or in the general way, which writes the same
+    # octets: a mutant that leaves more to the general way writes the same. The tables have
+    # no number of other bits than those of its field or of its octets.
+    'src/inspect/schema\.rs:.*: replace Walk<.*>::number -> bool with false$',
+    'src/inspect/schema\.rs:.*: replace match guard .* with (true|false) in Walk<.*>::number$',
+    'src/inspect/schema\.rs:.*: replace (== with !=|&& with \|\||<= with >|<< with >>) in Walk<.*>::number$',
+    # An IE is at every other level of a view: one level less for a transfer decodes the
+    # same IEs in it.
+    'src/inspect/views\.rs:.*: replace \+ with \* in Named<.*>::contained$',
     # The octets of a number are shifted by eight bits before the next one is joined: | and
     # ^ join them alike.
     'src/inspect/schema\.rs:\d+:\d+: replace \| with \^ in number$',
