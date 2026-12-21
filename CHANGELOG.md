@@ -22,7 +22,7 @@ All notable changes to `oxirush-aper` are recorded here.
 
 ### Changed
 
-- The feature `inspect` takes oxirush-utils 0.5.
+- The feature `inspect` takes oxirush-utils 0.6.
 - A reader takes three encodings that it refused, and notes each as a new `Fault`:
   the bitmap of 64 extension additions or fewer with its length in the form of more
   (`SmallLengthAsLarge`, X.691 §11.9.3.4), an extension bit set with no addition

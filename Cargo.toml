@@ -43,7 +43,7 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
-oxirush-utils = { version = "0.5", optional = true, features = ["tree"] }
+oxirush-utils = { version = "0.6", optional = true, features = ["tree"] }
 
 [[test]]
 name = "json"
@@ -54,6 +54,6 @@ name = "trees"
 required-features = ["inspect"]
 
 [patch.crates-io]
-# oxirush-utils at the revision that has `tree::Path`, which `inspect::named_ie` reads,
-# until its release.
-oxirush-utils = { git = "https://github.com/linouxis9/oxirush-utils", rev = "301024bb7993ba3d6502f2e43fec6d753cfd6c9f" }
+# oxirush-utils 0.6.0 is not released yet: every crate of the build takes oxirush-utils
+# from this revision until its release.
+oxirush-utils = { git = "https://github.com/linouxis9/oxirush-utils", rev = "25c07d4b27d1cc88da3ae8cc1b1e28f416c5f34a" }
