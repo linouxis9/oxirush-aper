@@ -896,6 +896,15 @@ impl Protocol {
     }
 }
 
+/// The name of the member of `members` that `name` is a spelling of, or `name` itself.
+pub fn member_name<'n>(members: &Members, name: &'n str) -> &'n str {
+    let members = match members {
+        Members::Listed(members, _) => *members,
+        Members::Made(members) => &members[..],
+    };
+    member(members, name).map_or(name, |(name, ..)| name)
+}
+
 /// The shape of the member that `name` names among `members`, which
 /// [`member_shapes`](Protocol::member_shapes) gave.
 pub fn member_shape(members: &Members, name: &str) -> Shape {

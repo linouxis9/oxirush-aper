@@ -1188,6 +1188,31 @@ fn the_levels_that_the_inspection_decodes_are_counted_through_a_transfer() {
 }
 
 #[test]
+fn a_member_is_written_in_any_spelling_of_its_name() {
+    let index = tree!([{"ExtensionIndex": 2, "criticality": "ignore"}]);
+    let entry = "/toy/TransferList/0";
+    let written = |extensions: &'static str, transfer: &'static str| {
+        let mut tree = setup_request();
+        let mut item = select(&tree, entry)[0].clone();
+        let members = item.as_object_mut().unwrap();
+        members.insert(extensions.into(), index.clone());
+        let carried = members.shift_remove("setupTransfer").unwrap();
+        members.insert(transfer.into(), carried);
+        inspect::set(&mut tree, entry, item).unwrap();
+        let pdu = TOYPDU::from_tree(&tree).map_err(|error| error.to_string());
+        pdu.map(|pdu| pdu.to_tree())
+    };
+    let known = written("iE-Extensions", "setupTransfer");
+    assert!(known.is_ok(), "{known:?}");
+    for extensions in ["iEExtensions", "ie-extensions", "ie_extensions"] {
+        assert_eq!(written(extensions, "setupTransfer"), known, "{extensions}");
+    }
+    for transfer in ["setuptransfer", "setup-transfer", "setup_transfer"] {
+        assert_eq!(written("iE-Extensions", transfer), known, "{transfer}");
+    }
+}
+
+#[test]
 fn a_member_that_is_absent_selects_nothing_and_one_that_its_type_has_not_is_an_error() {
     let tree = release_request().to_tree();
     let select = |path: &str| inspect::select(&tree, path);

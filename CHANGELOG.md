@@ -252,6 +252,8 @@ this version.
 
 ### Fixed
 
+- `from_tree` with debug assertions panicked on a tree that writes the name of an extension
+  container or of a transfer in another spelling, such as `iEExtensions`.
 - `tree_of_jer` reads a transfer, the octets of an `OCTET STRING (CONTAINING …)`,
   that the JSON Encoding Rules write as the value that it contains, as pycrate
   writes it, as its decoded value: it made it `{"octets": null}`, which `from_tree`

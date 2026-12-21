@@ -26,7 +26,7 @@ use alloc::vec::Vec;
 
 use oxirush_utils::tree::{Map, Reading, Refused, Value};
 
-use super::paths::{extended, member_shape, of_a_transfer, written_ie};
+use super::paths::{extended, member_name, member_shape, of_a_transfer, written_ie};
 use super::schema::{self, Field, Walk};
 use super::{Message, Protocol, Sent, Shape, Typed, foreign, same_name};
 use crate::json::{self, hex};
@@ -274,6 +274,8 @@ impl Protocol {
                 if key.starts_with('_') {
                     continue;
                 }
+                // The name as the type has it, in the place of another spelling.
+                let key = member_name(&members, key);
                 self.collapse(child, key, depth + 1, member_shape(&members, key))?;
                 if let Some(members) = child.as_object() {
                     // What was not received is encoded from the value written.
