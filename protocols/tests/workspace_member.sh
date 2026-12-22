@@ -14,9 +14,8 @@
 # comes from the directory that APER or UTILS names. The two are taken in place of those
 # of crates.io and of those of Git, which this crate names while they are not released.
 # The other protocol crate, which the tests take, is the member of that name. Without,
-# each comes from the revision that the [patch.crates-io] of the manifest of this crate
-# names, as in the repository, and a crate that the manifest does not patch from
-# crates.io.
+# each comes from the revision that the manifest of this crate names, and a crate
+# without a revision from crates.io.
 set -eu
 directory=$1
 shift

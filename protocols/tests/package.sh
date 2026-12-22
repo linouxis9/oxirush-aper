@@ -10,10 +10,9 @@
 # DIRECTORY, which the script makes, has the package as cargo writes it, unpacked, and
 # what cargo builds of it. The files of the package are those of the working directory,
 # committed or not. oxirush-aper and oxirush-utils come from the directories that APER
-# and UTILS name. Without, each comes from the revision that the [patch.crates-io] of the
-# manifest names, as the other protocol crate, which the tests take, does, as in the
-# repository: cargo leaves the patches out of the package. A crate that the manifest does
-# not patch comes from crates.io.
+# and UTILS name. Without, each comes from the revision that the manifest names, as the
+# other protocol crate, which the tests take, does: cargo leaves the revisions and the
+# patches out of the package. A crate without a revision comes from crates.io.
 set -eu
 directory=$1
 here=$(pwd)

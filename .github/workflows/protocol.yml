@@ -87,9 +87,9 @@ jobs:
   # What crates.io would hold of the crate: cargo makes the package, and its tests
   # are built and run from it alone, outside the repository, with every feature and
   # with none. oxirush-aper is the checkout of the revision that build/revisions
-  # records, which crates.io does not have while that revision is not a release, and the
-  # other crates that the [patch.crates-io] of the manifest pins, which cargo leaves out
-  # of the package, come from their revisions.
+  # records, which crates.io does not have while that revision is not a release. The
+  # other crates that the manifest takes from Git come from their revisions, which cargo
+  # leaves out of the package.
   package:
     name: The tests of the package, from the package alone
     needs: revisions
@@ -140,8 +140,8 @@ jobs:
   # A product that keeps the crate beside its own crates has it as a member of its
   # workspace: cargo loads such a workspace, and clippy and rustdoc accept its
   # members. oxirush-aper is the checkout of the revision that build/revisions records,
-  # and the other crates of the [patch.crates-io] of the manifest come from the revisions
-  # that it names.
+  # and the other crates that the manifest takes from Git come from the revisions that it
+  # names.
   workspace:
     name: A member of a larger workspace
     needs: revisions
