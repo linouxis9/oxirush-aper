@@ -859,10 +859,7 @@ pub fn jer(input: Jer) {
             .map_or(Value::Null, |(_, value)| value.clone());
         let mut ie = codec::tree::Map::new();
         ie.insert("id", Value::from(field.id()));
-        ie.insert(
-            "criticality",
-            Value::from(field.criticality().name()),
-        );
+        ie.insert("criticality", Value::from(field.criticality().name()));
         ie.insert("value", value);
         ies.push(Value::Object(ie));
     }
