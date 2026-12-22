@@ -64,16 +64,16 @@ fn contained(raw: Value, typed: Result<Typed, Error>) -> Value {
         None => Ok((decoded, exact)),
     });
     let mut transfer = Map::new();
-    transfer.insert("_raw_transfer".into(), raw);
+    transfer.insert("_raw_transfer", raw);
     match decoded {
         Ok((decoded, exact)) => {
-            transfer.insert("decoded".into(), decoded);
+            transfer.insert("decoded", decoded);
             if !exact {
-                transfer.insert(LOSSY.into(), true.into());
+                transfer.insert(LOSSY, true);
             }
         }
         Err(error) => {
-            transfer.insert("_decode_error".into(), error.to_string().into());
+            transfer.insert("_decode_error", error.to_string());
         }
     };
     Value::Object(transfer)
@@ -203,22 +203,22 @@ impl Protocol {
                 match decoded {
                     Ok((decoded, exact)) => {
                         if !exact {
-                            object.insert(LOSSY.into(), true.into());
+                            object.insert(LOSSY, true);
                         }
                         // An OCTET STRING (CONTAINING ...) has the form of a transfer.
                         let decoded = match (self.ie_contents)(id) {
                             Some(contents) => contained(decoded, Ok(contents)),
                             None => decoded,
                         };
-                        object.insert(field.into(), decoded);
+                        object.insert(field, decoded);
                     }
                     // The value stays the octets that it was received as.
                     Err(error) => {
-                        object.insert(field.into(), raw.clone());
-                        object.insert("_decode_error".into(), error.to_string().into());
+                        object.insert(field, raw.clone());
+                        object.insert("_decode_error", error.to_string());
                     }
                 }
-                object.insert("_raw_value".into(), raw);
+                object.insert("_raw_value", raw);
             }
             // What each member is, once the entry of an IE says what it was decoded as.
             let members = self.member_shapes(shape, object);
@@ -314,7 +314,7 @@ impl Protocol {
                     true => "extensionValue",
                     false => "value",
                 };
-                object.insert(field.into(), wire);
+                object.insert(field, wire);
             }
         } else if let Some(array) = value.as_array_mut() {
             for child in array {
@@ -451,20 +451,20 @@ fn tree_of(
 ) -> Value {
     let mut tree = Map::with_capacity(4);
     match known {
-        Some((set, ..)) => tree.push("message".into(), set.name.into()),
+        Some((set, ..)) => tree.push("message", set.name),
         None => {
-            tree.push("procedure_code".into(), code.into());
-            tree.push("direction".into(), direction.name().into());
+            tree.push("procedure_code", code);
+            tree.push("direction", direction.name());
         }
     }
     let ies = ies.filter(Value::is_array);
     match ies {
-        Some(ies) => tree.push("ies".into(), ies),
-        None => tree.push("octets".into(), octets()),
+        Some(ies) => tree.push("ies", ies),
+        None => tree.push("octets", octets()),
     }
     let assigned = known.map(|(set, ..)| set.criticality.name());
     if assigned.is_none() || criticality.as_str() != assigned {
-        tree.push("criticality".into(), criticality);
+        tree.push("criticality", criticality);
     }
     Value::Object(tree)
 }
@@ -620,7 +620,7 @@ pub fn tree_parts(protocol: &'static Protocol, tree: &Value) -> Result<Parts, Er
             let viewed = || {
                 let mut message = Map::new();
                 let entries = protocol.written(listed, Shape::Ies(sent), 0)?;
-                message.insert("protocolIEs".into(), entries);
+                message.insert("protocolIEs", entries);
                 message_octets(protocol, direction, code, Value::Object(message))
             };
             match written {
@@ -845,7 +845,7 @@ impl Named<'_> {
                     let value = self
                         .member(ty, name, &member.ty, reader, depth, sent)
                         .map_err(|error| error.in_field(member.field))?;
-                    tree.push((*name).into(), value);
+                    tree.push(*name, value);
                 }
                 if extended {
                     reader.skip_additions()?;
@@ -1057,7 +1057,7 @@ impl Named<'_> {
         let mut shown = Map::with_capacity(2);
         shown.push(name, value);
         if protocol.assigned(within.shape(), id) != Some(criticality) {
-            shown.push("criticality".into(), criticality.name().into());
+            shown.push("criticality", criticality.name());
         }
         Ok(Value::Object(shown))
     }
@@ -1073,7 +1073,7 @@ impl Named<'_> {
 /// What a tree has for an IE or a transfer that has no value: its octets.
 fn octets_alone(octets: &[u8]) -> Value {
     let mut alone = Map::with_capacity(1);
-    alone.push("octets".into(), hex(octets).into());
+    alone.push("octets", hex(octets));
     Value::Object(alone)
 }
 

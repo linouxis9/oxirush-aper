@@ -1195,9 +1195,9 @@ fn a_member_is_written_in_any_spelling_of_its_name() {
         let mut tree = setup_request();
         let mut item = select(&tree, entry)[0].clone();
         let members = item.as_object_mut().unwrap();
-        members.insert(extensions.into(), index.clone());
+        members.insert(extensions, index.clone());
         let carried = members.shift_remove("setupTransfer").unwrap();
-        members.insert(transfer.into(), carried);
+        members.insert(transfer, carried);
         inspect::set(&mut tree, entry, item).unwrap();
         let pdu = TOYPDU::from_tree(&tree).map_err(|error| error.to_string());
         pdu.map(|pdu| pdu.to_tree())

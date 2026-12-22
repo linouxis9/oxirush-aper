@@ -148,8 +148,8 @@ pub fn tree(protocol: &'static Protocol, message: &Message, choices: &mut Choice
     let mut made = Made { protocol, choices };
     let ies = made.ies(message.0.ies.unwrap_or_default(), 0);
     let mut tree = Map::new();
-    tree.push("message".into(), utils::text(message.0.name));
-    tree.push("ies".into(), ies);
+    tree.push("message", utils::text(message.0.name));
+    tree.push("ies", ies);
     Value::Object(tree)
 }
 
@@ -280,7 +280,7 @@ impl Made<'_, '_> {
                         }
                         ty => self.field(&ty, depth + 1),
                     };
-                    tree.push((*name).into(), value);
+                    tree.push(*name, value);
                 }
                 Value::Object(tree)
             }
@@ -543,9 +543,9 @@ pub fn difference(read: &Value, written: &Value) -> String {
 /// An entry of a container: the value of an IE by its name, with its criticality.
 fn entry(name: &'static str, value: Value, criticality: Option<Criticality>) -> Value {
     let mut entry = Map::new();
-    entry.push(name.into(), value);
+    entry.push(name, value);
     if let Some(criticality) = criticality {
-        entry.push("criticality".into(), utils::text(criticality.name()));
+        entry.push("criticality", utils::text(criticality.name()));
     }
     Value::Object(entry)
 }

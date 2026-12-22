@@ -235,7 +235,7 @@ fn read_type(types: &'static [Type], ty: usize, reader: &mut Reader<'_>) -> Resu
                 }
                 let value = read_field(types, &member.ty, reader)
                     .map_err(|error| error.in_field(member.field))?;
-                tree.push((*name).into(), value);
+                tree.push(*name, value);
             }
             if extended {
                 reader.skip_additions()?;

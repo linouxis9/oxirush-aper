@@ -748,7 +748,7 @@ pub fn tree(input: Build) {
                         members.iter_mut().find(|(name, _)| *name != "criticality")
                 {
                     let mut entry = codec::tree::Map::new();
-                    entry.insert("octets".into(), Value::from(hex(octets)));
+                    entry.insert("octets", Value::from(hex(octets)));
                     *value = Value::Object(entry);
                 }
             }
@@ -814,7 +814,7 @@ pub fn transfer(input: Transfer) {
         return;
     };
     let mut octets = codec::tree::Map::new();
-    octets.insert("octets".into(), Value::from(hex(&input.octets)));
+    octets.insert("octets", Value::from(hex(&input.octets)));
     if inspect::set(&mut tree, path, Value::Object(octets)).is_err() {
         return;
     }
@@ -858,21 +858,21 @@ pub fn jer(input: Jer) {
             .and_then(|entry| entry.iter().find(|(name, _)| *name != "criticality"))
             .map_or(Value::Null, |(_, value)| value.clone());
         let mut ie = codec::tree::Map::new();
-        ie.insert("id".into(), Value::from(field.id()));
+        ie.insert("id", Value::from(field.id()));
         ie.insert(
-            "criticality".into(),
+            "criticality",
             Value::from(field.criticality().name()),
         );
-        ie.insert("value".into(), value);
+        ie.insert("value", value);
         ies.push(Value::Object(ie));
     }
     let mut message = codec::tree::Map::new();
-    message.insert("protocolIEs".into(), Value::Array(ies));
+    message.insert("protocolIEs", Value::Array(ies));
     let mut view = codec::tree::Map::new();
-    view.insert("procedure_code".into(), Value::from(pdu.procedure_code()));
-    view.insert("direction".into(), Value::from(pdu.direction().name()));
-    view.insert("criticality".into(), Value::from(pdu.criticality().name()));
-    view.insert("message".into(), Value::Object(message));
+    view.insert("procedure_code", Value::from(pdu.procedure_code()));
+    view.insert("direction", Value::from(pdu.direction().name()));
+    view.insert("criticality", Value::from(pdu.criticality().name()));
+    view.insert("message", Value::Object(message));
     let mut view = Value::Object(view);
     for (walk, leaf) in input.changes.iter().take(8) {
         change(&mut view, walk, leaf.value());
@@ -911,12 +911,12 @@ pub fn walker(input: Walk) {
     };
     let mut ie = codec::tree::Map::new();
     let mut octets = codec::tree::Map::new();
-    octets.insert("octets".into(), Value::from(hex(&input.octets)));
-    ie.insert(input.id.to_string().into(), Value::Object(octets));
-    ie.insert("criticality".into(), Value::from("ignore"));
+    octets.insert("octets", Value::from(hex(&input.octets)));
+    ie.insert(input.id.to_string(), Value::Object(octets));
+    ie.insert("criticality", Value::from("ignore"));
     let mut tree = codec::tree::Map::new();
-    tree.insert("message".into(), message.clone());
-    tree.insert("ies".into(), Value::Array(vec![Value::Object(ie)]));
+    tree.insert("message", message.clone());
+    tree.insert("ies", Value::Array(vec![Value::Object(ie)]));
     let Ok(written) = Pdu::from_tree(&Value::Object(tree)) else {
         return;
     };

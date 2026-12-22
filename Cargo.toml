@@ -43,7 +43,9 @@ all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
 
 [dependencies]
-oxirush-utils = { version = "0.6", optional = true, features = ["tree"] }
+# oxirush-utils 0.6.0 is not on crates.io yet. The revision is here and not in a [patch],
+# which Cargo reads only in the workspace that it builds.
+oxirush-utils = { version = "0.6", git = "https://github.com/linouxis9/oxirush-utils", rev = "27d9527eef6a486a600e595d1dbe307e7a7aab97", optional = true, features = ["tree"] }
 
 [[test]]
 name = "json"
@@ -52,8 +54,3 @@ required-features = ["inspect"]
 [[test]]
 name = "trees"
 required-features = ["inspect"]
-
-[patch.crates-io]
-# oxirush-utils 0.6.0 is not released yet: every crate of the build takes oxirush-utils
-# from this revision until its release.
-oxirush-utils = { git = "https://github.com/linouxis9/oxirush-utils", rev = "25c07d4b27d1cc88da3ae8cc1b1e28f416c5f34a" }

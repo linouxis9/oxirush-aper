@@ -19,6 +19,7 @@
 //! of their paths, and the IEs of a tree by their names: what the paths of `trees` and
 //! the codec of `views` read.
 
+use alloc::borrow::Cow;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
@@ -560,7 +561,7 @@ pub(super) fn written_ie(entry: &mut Map) {
     if entry.get("id").is_some_and(Value::is_number)
         && let Some(octets) = entry.shift_remove("octets")
     {
-        entry.insert("_raw_value".into(), octets);
+        entry.insert("_raw_value", octets);
     }
 }
 
@@ -697,7 +698,7 @@ impl Protocol {
         };
         let id = id.ok_or_else(no_identifier)?;
         let name = match self.ie_name_of(id) {
-            Some(name) => name.into(),
+            Some(name) => Cow::from(name),
             None => id.to_string().into(),
         };
         let field = value_member(shape).unwrap_or("value");
@@ -716,7 +717,7 @@ impl Protocol {
         let mut shown = Map::new();
         shown.insert(name, value);
         if criticality.as_str() != self.assigned(container, id).map(Criticality::name) {
-            shown.insert("criticality".into(), criticality);
+            shown.insert("criticality", criticality);
         }
         Ok(Value::Object(shown))
     }
@@ -825,15 +826,15 @@ impl Protocol {
             }
         };
         let mut listed = Map::new();
-        listed.insert("id".into(), id.into());
-        listed.insert("criticality".into(), criticality);
+        listed.insert("id", id);
+        listed.insert("criticality", criticality);
         let octets = value.as_object().filter(|value| value.len() == 1);
         match octets.and_then(|value| value.get("octets")) {
-            Some(octets) => listed.insert("octets".into(), octets.clone()),
+            Some(octets) => listed.insert("octets", octets.clone()),
             None => {
                 let value =
                     self.written(value, self.ie_value(Some(id), extended(shape)), depth + 1)?;
-                listed.insert(field.into(), value)
+                listed.insert(field, value)
             }
         };
         Ok(Value::Object(listed))
@@ -882,7 +883,7 @@ impl Protocol {
                     && !object.keys().any(of_a_transfer)
                 {
                     let decoded = core::mem::take(object);
-                    object.insert("decoded".into(), Value::Object(decoded));
+                    object.insert("decoded", Value::Object(decoded));
                 }
             }
             Value::Array(entries) => {
@@ -924,7 +925,7 @@ pub fn member_shape(members: &Members, name: &str) -> Shape {
 /// received as.
 fn octets_alone(octets: Value) -> Value {
     let mut alone = Map::new();
-    alone.insert("octets".into(), octets);
+    alone.insert("octets", octets);
     Value::Object(alone)
 }
 

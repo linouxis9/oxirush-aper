@@ -50,9 +50,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Installation
 
+This page describes the version after 0.4, which is not released yet. Until then, take it
+from Git:
+
 ```toml
 [dependencies]
-oxirush-aper = "0.4"
+oxirush-aper = { git = "https://github.com/linouxis9/oxirush-aper" }
 ```
 
 | Feature | Adds | Needs |

@@ -995,8 +995,7 @@ impl Trees<'_> {
                     Some((name, of, _)) => match (next.edit(), self.opens, value) {
                         (Some(Edit::Open), Some(decode), Value::String(_)) => {
                             let mut opened = Map::new();
-                            opened
-                                .insert(name.to_string().into(), decode(value.clone(), name, *of));
+                            opened.insert(name.to_string(), decode(value.clone(), name, *of));
                             next.open(place, Value::Object(opened));
                             Ok(())
                         }
@@ -1134,7 +1133,8 @@ pub fn enumerated_at(
 /// Each value of `tree`, the tree of a PDU of `protocol`, with the path that selects it,
 /// in the order of the tree.
 pub fn paths(protocol: &'static Protocol, tree: &Value) -> Vec<(String, Value)> {
-    tree::paths_in(&Trees::new(protocol), tree)
+    let paths = tree::paths_in(&Trees::new(protocol), tree).into_iter();
+    paths.map(|(path, value)| (path, value.clone())).collect()
 }
 
 /// Give the value at `path` in `tree`, the tree of a PDU of `protocol`, the value

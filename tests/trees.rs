@@ -357,12 +357,9 @@ fn entries(mut octets: &[u8], field: &str) -> Result<Vec<Value>, Error> {
             .get(usize::from(*criticality))
             .ok_or_else(|| decoding("no criticality"))?;
         let mut entry = Map::new();
-        entry.insert(
-            "id".into(),
-            (u16::from(*high) << 8 | u16::from(*low)).into(),
-        );
-        entry.insert("criticality".into(), (*criticality).into());
-        entry.insert(field.to_string().into(), hex(value).into());
+        entry.insert("id", (u16::from(*high) << 8 | u16::from(*low)));
+        entry.insert("criticality", *criticality);
+        entry.insert(field.to_string(), hex(value));
         entries.push(Value::Object(entry));
         octets = &rest[length..];
     }
@@ -400,10 +397,7 @@ fn ies_decode(octets: &[u8]) -> Result<inspect::Decoded, Error> {
         _ => (octets, true),
     };
     let mut message = Map::new();
-    message.insert(
-        "protocolIEs".into(),
-        Value::Array(entries(octets, "value")?),
-    );
+    message.insert("protocolIEs", Value::Array(entries(octets, "value")?));
     Ok((Value::Object(message), exact, None))
 }
 
@@ -456,7 +450,7 @@ fn cause_decode(octets: &[u8]) -> Result<inspect::Decoded, Error> {
             let [extension] = &entries(rest, "value")?[..] else {
                 return Err(decoding("a Cause extension is one IE"));
             };
-            cause.insert("choice-Extensions".into(), extension.clone());
+            cause.insert("choice-Extensions", extension.clone());
             return Ok((Value::Object(cause), true, None));
         }
         [alternative @ (0 | 1), name, ..] => {
@@ -464,17 +458,14 @@ fn cause_decode(octets: &[u8]) -> Result<inspect::Decoded, Error> {
             let name = names
                 .get(usize::from(*name))
                 .ok_or_else(|| decoding("no such cause"))?;
-            cause.insert(
-                ALTERNATIVES[usize::from(*alternative)].into(),
-                (*name).into(),
-            );
+            cause.insert(ALTERNATIVES[usize::from(*alternative)], *name);
             return Ok((Value::Object(cause), octets.len() == 2, None));
         }
         [0xfe, ..] => (Value::from("unspecified"), octets.len()),
         _ => return Err(decoding("no Cause")),
     };
     let alternative = if refused { "radioNetwork" } else { "misc" };
-    cause.insert(alternative.into(), value);
+    cause.insert(alternative, value);
     let refusal = refused.then(|| decoding("a Cause in another form than the canonical one"));
     Ok((Value::Object(cause), octets.len() == used, refusal))
 }
@@ -546,7 +537,7 @@ fn holder_decode(mut octets: &[u8]) -> Result<inspect::Decoded, Error> {
             "items" => Value::Array(entries(contents, "value")?),
             _ => Value::Array(entries(contents, "extensionValue")?),
         };
-        holder.insert((*name).into(), value);
+        holder.insert(*name, value);
         octets = &rest[usize::from(*length)..];
     }
     Ok((Value::Object(holder), exact, None))
