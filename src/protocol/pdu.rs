@@ -197,6 +197,19 @@ pub fn holds_key<P: Protocol>(direction: Direction, code: u8) -> bool {
     ies.is_some_and(|ies| ies.iter().any(|(id, ..)| P::__KEY_IES.contains(id)))
 }
 
+/// Whether `octets` may have an IE of a key in them, at any depth.
+///
+/// A peer may send a key where no object set has it, and in octets that do not decode. So
+/// this looks for the start of the IE in the octets: its identifier, which PER aligns, then
+/// a criticality. Other octets may be the same, which hides octets that are no key.
+#[doc(hidden)]
+pub fn holds_ie_of_key<P: Protocol>(octets: &[u8]) -> bool {
+    octets.windows(3).any(|start| {
+        let id = u16::from_be_bytes([start[0], start[1]]);
+        start[2] < 0xc0 && P::__KEY_IES.contains(&id)
+    })
+}
+
 /// How `pdu` deviates from what the ASN.1 assigns its message, the value of each IE
 /// included: the criticality of its procedure, the object set of its IEs, the value of
 /// each IE of the set, which is decoded as its type, and what is written in another form

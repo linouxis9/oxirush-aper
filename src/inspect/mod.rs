@@ -137,6 +137,9 @@ pub struct Protocol {
     /// The criticality that ASN.1 assigns to each IE that a value holds alone, in a
     /// single container.
     pub item_criticalities: &'static [(u16, crate::Criticality)],
+    /// The identifiers of the IEs whose type holds a key: an error shows nothing of what a
+    /// tree writes for one.
+    pub keys: &'static [u16],
     /// The transfers of protocol IEs, each with its object set.
     pub transfers: &'static [Transfer],
     /// The identifier of the IE of a name, however the name is written: the protocol

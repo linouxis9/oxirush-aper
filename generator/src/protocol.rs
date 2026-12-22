@@ -119,18 +119,24 @@ fn post_process(protocol: &Protocol, path: &Path, asn_files: &[PathBuf]) -> Resu
     resolved = private_ie_id(&resolved, prefix)?;
 
     // The bindings of the crate, on oxirush-aper. The types whose open type holds the
-    // value of an IE or a message may hold a key, as its identifier or its procedure says.
+    // value of an IE or a message may hold a key.
     let marker = protocol.marker();
-    let of_ie = "crate::registry::KEY_IES.contains(&self.id.0)".to_string();
+    let of_ie = |value: &str| {
+        format!(
+            "crate::registry::KEY_IES.contains(&self.id.0) \
+             || oxirush_aper::protocol::holds_ie_of_key::<crate::{marker}>(&self.{value})"
+        )
+    };
     let of_message = |direction: &str| {
         format!(
             "oxirush_aper::protocol::holds_key::<crate::{marker}>(\
-             oxirush_aper::Direction::{direction}, self.procedure_code.0)"
+             oxirush_aper::Direction::{direction}, self.procedure_code.0) \
+             || oxirush_aper::protocol::holds_ie_of_key::<crate::{marker}>(&self.value)"
         )
     };
     let holders = [
-        ("ProtocolIEField", of_ie.clone()),
-        ("ProtocolExtensionField", of_ie),
+        ("ProtocolIEField", of_ie("value")),
+        ("ProtocolExtensionField", of_ie("extension_value")),
         ("InitiatingMessage", of_message("Initiating")),
         ("SuccessfulOutcome", of_message("Successful")),
         ("UnsuccessfulOutcome", of_message("Unsuccessful")),

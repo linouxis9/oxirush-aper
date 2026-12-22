@@ -468,7 +468,7 @@ fn a_bit_string_has_its_length_unless_its_type_gives_it() {
         (
             "fixed-bits",
             tree!("ABC"),
-            "\"ABC\" is not hexadecimal, two digits for each octet",
+            "\"ABC\" is not hexadecimal, two digits for each octet: it has 3 characters",
         ),
         (
             "fixed-bits",

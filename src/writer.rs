@@ -1,6 +1,7 @@
 //! Writes aligned PER.
 
 use alloc::vec::Vec;
+use core::fmt;
 
 use crate::reader::Alphabet;
 use crate::{BitString, Bits, Error, ObjectIdentifier, UNBOUNDED};
@@ -31,13 +32,24 @@ const SIXTEEN_K: usize = 16384;
 /// A method fails if the value is outside its constraint. A value outside an
 /// extensible constraint is accepted, unless you created the writer with
 /// [`strict`](Self::strict).
-#[derive(Debug)]
 pub struct Writer<'a> {
     octets: &'a mut Vec<u8>,
     // Unused bits of the last octet.
     free: usize,
     // Refuses values outside the root.
     strict: bool,
+}
+
+// The octets may hold a key, so `Debug` shows how many there are.
+impl fmt::Debug for Writer<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Writer")
+            .field("octets", &self.octets.len())
+            .field("free", &self.free)
+            .field("strict", &self.strict)
+            .finish()
+    }
 }
 
 impl<'a> Writer<'a> {

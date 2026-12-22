@@ -255,6 +255,7 @@ static TOY: Protocol = Protocol {
         (18, "GhostBlob", "GHOST"),
     ],
     item_criticalities: &[(15, Ignore), (30, Reject)],
+    keys: &[],
     transfers: &[("SetupTransfer", "SetupTransfer", &[(15, Ignore, Mandatory)])],
     ie_id,
     kind_of,
@@ -833,6 +834,7 @@ mod another_protocol {
         carried: &[(40, "Wrapper", "crate::other::Wrapper")],
         foreign: &[],
         item_criticalities: &[],
+        keys: &[],
         transfers: &[("Wrapper", "Wrapper", WRAPPER_IES)],
         ie_id: |name| match name {
             _ if inspect::same_name(name, "Speed") => Some(15),

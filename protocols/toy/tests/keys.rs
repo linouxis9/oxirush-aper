@@ -21,7 +21,7 @@
 //! data of a message, and has the key.
 
 use oxirush_toy::toy::*;
-use oxirush_toy::{Error, build_toy, extract_toy_ies};
+use oxirush_toy::{Criticality, Error, build_toy, extract_toy_ies};
 
 /// A key of which every octet is `5a`, and another of `a5`.
 const KEY: [u8; 32] = [0x5a; 32];
@@ -121,6 +121,55 @@ fn debug_of_a_message_with_a_value_that_holds_a_key_shows_no_key() -> Result<(),
     Ok(())
 }
 
+/// A single container or an extension of `id` with these octets.
+fn field(id: u16, value: &[u8]) -> ProtocolIEField<'static> {
+    ProtocolIEField {
+        id: ProtocolIEID(id),
+        criticality: Criticality::Reject,
+        value: value.to_vec().into(),
+    }
+}
+
+/// A peer may send a key where the specification has none: as an item of a list, and as an
+/// extension of an item, in a message whose object set has no key.
+#[test]
+fn debug_shows_no_key_inside_the_value_of_another_ie() -> Result<(), Error> {
+    for id in [21, 33] {
+        let extension = ProtocolExtensionField {
+            id: ProtocolExtensionID(id),
+            criticality: Criticality::Ignore,
+            extension_value: KEY.to_vec().into(),
+        };
+        let extended = Item {
+            item_id: 7,
+            cause: None,
+            ie_extensions: Some(ProtocolExtensionContainer(vec![extension])),
+        };
+        for item in [field(id, &KEY), field(23, &oxirush_toy::encode(&extended)?)] {
+            let items = oxirush_toy::encode(&Items(vec![item]))?;
+            let message = ReleaseRequest {
+                protocol_ies: ProtocolIEContainer(vec![field(22, &items)]),
+            };
+            let pdu = TOYPDU::of_message(&message, Criticality::Reject)?;
+            assert!(hex::encode(pdu.encode()?).contains(&"5a".repeat(32)));
+            let printed = format!("{pdu:?} {message:?}");
+            assert!(has_no_key(&printed), "{printed}");
+        }
+    }
+    Ok(())
+}
+
+/// A reader and a writer are of the octets of any value.
+#[test]
+fn debug_of_a_reader_and_of_a_writer_shows_no_octet() {
+    let mut octets = KEY.to_vec();
+    let reader = oxirush_toy::aper::Reader::noting(&octets);
+    let printed = format!("{reader:?}");
+    assert!(has_no_key(&printed), "{printed}");
+    let printed = format!("{:?}", oxirush_toy::aper::Writer::new(&mut octets));
+    assert!(has_no_key(&printed), "{printed}");
+}
+
 #[test]
 fn debug_of_a_message_without_a_key_shows_its_octets() -> Result<(), Error> {
     // A RELEASE REQUEST: its object set has no IE that holds a key
@@ -165,7 +214,7 @@ fn a_refusal_of_a_key_shows_nothing_of_what_is_written() {
         ),
         (
             tree!(format!("{key}5")),
-            "a string is not hexadecimal, two digits for each octet",
+            "a string is not hexadecimal, two digits for each octet: it has 65 characters",
         ),
         (
             tree!(key[..62].to_string()),

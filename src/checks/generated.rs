@@ -39,6 +39,10 @@ use crate::inspect::schema::{Field, Kind, Text};
 use crate::inspect::{Form, Message, Protocol};
 use crate::{Criticality, Presence, UNBOUNDED, json};
 
+/// The octet of which each key of a tree is made, in hexadecimal, so that a test finds a
+/// part of a key where none may be.
+pub const MARK: &str = "5a";
+
 /// The depth below which a value has its mandatory members alone, a CHOICE its first
 /// alternative and an IE that a value holds alone no other value.
 const DEPTH: usize = 24;
@@ -151,6 +155,27 @@ pub fn tree(protocol: &'static Protocol, message: &Message, choices: &mut Choice
     tree.push("message", utils::text(message.0.name));
     tree.push("ies", ies);
     Value::Object(tree)
+}
+
+/// A key of the size of `key`, which is written in hexadecimal: [`MARK`] in each octet.
+fn marked(key: Value) -> Value {
+    match key.as_str() {
+        Some(digits) => utils::text(MARK.repeat(digits.len() / MARK.len())),
+        None => key,
+    }
+}
+
+/// The tree of `message` with the IE `id` alone, of one type.
+pub fn tree_of_ie(protocol: &'static Protocol, message: &Message, id: u16) -> Value {
+    let mut choices = Choices::new(&[]);
+    let mut made = Made {
+        protocol,
+        choices: &mut choices,
+    };
+    let value = made.ie(id, 0).unwrap_or(Value::Null);
+    let ie = entry(made.name(id), value, None);
+    let name = message.0.name;
+    oxirush_utils::tree!({"message": name, "ies": [ie]})
 }
 
 /// A tree while it is made.
@@ -315,6 +340,11 @@ impl Made<'_, '_> {
                 };
                 json::readable(*form, jer)
             }
+            Kind::Alias {
+                field,
+                secret: true,
+                ..
+            } => marked(self.field(field, depth + 1)),
             Kind::Alias { field, .. } => self.field(field, depth + 1),
         }
     }

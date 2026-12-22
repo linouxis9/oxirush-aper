@@ -21,7 +21,7 @@
 //! tree writes encoded again.
 
 use alloc::format;
-use alloc::string::{String, ToString};
+use alloc::string::ToString;
 use alloc::vec::Vec;
 
 use oxirush_utils::tree::{Map, Reading, Refused, Value};
@@ -44,13 +44,14 @@ pub(crate) const LOSSY: &str = "_lossy";
 fn unhex(value: &Value) -> Result<Vec<u8>, Error> {
     let octets = value.as_str().and_then(json::unhex);
     octets.ok_or_else(|| {
-        // The start of what is written says which value it is.
-        let written: String = value.to_string().chars().take(40).collect();
+        // The octets may hold a key, so the error shows how long the text is.
+        let written = match value.as_str() {
+            Some(text) => format!("a text of {} characters", text.chars().count()),
+            None => "no text".to_string(),
+        };
         Error::new(
             ErrorKind::Value,
-            format!(
-                "{written} is not octets: octets are written in hexadecimal, two digits for each"
-            ),
+            format!("octets are written in hexadecimal, two digits for each, and not as {written}"),
         )
     })
 }
@@ -336,6 +337,11 @@ impl Protocol {
         raw: Option<Value>,
     ) -> Result<Value, Error> {
         if let Some(raw) = raw {
+            // What writes the message shows the start of what is not octets.
+            if self.keys.contains(&id) {
+                let name = self.ie_name_of(id).unwrap_or_default();
+                unhex(&raw).map_err(|error| error.reworded(|why| format!("{name}: {why}")))?;
+            }
             return Ok(raw);
         }
         // The value of an IE of an extension container has another name.

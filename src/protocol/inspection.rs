@@ -115,8 +115,8 @@ macro_rules! __inspect {
         // The type that an IE of an extension container has where its identifier alone does not
         // say it: the one that the type which the container extends gives it.
         use crate::registry::EXTENSION_TYPES;
-        // The transfers of protocol IEs, with their object sets.
-        use crate::registry::TRANSFERS;
+        // The IEs of a key, and the transfers of protocol IEs with their object sets.
+        use crate::registry::{KEY_IES, TRANSFERS};
         /// A tree: the JSON value of `oxirush-utils`.
         pub use $crate::json::Value;
 
@@ -139,6 +139,7 @@ macro_rules! __inspect {
             carried: CARRIED,
             foreign: FOREIGN,
             item_criticalities: ITEM_CRITICALITIES,
+            keys: KEY_IES,
             transfers: TRANSFERS,
             ie_id,
             kind_of,

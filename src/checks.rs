@@ -63,6 +63,9 @@ pub use self::inspect::*;
 #[cfg(feature = "inspect")]
 pub mod generated;
 
+#[cfg(feature = "inspect")]
+pub mod keys;
+
 /// The checks of the tables of the trees and of the paths, which `Protocol` of
 /// `inspect` holds.
 #[cfg(feature = "inspect")]
@@ -445,6 +448,8 @@ macro_rules! __written {
             Ok(pdu) => pdu,
             Err(error) => panic!("a tree that the tables made is not written: {error}: {tree}"),
         };
+        let printed = ::std::format!("{pdu} {pdu:?} {:?}", pdu.protocol_ies());
+        assert!(!$crate::checks::keys::shows_a_key(&printed), "{printed}");
         let octets = match pdu.encode() {
             Ok(octets) => octets,
             Err(error) => panic!("a PDU that the tables made does not encode: {error}: {tree}"),
@@ -484,8 +489,9 @@ macro_rules! __written {
     }};
 }
 
-/// A test that writes trees of each message that has an object set, which the tables
-/// that `$tables` gives make, as PDUs of the type `$pdu` ([`__written!`]).
+/// The tests of the trees that the tables that `$tables` gives make, as PDUs of the type
+/// `$pdu`: each message that has an object set is written ([`__written!`]), and no error and
+/// no `Debug` prints a key.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __generated_tests {
@@ -503,6 +509,36 @@ macro_rules! __generated_tests {
                     let octets = octets(seed, 1024);
                     let tree = tree(tables, message, &mut Choices::new(&octets));
                     $crate::__written!($pdu, tables, &tree);
+                }
+            }
+        }
+
+        #[test]
+        fn no_error_and_no_debug_prints_a_key() {
+            use $crate::checks::keys;
+            let tables = $tables;
+            let trees = keys::trees(tables);
+            assert!(!trees.is_empty(), "no message has a key");
+            for (tree, path) in &trees {
+                let pdu = <$pdu>::from_tree(tree).unwrap();
+                let octets = pdu.encode().unwrap();
+                keys::no_debug_of_a_pdu(&octets, |octets| {
+                    let pdu = <$pdu>::decode(octets).unwrap();
+                    ::std::format!("{pdu} {pdu:?} {:?} {:?}", pdu.protocol_ies(), pdu.check())
+                });
+                keys::no_error_of_a_tree(tree, |tree| <$pdu>::from_tree(tree).map(drop));
+                // The IE alone, as an edit writes it.
+                for path in [path.clone(), ::std::format!("{path}/octets")] {
+                    let path = path.parse().unwrap();
+                    keys::no_error_of_a_value(|value| {
+                        pdu.clone().into_owned().set_at(&path, value.clone())
+                    });
+                }
+            }
+            // The type of each IE of a key, by itself.
+            for id in tables.keys {
+                if let Ok(typed) = (tables.ie_typed)(*id) {
+                    keys::no_error_of_a_value(|value| (typed.encode)(value).map(drop));
                 }
             }
         }

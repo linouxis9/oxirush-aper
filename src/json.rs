@@ -410,8 +410,9 @@ fn bit_octets(
     let shown = |reading: &Reading| reading.shown(&Value::String(digits.to_string().into()));
     let Some(octets) = unhex(digits) else {
         let why = format!(
-            "{} is not hexadecimal, two digits for each octet",
-            shown(reading)
+            "{} is not hexadecimal, two digits for each octet: it has {} characters",
+            shown(reading),
+            digits.chars().count()
         );
         return Err(reading.refuse(Fault::Value, why));
     };

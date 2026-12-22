@@ -3,6 +3,7 @@
 use alloc::borrow::Cow;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::fmt;
 
 use crate::{BitString, Bits, Error, Fault, Faults, ObjectIdentifier, Octets, UNBOUNDED};
 
@@ -42,7 +43,7 @@ const RESERVED: usize = 4096;
 /// A method fails if the input ends too early, or if the value is outside its
 /// constraint. Create the reader with [`noting`](Self::noting) to also find
 /// encodings that are readable but not valid.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Reader<'a> {
     // The octets of which no bit is read yet.
     rest: &'a [u8],
@@ -58,6 +59,18 @@ pub struct Reader<'a> {
     later: bool,
     // `None` for a reader that does not note them.
     faults: Option<Faults>,
+}
+
+// The octets may hold a key, so `Debug` shows how many there are.
+impl fmt::Debug for Reader<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Reader")
+            .field("position", &self.position())
+            .field("octets", &self.length)
+            .field("faults", self.faults())
+            .finish()
+    }
 }
 
 impl<'a> Reader<'a> {

@@ -450,17 +450,30 @@ pub fn write(types: &'static [Type], ty: usize, value: &Value) -> Result<Vec<u8>
     let name = types[ty].name;
     let mut octets = Vec::new();
     let mut failed = None;
-    let written = utils::read(value, name, |value, reading| {
-        let mut writer = Writer::new(&mut octets);
-        let mut walk = Walk {
-            types,
-            writer: &mut writer,
-            failed: &mut failed,
-            pdu: None,
-        };
-        walk.write_type(ty, value, reading)
-    });
-    written.map_err(json::refused)?;
+    let mut written = |secret: bool| {
+        octets.clear();
+        utils::read(value, name, |value, reading| {
+            let mut writer = Writer::new(&mut octets);
+            let mut walk = Walk {
+                types,
+                writer: &mut writer,
+                failed: &mut failed,
+                pdu: None,
+            };
+            match secret {
+                true => reading.secret(|reading| walk.write_type(ty, value, reading)),
+                false => walk.write_type(ty, value, reading),
+            }
+        })
+    };
+    let read = written(false);
+    // A key may be written in the place of any value of its type, so the error of such a
+    // type shows no value.
+    let read = match read.is_err() && holds_key(types, ty) {
+        true => written(true),
+        false => read,
+    };
+    read.map_err(json::refused)?;
     if let Some(error) = failed {
         return Err(error.encoding(name).outside_its_type(name));
     }
@@ -468,6 +481,38 @@ pub fn write(types: &'static [Type], ty: usize, value: &Value) -> Result<Vec<u8>
         octets.push(0);
     }
     Ok(octets)
+}
+
+/// Whether a value of the type `ty` of `types` may hold a key.
+fn holds_key(types: &[Type], ty: usize) -> bool {
+    fn field(types: &[Type], of: &Field, seen: &mut Vec<usize>) -> bool {
+        match of {
+            Field::Named(row) => row_of(types, usize::from(*row), seen),
+            Field::List(of, ..) => field(types, of, seen),
+            _ => false,
+        }
+    }
+    fn row_of(types: &[Type], row: usize, seen: &mut Vec<usize>) -> bool {
+        if seen.contains(&row) {
+            return false;
+        }
+        seen.push(row);
+        match &types[row].kind {
+            Kind::Sequence { members, .. } => {
+                let mut members = members.iter();
+                members.any(|member| field(types, &member.ty, seen))
+            }
+            Kind::Choice { alternatives, .. } => {
+                let mut alternatives = alternatives.iter();
+                alternatives.any(|alternative| field(types, alternative, seen))
+            }
+            Kind::Alias {
+                field: of, secret, ..
+            } => *secret || field(types, of, seen),
+            Kind::Enumerated { .. } => false,
+        }
+    }
+    row_of(types, ty, &mut Vec::new())
 }
 
 /// A tree that is being written: the writer, the first error of the writer, which is

@@ -4,6 +4,13 @@ All notable changes to `oxirush-aper` are recorded here.
 
 ## 0.5.0 - unreleased
 
+### Security
+
+- No error and no `Debug` prints a key. In 0.1.0 to 0.4.0, `Debug` of a PDU prints a key in a
+  message that should not have one, and the error of a tree prints the start of a key with a
+  wrong digit. `Debug` of a `Reader` or a `Writer` prints its octets. If one of these versions
+  wrote to a log, look for keys in that log.
+
 ### Added
 
 - `inspect::tree_of_ie()`: the tree of a PDU with the IEs of its message that one name
