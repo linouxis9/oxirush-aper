@@ -40,6 +40,9 @@ All notable changes to `oxirush-aper` are recorded here.
   error.
 - `From<Ipv4Addr>`, `From<Ipv6Addr>`, `From<IpAddr>` and `From<(Ipv4Addr, Ipv6Addr)>` of a
   `TransportLayerAddress`, and `ip_addresses()`, which gives its two addresses.
+- `put_ie::<T>(value)` of a PDU, of a message and of a transfer: it changes the IE, or adds
+  it with the criticality and at the place that the specification gives it. `set_ie`
+  changes an IE that is there.
 - `OPT Name(option)` in the macros that build a PDU: the IE is written when the option has
   a value.
 - `Error::is_of_later_version()`: the octets hold an ENUMERATED or a CHOICE with an index

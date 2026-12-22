@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 
 use super::errors::{__undecodable_ie, item_error};
 use super::read::{field, read_field};
-use super::{Direction, Field, Message, Pdu, Protocol, Transfer, object_set};
+use super::{Direction, Field, Ie, Message, Pdu, Protocol, Transfer, object_set};
 use crate::check::{Compared, Deviation, LARGEST_SET};
 use crate::reader::Held;
 use crate::{
@@ -151,12 +151,49 @@ pub fn set_protocol_ies<'p, 'f, X: Pdu<'p>>(
     ies: &[<X::Protocol as Protocol>::Field<'f>],
 ) -> Result<(), Error> {
     message_of_protocol_ies(pdu)?;
+    let octets = message_with(pdu, ies)?;
+    pdu.__set_value(octets);
+    Ok(())
+}
+
+/// The octets of the message of `pdu` with these IEs, for [`set_protocol_ies`].
+fn message_with<'p, 'f, X: Pdu<'p>>(
+    pdu: &X,
+    ies: &[<X::Protocol as Protocol>::Field<'f>],
+) -> Result<Octets<'static>, Error> {
     let message = pdu.value().as_slice();
     let read = message_ies::<X::Protocol>(message, false).ok();
-    let additions = read.and_then(|read| Some(message[read.additions?..].to_vec()));
-    let octets = written(ies, additions.as_deref());
-    let octets = octets.map_err(|error| error.of_protocol_ies(ies.len()))?;
-    pdu.__set_value(Octets::owned(octets));
+    let additions = read.and_then(|read| message.get(read.additions?..));
+    let octets = written(ies, additions);
+    octets
+        .map(Octets::owned)
+        .map_err(|error| error.of_protocol_ies(ies.len()))
+}
+
+/// Makes `value` the value of the IE `T` in the message of `pdu`, or adds the IE, with the
+/// criticality and at the place that the object set of the message gives it.
+///
+/// # Errors
+///
+/// - `Argument`: the object set of the message does not have the IE, or the specification
+///   does not have the procedure.
+/// - `Encode`: the value does not encode.
+/// - Those of [`protocol_ies`].
+#[doc(hidden)]
+pub fn put_ie<'p, X: Pdu<'p>, T: Ie<Protocol = X::Protocol>>(
+    pdu: &mut X,
+    value: &T::Value<'_>,
+) -> Result<(), Error> {
+    let mut ies = protocol_ies(pdu)?;
+    let (name, set) = match object_set::<X::Protocol>(pdu.direction(), pdu.procedure_code()) {
+        Some(set) => (set.name, set.ies.unwrap_or_default()),
+        None => ("the message of an unknown procedure", &[][..]),
+    };
+    super::__put_ie::<T, _>(name, set, &mut ies, value)?;
+    let octets = message_with(pdu, &ies)?;
+    // The IEs borrow from the message that they replace.
+    drop(ies);
+    pdu.__set_value(octets);
     Ok(())
 }
 
@@ -782,6 +819,26 @@ macro_rules! __pdu {
                 protocol_ies: crate::$bindings::ProtocolIEContainer<'_>,
             ) -> Result<(), $crate::Error> {
                 $crate::protocol::set_protocol_ies(self, &protocol_ies.0)
+            }
+
+            /// Changes the value of the IE `T` in the message of this PDU, or adds the IE.
+            ///
+            /// An IE that the message has keeps its criticality and its place. One that it
+            /// does not have gets the criticality that the specification assigns it, and the
+            /// place that the specification gives it.
+            ///
+            /// # Errors
+            ///
+            /// - `Argument`: the specification gives the message no such IE.
+            /// - `Encode`: the value does not encode.
+            /// - Those of [`protocol_ies`](Self::protocol_ies).
+            ///
+            /// The PDU is as it was after an error.
+            pub fn put_ie<'v, T: $crate::protocol::Ie<Protocol = crate::$protocol>>(
+                &mut self,
+                value: impl Into<T::Value<'v>>,
+            ) -> Result<(), $crate::Error> {
+                $crate::protocol::put_ie::<_, T>(self, &value.into())
             }
 
             /// Every occurrence of the IE `T` in the message of this PDU, in its order, each

@@ -5,7 +5,7 @@ use alloc::format;
 use alloc::vec::Vec;
 use core::marker::PhantomData;
 
-use super::{__ListOfIes, Container, Field, Ie, Message, Pdu, Protocol};
+use super::{__ListOfIes, Container, Field, Ie, Message, Pdu, Presence, Protocol};
 use crate::{Criticality, Encode, Error, ErrorKind, Octets, Writer};
 
 /// One entry of the IEs of a container, which is the identifier of an IE, its criticality
@@ -68,6 +68,30 @@ pub fn __set_ie<'a, T: Ie, F: Field<'a>>(
     let octets = crate::encode(value).map(Octets::owned)?;
     *field = F::__new(T::ID, field.criticality(), octets);
     Ok(true)
+}
+
+/// For `put_ie` of a message, of a transfer and of a PDU: `value` is the value of the IE `T`
+/// among `fields`, the IEs of a container that ASN.1 names `name` and whose object set is
+/// `set`. An IE that is not there is added after those that the set has before it.
+#[doc(hidden)]
+pub fn __put_ie<'a, T: Ie, F: Field<'a>>(
+    name: &str,
+    set: &[(u16, Criticality, Presence)],
+    fields: &mut Vec<F>,
+    value: &T::Value<'_>,
+) -> Result<(), Error> {
+    if __set_ie::<T, F>(fields, value)? {
+        return Ok(());
+    }
+    let Some(place) = set.iter().position(|(id, ..)| *id == T::ID) else {
+        let why = format!("{name} has no IE {}", T::NAME);
+        return Err(Error::new(ErrorKind::Argument, why));
+    };
+    let before = |field: &F| set[..place].iter().any(|(id, ..)| *id == field.id());
+    let at = fields.iter().rposition(before).map_or(0, |last| last + 1);
+    let octets = crate::encode(value).map(Octets::owned)?;
+    fields.insert(at, F::__new(T::ID, set[place].1, octets));
+    Ok(())
 }
 
 /// For the macro that builds a PDU: the message that is being written, a container of

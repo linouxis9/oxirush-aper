@@ -285,6 +285,27 @@ macro_rules! __readers {
             ) -> Result<bool, $crate::Error> {
                 $crate::protocol::__set_ie::<T, _>(&mut self.protocol_ies.0, &value.into())
             }
+
+            #[doc = concat!(
+                "Changes the value of the IE `T` in this ", $what, ", or adds the IE.\n\n\
+                 An IE that the ", $what, " has keeps its criticality and its place. One that it \
+                 does not have gets the criticality that the specification assigns it, and the \
+                 place that the specification gives it.\n\n\
+                 # Errors\n\n\
+                 - `Argument`: the specification gives this ", $what, " no such IE.\n\
+                 - `Encode`: the value does not encode."
+            )]
+            pub fn put_ie<'v, T: $crate::protocol::Ie<Protocol = $protocol>>(
+                &mut self,
+                value: impl Into<T::Value<'v>>,
+            ) -> Result<(), $crate::Error> {
+                $crate::protocol::__put_ie::<T, _>(
+                    <Self as $crate::AsnType>::NAME,
+                    <Self as $crate::protocol::Container>::__IES,
+                    &mut self.protocol_ies.0,
+                    &value.into(),
+                )
+            }
         }
     };
 }

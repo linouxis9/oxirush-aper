@@ -22,7 +22,7 @@
 use oxirush_toy::aper::BitString;
 use oxirush_toy::aper::protocol::{Pdu, holds_key, message_octets, protocol_ies, set_protocol_ies};
 use oxirush_toy::toy::*;
-use oxirush_toy::{Direction, Error, ErrorKind, Ie, Octets, Presence, Toy};
+use oxirush_toy::{Direction, Error, ErrorKind, Ie, Message, Octets, Presence, Toy};
 use oxirush_toy::{build_toy, extract_toy_ies, ie};
 
 /// The RELEASE REQUEST of `__pdu!`: UE-Core-ID 42, UE-RAN-ID 7 and a Cause.
@@ -558,4 +558,78 @@ fn the_octets_of_a_message_with_a_short_ie_are_allocated_once() {
             octets.capacity()
         );
     }
+}
+
+/// The identifier and the criticality of each IE of a message.
+fn ies_of(pdu: &TOYPDU<'_>) -> Result<Vec<(u16, Criticality)>, Error> {
+    let ies = pdu.protocol_ies()?;
+    Ok(ies.0.iter().map(|ie| (ie.id.0, ie.criticality)).collect())
+}
+
+#[test]
+fn an_ie_is_put_in_its_place_with_its_criticality() -> Result<(), Error> {
+    let (reject, ignore) = (Criticality::Reject, Criticality::Ignore);
+    let cause = || Cause::nas(CauseNas::normal_release);
+    // The Cause, the third IE of the object set, first
+    let mut pdu = build_toy!(ReleaseRequest, Cause(cause()))?;
+    pdu.put_ie::<ie::UE_RAN_ID>(7u32)?;
+    assert_eq!(ies_of(&pdu)?, [(11, reject), (15, ignore)]);
+    pdu.put_ie::<ie::UE_Core_ID>(42u64)?;
+    pdu.put_ie::<ie::NAS_PDU>(b"nas".to_vec())?;
+    let all = [(10, reject), (11, reject), (15, ignore), (30, reject)];
+    assert_eq!(ies_of(&pdu)?, all);
+    assert_eq!(pdu.check()?, []);
+
+    // One that is there keeps its place and its criticality
+    let mut ies = pdu.protocol_ies()?.into_owned();
+    ies.0.swap(0, 3);
+    ies.0[3].criticality = ignore;
+    pdu.set_protocol_ies(ies)?;
+    pdu.put_ie::<ie::UE_Core_ID>(43u64)?;
+    let kept = [(30, reject), (11, reject), (15, ignore), (10, ignore)];
+    assert_eq!(ies_of(&pdu)?, kept);
+    assert_eq!(pdu.ie::<ie::UE_Core_ID>().unwrap()?, UECoreID(43));
+
+    // The same of a message and of a transfer
+    let cause_alone = build_toy!(ReleaseRequest, Cause(cause()))?;
+    let mut message: ReleaseRequest = cause_alone.decode_value()?;
+    message.put_ie::<ie::UE_RAN_ID>(7u32)?;
+    let pdu = TOYPDU::of_message(&message, ReleaseRequest::CRITICALITY)?;
+    assert_eq!(ies_of(&pdu)?, [(11, reject), (15, ignore)]);
+    let kind = ie::TransferKind::field(reject, TransferKind::ipv4)?;
+    let mut transfer = SetupTransfer {
+        protocol_ies: ProtocolIEContainer(vec![kind]),
+    };
+    transfer.put_ie::<ie::Tunnel>(tunnel())?;
+    assert_eq!(transfer.protocol_ies.0[0].id, ProtocolIEID(29));
+    assert_eq!(SetupTransfer::check(&oxirush_toy::encode(&transfer)?)?, []);
+    Ok(())
+}
+
+#[test]
+fn an_ie_that_the_message_cannot_have_is_not_put() -> Result<(), Error> {
+    let mut pdu = build_toy!(ReleaseRequest, UE_Core_ID(42u64))?;
+    let was = pdu.clone();
+    let error = pdu
+        .put_ie::<ie::NodeName>(NodeName("node-1".into()))
+        .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Argument);
+    assert_eq!(error.to_string(), "ReleaseRequest has no IE NodeName");
+    // A value outside its constraint
+    let error = pdu.put_ie::<ie::UE_Core_ID>(u64::MAX).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Encode);
+    assert_eq!(pdu, was);
+    // A procedure that the specification does not have: an IE that is there can be changed
+    let TOYPDU::initiatingMessage(mut held) = was else {
+        panic!("a request");
+    };
+    held.procedure_code = ProcedureCode(200);
+    let mut unknown = TOYPDU::initiatingMessage(held);
+    unknown.put_ie::<ie::UE_Core_ID>(43u64)?;
+    let error = unknown.put_ie::<ie::UE_RAN_ID>(7u32).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Argument);
+    // A private message has no protocol IEs
+    let error = private().put_ie::<ie::UE_Core_ID>(1u64).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::WrongMessage);
+    Ok(())
 }
