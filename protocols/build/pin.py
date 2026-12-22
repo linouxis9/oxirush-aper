@@ -13,9 +13,9 @@ Reproduce workflow while the generator at the revision of oxirush-aper writes ot
 bindings.
 
 The workflows call those of oxirush-aper (`uses: linouxis9/oxirush-aper/...@COMMIT`):
-they are the places that name its revision. The packages of `benches/`, `fuzz/` and
-`rasn/` take oxirush-aper from the checkout beside the repository, whose tools they
-build, and the crates come from crates.io.
+they name its revision, and `Cargo.toml` does while the crate takes oxirush-aper from Git
+and not from crates.io. The packages of `benches/` and `fuzz/` take oxirush-aper from the
+checkout beside the repository, whose programs they build.
 """
 import pathlib
 import re
@@ -29,6 +29,7 @@ PLACES = [
     ".github/workflows/mutants.yml",
     ".github/workflows/reproduce.yml",
     ".github/workflows/wireshark.yml",
+    "Cargo.toml",
 ]
 COMMIT = re.compile(r"[0-9a-f]{40}")
 
@@ -84,7 +85,7 @@ def main():
         path = ROOT / place
         text = path.read_text()
         lines, taken = written(text.split("\n"), revisions, place)
-        if taken == 0:
+        if taken == 0 and place != "Cargo.toml":
             raise SystemExit(f"{place} names no revision of oxirush-aper")
         if not check:
             path.write_text("\n".join(lines))

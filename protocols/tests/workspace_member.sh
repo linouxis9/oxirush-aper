@@ -11,10 +11,12 @@
 # the script makes, becomes a workspace whose members are this crate and each other
 # CRATE, the directory of one: they are links, and nothing is written into them. A
 # member named oxirush-aper or oxirush-utils is the one of the others. Without one it
-# comes from the directory that APER or UTILS names. The other protocol crate, which the
-# tests take, is the member of that name. Without, each comes from the revision that the
-# [patch.crates-io] of the manifest of this crate names, as in the repository, and a
-# crate that the manifest does not patch from crates.io.
+# comes from the directory that APER or UTILS names. The two are taken in place of those
+# of crates.io and of those of Git, which this crate names while they are not released.
+# The other protocol crate, which the tests take, is the member of that name. Without,
+# each comes from the revision that the [patch.crates-io] of the manifest of this crate
+# names, as in the repository, and a crate that the manifest does not patch from
+# crates.io.
 set -eu
 directory=$1
 shift
@@ -23,14 +25,22 @@ here=$(pwd)
 mkdir "$directory"
 members=
 patches=
+# The same crates in place of those that a manifest takes from Git.
+of_git=
+in_place() {
+    patches="$patches
+$1 = { path = \"$2\" }"
+    of_git="$of_git
+[patch.\"https://github.com/linouxis9/$1\"]
+$1 = { path = \"$2\" }"
+}
 for crate in "$here" "$@"; do
     crate=$(cd "$crate" && pwd)
     name=$(sed -n 's/^name = "\(.*\)"$/\1/p' "$crate/Cargo.toml" | head -n 1)
     ln -s "$crate" "$directory/$name"
     members="$members\"$name\", "
     if [ "$name" = oxirush-aper ] || [ "$name" = oxirush-utils ]; then
-        patches="$patches
-$name = { path = \"$name\" }"
+        in_place "$name" "$name"
     fi
 done
 for crate in oxirush-aper oxirush-utils; do
@@ -39,8 +49,7 @@ for crate in oxirush-aper oxirush-utils; do
         *) directory_of=${UTILS:-} ;;
     esac
     if [ -n "$directory_of" ] && [ ! -e "$directory/$crate" ]; then
-        patches="$patches
-$crate = { path = \"$(cd "$directory_of" && pwd)\" }"
+        in_place "$crate" "$(cd "$directory_of" && pwd)"
     fi
 done
 . "$(dirname "$0")/git_patches.sh"
@@ -63,6 +72,7 @@ resolver = "3"
 members = [$members]
 
 [patch.crates-io]$patches
+$of_git
 MANIFEST
 cd "$directory"
 cargo metadata --format-version 1 > /dev/null
