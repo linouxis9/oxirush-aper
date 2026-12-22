@@ -143,9 +143,7 @@ fn a_value_of_a_type_of_the_bindings_has_the_tree_that_a_pdu_shows_it_with() {
     let refused = value_from_tree::<AreaItem>(&wrong).unwrap_err();
     assert_eq!(refused.kind(), ErrorKind::Value);
     assert!(
-        refused
-            .to_string()
-            .starts_with("this is not a value of AreaItem"),
+        refused.to_string().starts_with("invalid AreaItem"),
         "{refused}"
     );
     // So does a value outside a constraint of its type, here a list without an entry.

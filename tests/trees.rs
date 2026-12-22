@@ -357,7 +357,7 @@ fn entries(mut octets: &[u8], field: &str) -> Result<Vec<Value>, Error> {
             .get(usize::from(*criticality))
             .ok_or_else(|| decoding("no criticality"))?;
         let mut entry = Map::new();
-        entry.insert("id", (u16::from(*high) << 8 | u16::from(*low)));
+        entry.insert("id", u16::from(*high) << 8 | u16::from(*low));
         entry.insert("criticality", *criticality);
         entry.insert(field.to_string(), hex(value));
         entries.push(Value::Object(entry));

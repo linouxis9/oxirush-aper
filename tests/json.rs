@@ -302,11 +302,11 @@ fn a_bit_string_of_one_size_is_its_octets_in_a_member_that_may_be_absent() {
         why.contains(": a bit string of 7 bits is expected, in hexadecimal"),
         "{why}"
     );
-    assert!(why.ends_with(", at day-of-week"), "{why}");
+    assert!(why.ends_with(" at /day-of-week"), "{why}");
     // A number that may be absent has the constraint of its member too.
     let (_, why) = refused(&with("absent", tree!(256)));
     assert!(
-        why.ends_with("a number from 0 to 255 is expected, and 256 is written, at absent"),
+        why.ends_with("expected a number from 0 to 255, found 256 at /absent"),
         "{why}"
     );
 }
@@ -346,12 +346,11 @@ fn hexadecimal_is_written_in_lower_case_and_read_in_either() {
     assert_eq!(kind, ErrorKind::Value);
     assert_eq!(
         why,
-        "this is not a value of Sample: octets in hexadecimal, two digits for each, are \
-         expected, and \"0\" is written, at octets"
+        "invalid Sample: expected octets of two hexadecimal digits each, found \"0\" at /octets"
     );
     let (_, why) = refused(&with("plmn", tree!("02F8")));
     assert!(
-        why.ends_with(": 3 octets are expected, and 02f8 has 2, at plmn"),
+        why.ends_with("expected 3 octets, found 2 at /plmn"),
         "{why}"
     );
 }
@@ -376,23 +375,19 @@ fn an_integer_is_a_number_of_64_bits() {
         assert_eq!(
             error.to_string(),
             format!(
-                "this is not a value of Sample: a number from 0 to 18446744073709551615 is \
-                 expected, and {other} is written, at rate"
+                "invalid Sample: expected a number from 0 to 18446744073709551615, found {other} \
+                 at /rate"
             )
         );
     }
     // A member that is null is one that is not there, as a tree reads every member.
     let error = read(tree!(null)).unwrap_err();
-    assert_eq!(
-        error.to_string(),
-        "this is not a value of Sample: the member is missing, at rate"
-    );
+    assert_eq!(error.to_string(), "invalid Sample: missing member at /rate");
     // A number without a sign is not below zero.
     let error = read(tree!(-1)).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "this is not a value of Sample: a number from 0 to 18446744073709551615 is expected, \
-         and -1 is written, at rate"
+        "invalid Sample: expected a number from 0 to 18446744073709551615, found -1 at /rate"
     );
 }
 
@@ -402,22 +397,17 @@ fn an_integer_outside_its_constraint_is_refused_where_it_is() {
     assert_eq!(kind, ErrorKind::Value);
     assert_eq!(
         why,
-        "this is not a value of Sample: a number from 0 to 1099511627775 is expected, and \
-         1099511627776 is written, at id"
+        "invalid Sample: expected a number from 0 to 1099511627775, found 1099511627776 at /id"
     );
     for value in [tree!(8), tree!(-9), tree!(u64::MAX)] {
         let (_, text) = refused(&with("small", value.clone()));
-        let expected = format!(
-            "this is not a value of Sample: a number from -8 to 7 is expected, and {value} is \
-             written, at small"
-        );
+        let expected =
+            format!("invalid Sample: expected a number from -8 to 7, found {value} at /small");
         assert_eq!(text, expected);
     }
     let (_, why) = refused(&with("id", tree!("one")));
     assert!(
-        why.ends_with(
-            "a number from 0 to 1099511627775 is expected, and \"one\" is written, at id"
-        ),
+        why.ends_with("expected a number from 0 to 1099511627775, found \"one\" at /id"),
         "{why}"
     );
     // A constraint that has an extension marker takes any number of 64 bits.
@@ -440,14 +430,11 @@ fn a_name_of_an_enumerated_is_taken_whatever_its_case_and_separators() {
     assert_eq!(kind, ErrorKind::Value);
     assert_eq!(
         why,
-        "this is not a value of Sample: \"no-such-kind\" is none of its names: user-inactivity, \
-         unspecified, not-in-the-root, at kind"
+        "invalid Sample: unknown name \"no-such-kind\", expected one of user-inactivity, \
+         unspecified, not-in-the-root at /kind"
     );
     let (_, why) = refused(&with("kind", tree!(0)));
-    assert!(
-        why.ends_with("a name is expected, and 0 is written, at kind"),
-        "{why}"
-    );
+    assert!(why.ends_with("expected a name, found 0 at /kind"), "{why}");
 }
 
 #[test]
@@ -469,9 +456,8 @@ fn a_bit_string_has_its_length_unless_its_type_gives_it() {
     let error = read(tree!(16)).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "this is not a value of Sample: a bit string of 16 bits is expected, in hexadecimal, or \
-         one of another size as {\"value\": HEXADECIMAL, \"length\": BITS}, and 16 is written, \
-         at mask"
+        "invalid Sample: a bit string of 16 bits is expected, in hexadecimal, or one of another \
+         size as {\"value\": HEXADECIMAL, \"length\": BITS}, and 16 is written at /mask"
     );
     // A string of a type of one size and no marker is its octets, whatever its size.
     let other = BitString::new(vec![0xc0], 4).unwrap();
@@ -498,8 +484,7 @@ fn a_bit_string_has_its_length_unless_its_type_gives_it() {
         (
             "fixed-bits",
             tree!({"value": "ABC0", "length": 12}),
-            "a bit string of 12 bits is expected, in hexadecimal, and \
-             {\"value\":\"ABC0\",\"length\":12} is written",
+            "a bit string of 12 bits is expected, in hexadecimal, and an object is written",
         ),
         (
             "address",
@@ -511,8 +496,7 @@ fn a_bit_string_has_its_length_unless_its_type_gives_it() {
             "address",
             tree!({"value": "0A000001", "length": 32, "other": 1}),
             "a bit string whose size varies is expected, which is written as {\"value\": \
-             HEXADECIMAL, \"length\": BITS}, and {\"value\":\"0A000001\",\"length\":32,\"other\":… \
-             is written",
+             HEXADECIMAL, \"length\": BITS}, and an object is written",
         ),
         (
             "few",
@@ -527,7 +511,7 @@ fn a_bit_string_has_its_length_unless_its_type_gives_it() {
     ] {
         let (kind, text) = refused(&with(member, value));
         assert_eq!(kind, ErrorKind::Value);
-        let expected = format!("this is not a value of Sample: {why}, at {member}");
+        let expected = format!("invalid Sample: {why} at /{member}");
         assert_eq!(text, expected);
     }
 }
@@ -538,18 +522,14 @@ fn a_member_that_the_type_has_not_and_one_that_it_lacks_are_refused() {
     assert_eq!(kind, ErrorKind::Path);
     assert_eq!(
         why,
-        "this is not a value of Sample: \"other\" is not a member that its type has: the \
-         nearest of its 21 is either"
+        "invalid Sample: unknown member \"other\", expected one of 21, such as either"
     );
 
     let mut without = written();
     without.as_object_mut().unwrap().shift_remove("flag");
     let (kind, why) = refused(&without);
     assert_eq!(kind, ErrorKind::Value);
-    assert_eq!(
-        why,
-        "this is not a value of Sample: the member is missing, at flag"
-    );
+    assert_eq!(why, "invalid Sample: missing member at /flag");
 
     // A member that may be absent is.
     without = written();
@@ -557,10 +537,7 @@ fn a_member_that_the_type_has_not_and_one_that_it_lacks_are_refused() {
     assert_eq!(from_value::<Sample>(&without).unwrap().later, None);
 
     let (_, why) = refused(&tree!([1]));
-    assert_eq!(
-        why,
-        "this is not a value of Sample: an object is expected, and [1] is written"
-    );
+    assert_eq!(why, "invalid Sample: expected an object, found a list");
 }
 
 #[test]
@@ -569,36 +546,30 @@ fn a_choice_is_one_alternative_that_its_type_has() {
     assert_eq!(kind, ErrorKind::Path);
     assert_eq!(
         why,
-        "this is not a value of Sample: \"other\" is not an alternative that its type has: it \
-         has number, kind, home-ID, nothing, at either"
+        "invalid Sample: unknown alternative \"other\", expected one of number, kind, home-ID, \
+         nothing at /either"
     );
-    for other in [
-        tree!({}),
-        tree!({"number": 1, "kind": "unspecified"}),
-        tree!(1),
+    for (other, found) in [
+        (tree!({}), "0 members"),
+        (tree!({"number": 1, "kind": "unspecified"}), "2 members"),
+        (tree!(1), "1"),
     ] {
         let (kind, why) = refused(&with("either", other));
         assert_eq!(kind, ErrorKind::Value);
-        assert!(
-            why.starts_with(
-                "this is not a value of Sample: an object with one member, the name of an \
-                 alternative with its value, is expected, and "
-            ),
-            "{why}"
-        );
-        assert!(why.ends_with(", at either"), "{why}");
+        let expected =
+            format!("invalid Sample: expected an object with one member, found {found} at /either");
+        assert_eq!(why, expected);
     }
     // The fault of an entry of a list is at its position.
     let list = tree!([{"number": 7}, {"number": 256}]);
     let (_, why) = refused(&with("list", list));
     assert_eq!(
         why,
-        "this is not a value of Sample: a number from 0 to 255 is expected, and 256 is written, \
-         at list/1/number"
+        "invalid Sample: expected a number from 0 to 255, found 256 at /list/1/number"
     );
     let (_, why) = refused(&with("list", tree!({})));
     assert!(
-        why.ends_with("a list is expected, and {} is written, at list"),
+        why.ends_with("expected a list, found an object at /list"),
         "{why}"
     );
 }
@@ -606,12 +577,8 @@ fn a_choice_is_one_alternative_that_its_type_has() {
 #[test]
 fn the_other_values_are_refused_as_what_they_are_not() {
     for (member, value, why) in [
-        (
-            "flag",
-            tree!(1),
-            "true or false is expected, and 1 is written",
-        ),
-        ("name", tree!(1), "a string is expected, and 1 is written"),
+        ("flag", tree!(1), "expected true or false, found 1"),
+        ("name", tree!(1), "expected a string, found 1"),
         (
             "printable",
             tree!("a_b"),
@@ -631,18 +598,17 @@ fn the_other_values_are_refused_as_what_they_are_not() {
         (
             "open",
             tree!({"number": 1}),
-            "octets in hexadecimal, two digits for each, are expected, and {\"number\":1} is \
-             written",
+            "expected octets of two hexadecimal digits each, found an object",
         ),
     ] {
         let (kind, text) = refused(&with(member, value));
         assert_eq!(kind, ErrorKind::Value);
-        let expected = format!("this is not a value of Sample: {why}, at {member}");
+        let expected = format!("invalid Sample: {why} at /{member}");
         assert_eq!(text, expected);
     }
     let (_, why) = refused(&with("either", tree!({"nothing": 0})));
     assert!(
-        why.ends_with("null is expected, and 0 is written, at either/nothing"),
+        why.ends_with("expected null, found 0 at /either/nothing"),
         "{why}"
     );
 }

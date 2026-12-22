@@ -161,11 +161,11 @@ fn a_refusal_of_a_key_shows_nothing_of_what_is_written() {
     for (written, why) in [
         (
             tree!({"key": key.clone()}),
-            "a bit string of 256 bits is expected, in hexadecimal, and a secret value is written",
+            "a bit string of 256 bits is expected, in hexadecimal, and an object is written",
         ),
         (
             tree!(format!("{key}5")),
-            "a secret value is not hexadecimal, two digits for each octet",
+            "a string is not hexadecimal, two digits for each octet",
         ),
         (
             tree!(key[..62].to_string()),
