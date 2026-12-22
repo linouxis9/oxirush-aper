@@ -415,7 +415,16 @@ impl From<Vec<u8>> for BitString<'_> {
 
 impl<const N: usize> From<[u8; N]> for BitString<'_> {
     fn from(octets: [u8; N]) -> Self {
-        Self::from_octets(octets)
+        if N > 8 {
+            return Self::from_octets(octets);
+        }
+        // Up to 64 bits need no `Vec`.
+        let mut short = [0; 8];
+        short[..N].copy_from_slice(&octets);
+        Self(Held::Short {
+            octets: short,
+            length: (8 * N) as u8,
+        })
     }
 }
 
@@ -519,6 +528,14 @@ mod tests {
             Some(Bits::from(u64::MAX))
         );
         assert!(BitString::new(vec![0xa0], 4).unwrap() < BitString::new(vec![0xa0], 8).unwrap());
+
+        // From an array of octets, of each side of the longest short string.
+        assert_eq!(BitString::from([0u8; 0]), BitString::EMPTY);
+        assert_eq!(
+            BitString::from([0xab, 0xcd]),
+            BitString::from_octets(vec![0xab, 0xcd])
+        );
+        assert_eq!(BitString::from([7; 9]), BitString::from_octets(vec![7; 9]));
 
         let received = [0xffu8, 0x80];
         let borrowed = BitString::new(&received[..], 9).unwrap();

@@ -74,6 +74,7 @@ All notable changes to `oxirush-aper` are recorded here.
   one number. Generate them again to get this. The generator refuses a SEQUENCE with an
   extension marker and 64 members that may be absent, which it accepted: the marker is
   the 65th bit.
+- `BitString::from([u8; N])` allocates nothing for eight octets or fewer.
 - `Reader::octet_array` of two octets reads nothing when only one is left. It read that
   octet before the error.
 - **Breaking:** the feature `inspect` takes oxirush-utils 0.6: its trees and paths are the
