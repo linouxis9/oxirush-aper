@@ -50,8 +50,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Installation
 
-This page describes the version after 0.4, which is not released yet. Until then, take it
-from Git:
+Version 0.5 is not released yet. Until then, take it from Git:
 
 ```toml
 [dependencies]

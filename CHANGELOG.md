@@ -2,7 +2,7 @@
 
 All notable changes to `oxirush-aper` are recorded here.
 
-## Unreleased
+## 0.5.0 - unreleased
 
 ### Added
 
@@ -58,7 +58,9 @@ All notable changes to `oxirush-aper` are recorded here.
   the 65th bit.
 - `Reader::octet_array` of two octets reads nothing when only one is left. It read that
   octet before the error.
-- The feature `inspect` takes oxirush-utils 0.6.
+- **Breaking:** the feature `inspect` takes oxirush-utils 0.6: its trees and paths are the
+  types of that version. The text of a refused value is shorter, and says what was
+  expected and what was found: `invalid Cause: expected a name, found 0 at /protocol`.
 - A reader takes three encodings that it refused, and notes each as a new `Fault`:
   the bitmap of 64 extension additions or fewer with its length in the form of more
   (`SmallLengthAsLarge`, X.691 §11.9.3.4), an extension bit set with no addition
