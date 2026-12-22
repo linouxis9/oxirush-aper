@@ -1082,8 +1082,8 @@ macro_rules! __build {
         compile_error!(concat!(
             $name,
             " takes the message, after REJECT, IGNORE or NOTIFY for a PDU of another \
-             criticality than its procedure, then each IE as `Name(value)` or \
-             `CRITICALITY Name(value)`"
+             criticality than its procedure, then each IE as `Name(value)`, \
+             `OPT Name(option)` or `CRITICALITY Name(value)`"
         ))
     };
 }
@@ -1106,7 +1106,7 @@ macro_rules! __build_pdu {
 
 /// The IEs of a call of the macro that builds a PDU, one after the other, into the message
 /// that is written: each with its criticality, or with the one that the object set assigns
-/// it.
+/// it. `OPT` stands before an IE whose value is an `Option`.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __build_ies {
@@ -1136,6 +1136,17 @@ macro_rules! __build_ies {
             $crate::Criticality::Notify,
             &<$k::ie::$ie_name as $crate::protocol::Ie>::value(($($ie_value)+)),
         );
+        $crate::__build_ies!($k, $bindings, $message, $msg, $($($rest)*)?);
+    };
+    ($k:tt, $bindings:ident, $message:ident, $msg:ident,
+        OPT $ie_name:ident ($($ie_value:tt)+) $(, $($rest:tt)*)?) => {
+        if let Some(value) = ($($ie_value)+) {
+            $message.ie(
+                <$k::ie::$ie_name as $crate::protocol::Ie>::ID,
+                $crate::__assigned_criticality!($k, $bindings, $msg, $ie_name),
+                &<$k::ie::$ie_name as $crate::protocol::Ie>::value(value),
+            );
+        }
         $crate::__build_ies!($k, $bindings, $message, $msg, $($($rest)*)?);
     };
     ($k:tt, $bindings:ident, $message:ident, $msg:ident,
@@ -1189,8 +1200,9 @@ macro_rules! __ie_syntax {
     ($($other:tt)*) => {
         compile_error!(
             "each IE is written `CRITICALITY Name(value)`, with REJECT, IGNORE or NOTIFY \
-             as its criticality, or `Name(value)` for the one that its message assigns it, \
-             and a comma after it"
+             as its criticality, `Name(value)` for the one that its message assigns it, or \
+             `OPT Name(option)` for an IE that is written when the option has a value, and \
+             a comma after it"
         )
     };
 }

@@ -40,6 +40,8 @@ All notable changes to `oxirush-aper` are recorded here.
   error.
 - `From<Ipv4Addr>`, `From<Ipv6Addr>`, `From<IpAddr>` and `From<(Ipv4Addr, Ipv6Addr)>` of a
   `TransportLayerAddress`, and `ip_addresses()`, which gives its two addresses.
+- `OPT Name(option)` in the macros that build a PDU: the IE is written when the option has
+  a value.
 - `Error::is_of_later_version()`: the octets hold an ENUMERATED or a CHOICE with an index
   after the extension marker that this version does not have.
 

@@ -122,6 +122,25 @@ fn a_criticality_that_a_call_leaves_out_is_the_one_that_is_assigned() -> Result<
         foreign.protocol_ies()?.0[0].criticality,
         Criticality::Ignore
     );
+    // An IE whose value is an `Option` is written when it has one.
+    let named = |name: Option<&'static str>| {
+        build_toy!(
+            SetupRequest,
+            Areas(areas()),
+            OPT NodeName(name.map(|name| NodeName(name.into()))),
+        )
+    };
+    let written = build_toy!(
+        SetupRequest,
+        Areas(areas()),
+        NodeName(NodeName("node-1".into())),
+    )?;
+    assert_eq!(named(Some("node-1"))?, written);
+    assert_eq!(named(None)?, build_toy!(SetupRequest, Areas(areas()))?);
+    // What converts into the value is taken too, and OPT may stand last.
+    let (core, ran) = (Some(42u64), Some(7u32));
+    let release = build_toy!(ReleaseRequest, OPT UE_Core_ID(core), OPT UE_RAN_ID(ran))?;
+    assert_eq!(release.protocol_ies()?.0.len(), 2);
     // One IE, of its message.
     let ie = ie::NodeName::field_of::<SetupRequest>(NodeName("node-1".into()))?;
     assert_eq!(ie.criticality, Criticality::Ignore);
