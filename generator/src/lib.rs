@@ -45,5 +45,6 @@ mod fuzzing;
 mod hashing;
 pub mod inspection;
 pub mod names;
+mod pages;
 pub mod protocol;
 pub mod registry;

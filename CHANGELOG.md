@@ -47,6 +47,9 @@ All notable changes to `oxirush-aper` are recorded here.
   a value.
 - `Error::is_of_later_version()`: the octets hold an ENUMERATED or a CHOICE with an index
   after the extension marker that this version does not have.
+- The generator writes a table on the page of each message and of each transfer: its IEs,
+  with the type, the presence and the criticality of each. A field whose octets contain a
+  type names the type.
 
 ### Changed
 

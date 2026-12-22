@@ -2676,6 +2676,11 @@ pub mod toy_ies {
         }
     }
     /// `SetupTransfer ::= SEQUENCE`, with an extension marker.
+    ///
+    /// | IE | Type | Presence | Criticality |
+    /// | --- | --- | --- | --- |
+    /// | [`Tunnel`](crate::ie::Tunnel) | [`Tunnel`] | mandatory | reject |
+    /// | [`TransferKind`](crate::ie::TransferKind) | [`TransferKind`] | optional | reject |
     #[derive(Debug, Clone, PartialEq, Eq, Hash)]
     pub struct SetupTransfer<'a> {
         pub protocol_ies: ProtocolIEContainer<'a>,
@@ -2830,7 +2835,9 @@ pub mod toy_ies {
     #[derive(Debug, Clone, PartialEq, Eq, Hash)]
     pub struct TransferItem<'a> {
         pub transfer_id: u8,
+        /// The octets of a [`SetupTransfer`].
         pub setup_transfer: Octets<'a>,
+        /// The octets of a [`FailureTransfer`].
         pub failure_transfer: Option<Octets<'a>>,
         pub ie_extensions: Option<ProtocolExtensionContainer<'static>>,
     }
@@ -3307,6 +3314,13 @@ pub mod toy_pdu_contents {
         UNBOUNDED, Writer, in_field,
     };
     /// `ErrorIndication ::= SEQUENCE`, with an extension marker.
+    ///
+    /// | IE | Type | Presence | Criticality |
+    /// | --- | --- | --- | --- |
+    /// | [`UE_Core_ID`](crate::ie::UE_Core_ID) | [`UECoreID`] | optional | ignore |
+    /// | [`UE_RAN_ID`](crate::ie::UE_RAN_ID) | [`UERANID`] | optional | ignore |
+    /// | [`Cause`](crate::ie::Cause) | [`Cause`] | optional | ignore |
+    /// | [`CriticalityDiagnostics`](crate::ie::CriticalityDiagnostics) | [`CriticalityDiagnostics`] | optional | ignore |
     #[derive(Debug, Clone, PartialEq, Eq, Hash)]
     pub struct ErrorIndication<'a> {
         pub protocol_ies: ProtocolIEContainer<'a>,
@@ -3348,6 +3362,13 @@ pub mod toy_pdu_contents {
         }
     }
     /// `Notification ::= SEQUENCE`, with an extension marker.
+    ///
+    /// | IE | Type | Presence | Criticality |
+    /// | --- | --- | --- | --- |
+    /// | [`UE_IDs`](crate::ie::UE_IDs) | [`UEIDs`] | mandatory | reject |
+    /// | [`Cause`](crate::ie::Cause) | [`Cause`] | optional | ignore |
+    /// | [`Tagged`](crate::ie::Tagged) | [`Tagged`] | optional | ignore |
+    /// | [`Connections`](crate::ie::Connections) | [`Connections`] | optional | ignore |
     #[derive(Debug, Clone, PartialEq, Eq, Hash)]
     pub struct Notification<'a> {
         pub protocol_ies: ProtocolIEContainer<'a>,
@@ -3514,6 +3535,13 @@ pub mod toy_pdu_contents {
         }
     }
     /// `ReleaseRequest ::= SEQUENCE`, with an extension marker.
+    ///
+    /// | IE | Type | Presence | Criticality |
+    /// | --- | --- | --- | --- |
+    /// | [`UE_Core_ID`](crate::ie::UE_Core_ID) | [`UECoreID`] | mandatory | reject |
+    /// | [`UE_RAN_ID`](crate::ie::UE_RAN_ID) | [`UERANID`] | mandatory | reject |
+    /// | [`Cause`](crate::ie::Cause) | [`Cause`] | mandatory | ignore |
+    /// | [`NAS_PDU`](crate::ie::NAS_PDU) | [`NASPDU`] | optional | reject |
     #[derive(Debug, Clone, PartialEq, Eq, Hash)]
     pub struct ReleaseRequest<'a> {
         pub protocol_ies: ProtocolIEContainer<'a>,
@@ -3555,6 +3583,11 @@ pub mod toy_pdu_contents {
         }
     }
     /// `ResetRequest ::= SEQUENCE`, with an extension marker.
+    ///
+    /// | IE | Type | Presence | Criticality |
+    /// | --- | --- | --- | --- |
+    /// | [`Cause`](crate::ie::Cause) | [`Cause`] | mandatory | ignore |
+    /// | [`ResetType`](crate::ie::ResetType) | [`ResetType`] | mandatory | reject |
     #[derive(Debug, Clone, PartialEq, Eq, Hash)]
     pub struct ResetRequest<'a> {
         pub protocol_ies: ProtocolIEContainer<'a>,
@@ -3596,6 +3629,11 @@ pub mod toy_pdu_contents {
         }
     }
     /// `ResetResponse ::= SEQUENCE`, with an extension marker.
+    ///
+    /// | IE | Type | Presence | Criticality |
+    /// | --- | --- | --- | --- |
+    /// | [`ConnectionListResAck`](crate::ie::ConnectionListResAck) | [`ConnectionListResAck`] | optional | ignore |
+    /// | [`CriticalityDiagnostics`](crate::ie::CriticalityDiagnostics) | [`CriticalityDiagnostics`] | optional | ignore |
     #[derive(Debug, Clone, PartialEq, Eq, Hash)]
     pub struct ResetResponse<'a> {
         pub protocol_ies: ProtocolIEContainer<'a>,
@@ -3637,6 +3675,12 @@ pub mod toy_pdu_contents {
         }
     }
     /// `SetupFailure ::= SEQUENCE`, with an extension marker.
+    ///
+    /// | IE | Type | Presence | Criticality |
+    /// | --- | --- | --- | --- |
+    /// | [`Cause`](crate::ie::Cause) | [`Cause`] | mandatory | ignore |
+    /// | [`FailureTransfer`](crate::ie::FailureTransfer) | [`FailureTransfer`], in octets | optional | ignore |
+    /// | [`CriticalityDiagnostics`](crate::ie::CriticalityDiagnostics) | [`CriticalityDiagnostics`] | optional | ignore |
     #[derive(Debug, Clone, PartialEq, Eq, Hash)]
     pub struct SetupFailure<'a> {
         pub protocol_ies: ProtocolIEContainer<'a>,
@@ -3678,6 +3722,19 @@ pub mod toy_pdu_contents {
         }
     }
     /// `SetupRequest ::= SEQUENCE`, with an extension marker.
+    ///
+    /// | IE | Type | Presence | Criticality |
+    /// | --- | --- | --- | --- |
+    /// | [`Areas`](crate::ie::Areas) | [`Areas`] | mandatory | reject |
+    /// | [`NodeName`](crate::ie::NodeName) | [`NodeName`] | optional | ignore |
+    /// | [`NodeID`](crate::ie::NodeID) | [`NodeID`] | optional | reject |
+    /// | [`Items`](crate::ie::Items) | [`Items`] | optional | reject |
+    /// | [`TransferList`](crate::ie::TransferList) | [`TransferList`] | optional | reject |
+    /// | [`Container`](crate::ie::Container) | [`Container`] | optional | ignore |
+    /// | [`SecurityKey`](crate::ie::SecurityKey) | [`SecurityKey`] | optional | reject |
+    /// | [`Algorithms`](crate::ie::Algorithms) | [`Algorithms`] | optional | reject |
+    /// | [`Counts`](crate::ie::Counts) | [`Counts`] | optional | ignore |
+    /// | [`Tunnel`](crate::ie::Tunnel) | [`Tunnel`] | optional | ignore |
     #[derive(Debug, Clone, PartialEq, Eq, Hash)]
     pub struct SetupRequest<'a> {
         pub protocol_ies: ProtocolIEContainer<'a>,
@@ -3719,6 +3776,13 @@ pub mod toy_pdu_contents {
         }
     }
     /// `SetupResponse ::= SEQUENCE`, with an extension marker.
+    ///
+    /// | IE | Type | Presence | Criticality |
+    /// | --- | --- | --- | --- |
+    /// | [`NodeName`](crate::ie::NodeName) | [`NodeName`] | optional | ignore |
+    /// | [`SecurityContext`](crate::ie::SecurityContext) | [`SecurityContext`] | conditional | reject |
+    /// | [`SetupTransfer`](crate::ie::SetupTransfer) | [`SetupTransfer`], in octets | optional | ignore |
+    /// | [`CriticalityDiagnostics`](crate::ie::CriticalityDiagnostics) | [`CriticalityDiagnostics`] | optional | ignore |
     #[derive(Debug, Clone, PartialEq, Eq, Hash)]
     pub struct SetupResponse<'a> {
         pub protocol_ies: ProtocolIEContainer<'a>,

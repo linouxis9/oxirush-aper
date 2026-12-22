@@ -14,7 +14,7 @@ use rasn_compiler::prelude::{Compiler, RasnBackend, RasnConfig};
 use regex::Regex;
 
 use crate::bindings::Keys;
-use crate::registry::Registry;
+use crate::registry::{Registry, alone};
 
 /// A protocol, as its generator names it.
 pub struct Protocol {
@@ -188,6 +188,12 @@ fn post_process(protocol: &Protocol, path: &Path, asn_files: &[PathBuf]) -> Resu
     let mut text = bindings.text;
     text.push_str(&support(protocol, &bindings.borrowing)?);
     transfers(&text, &registry)?;
+    let contained = registry.contained(&asn)?;
+    let contained = contained
+        .into_iter()
+        .filter_map(|(member, types)| Some((member, alone(&types)?)))
+        .collect();
+    let text = crate::pages::documented(&text, &registry, &contained)?;
     let file = format!("src/{module}.rs");
     fs::write(file, text).with_context(|| format!("write the {name} bindings"))
 }

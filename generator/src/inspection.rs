@@ -3,7 +3,6 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use anyhow::{Result, anyhow};
-use regex::Regex;
 
 use crate::registry::{Registry, alone, canonical};
 
@@ -67,15 +66,7 @@ pub fn generate(
     foreign: &[(&str, &str, &str)],
 ) -> Result<String> {
     let module = protocol.to_ascii_lowercase();
-    let contained = Regex::new(
-        r"(?m)^\s*([A-Za-z][A-Za-z0-9-]*)\s+OCTET\s+STRING\s*\(\s*CONTAINING\s+([A-Za-z][A-Za-z0-9-]*)\s*\)",
-    )?;
-    let mut transfers: BTreeMap<String, std::collections::BTreeSet<String>> = BTreeMap::new();
-    for c in contained.captures_iter(asn) {
-        if let Some(ty) = registry.resolve(&c[2]) {
-            transfers.entry(c[1].to_string()).or_default().insert(ty);
-        }
-    }
+    let transfers = registry.contained(asn)?;
     // One line for each transfer: rustfmt leaves the lines of a macro called with braces
     // as they are.
     let mut out = String::from(

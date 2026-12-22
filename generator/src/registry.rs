@@ -255,6 +255,22 @@ impl Registry {
         Ok(found)
     }
 
+    /// The members and the alternatives that are octets of another type, as
+    /// `OCTET STRING (CONTAINING X)`, by the name that ASN.1 gives them: the types that the
+    /// octets have, more than one where two types have such a member.
+    pub(crate) fn contained(&self, asn: &str) -> Result<BTreeMap<String, BTreeSet<String>>> {
+        let contained = Regex::new(
+            r"(?m)^\s*([A-Za-z][A-Za-z0-9-]*)\s+OCTET\s+STRING\s*\(\s*CONTAINING\s+([A-Za-z][A-Za-z0-9-]*)\s*\)",
+        )?;
+        let mut members: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for c in contained.captures_iter(asn) {
+            if let Some(ty) = self.resolve(&c[2]) {
+                members.entry(c[1].to_string()).or_default().insert(ty);
+            }
+        }
+        Ok(members)
+    }
+
     /// The path in the crate of the generated type that ASN.1 names `name`.
     pub(crate) fn resolve(&self, name: &str) -> Option<String> {
         let ty = self.types.get(&canonical(name))?;
