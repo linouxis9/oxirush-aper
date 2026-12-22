@@ -16,6 +16,7 @@ DEFINITIONS AUTOMATIC TAGS ::=
 BEGIN
 
 IMPORTS
+	id-ConnectionItem,
 	id-ExtendedCause,
 	id-ExtensionIndex,
 	id-Item,
@@ -118,6 +119,20 @@ ConnectionItem ::= SEQUENCE {
 ConnectionItem-ExtIEs TOY-PROTOCOL-EXTENSION ::= {
 	...
 }
+
+ConnectionItemRes TOY-PROTOCOL-IES ::= {
+	{ ID id-ConnectionItem	CRITICALITY reject	TYPE ConnectionItem	PRESENCE mandatory },
+	...
+}
+
+ConnectionItemResAck TOY-PROTOCOL-IES ::= {
+	{ ID id-ConnectionItem	CRITICALITY ignore	TYPE ConnectionItem	PRESENCE mandatory },
+	...
+}
+
+ConnectionListRes ::= SEQUENCE (SIZE(1..maxnoofItems)) OF ProtocolIE-SingleContainer { {ConnectionItemRes} }
+
+ConnectionListResAck ::= SEQUENCE (SIZE(1..maxnoofItems)) OF ProtocolIE-SingleContainer { {ConnectionItemResAck} }
 
 Connections ::= SEQUENCE (SIZE(1..maxnoofConnections)) OF ConnectionItem
 
@@ -280,6 +295,21 @@ PLMNIdentity ::= OCTET STRING (SIZE(3))
 
 -- A number of one octet, in its readable form.
 RAC ::= OCTET STRING (SIZE(1))
+
+ResetAll ::= ENUMERATED {
+	reset-all,
+	...
+}
+
+ResetType ::= CHOICE {
+	all					ResetAll,
+	partOfInterface		ConnectionListRes,
+	choice-Extensions	ProtocolIE-SingleContainer { {ResetType-ExtIEs} }
+}
+
+ResetType-ExtIEs TOY-PROTOCOL-IES ::= {
+	...
+}
 
 SecurityContext ::= SEQUENCE {
 	nextHopChainingCount	INTEGER (0..7),

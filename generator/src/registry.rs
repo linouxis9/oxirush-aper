@@ -47,6 +47,17 @@ pub(crate) struct Ie {
     pub(crate) marker: Option<String>,
 }
 
+/// A list of single containers: its type in the bindings, the identifier of the IE of its
+/// items, the criticality that its object set gives this IE, its size, and the IEs whose
+/// value it is. A list that is inside the value of an IE is the value of none.
+struct List {
+    ty: String,
+    item: u16,
+    criticality: String,
+    size: (usize, usize),
+    ies: Vec<u16>,
+}
+
 pub struct Registry {
     /// The name of the protocol, as `NGAP`.
     protocol: String,
@@ -63,9 +74,8 @@ pub struct Registry {
     /// The alternatives of the `TriggeringMessage` of the bindings, in the order of the
     /// directions.
     triggering: Vec<String>,
-    /// The lists of single containers: the identifier of an IE whose value is one, that
-    /// of the IE of its items, and the size of the list.
-    lists: Vec<(u16, u16, usize, usize)>,
+    /// The lists of single containers, in the order of their types.
+    lists: Vec<List>,
     /// The transfers of protocol IEs: each SEQUENCE of a container of protocol IEs that
     /// is no message, with its object set, in the order of the names.
     pub(crate) transfers: Vec<Message>,
@@ -159,11 +169,11 @@ impl Registry {
         Ok(transfers)
     }
 
-    /// The lists of single containers that are the value of an IE, each with the IE of its
-    /// items, which its object set has alone, and its size, as the ASN.1 defines them: a
+    /// The lists of single containers, each with the IE of its items, which its object set
+    /// has alone, and its size, as the ASN.1 defines them: a
     /// `SEQUENCE (SIZE (lower..upper)) OF ProtocolIE-SingleContainer { {Set} }`, or a type
     /// of a parameterized `ProtocolIE-ContainerList { lower, upper, {Set} }`.
-    fn read_lists(&self, protocol: &str, asn: &str) -> Result<Vec<(u16, u16, usize, usize)>> {
+    fn read_lists(&self, protocol: &str, asn: &str) -> Result<Vec<List>> {
         let constant = Regex::new(r"(?m)^\s*([A-Za-z][A-Za-z0-9-]*)\s+INTEGER\s*::=\s*(\d+)")?;
         let constants: BTreeMap<&str, usize> = constant
             .captures_iter(asn)
@@ -208,7 +218,9 @@ impl Registry {
             }
         }
         let ids = identifiers(asn)?;
-        let object = Regex::new(r"\{\s*ID\s+(id-[A-Za-z][A-Za-z0-9-]*)\s+CRITICALITY")?;
+        let object = Regex::new(
+            r"\{\s*ID\s+(id-[A-Za-z][A-Za-z0-9-]*)\s+CRITICALITY\s+(reject|ignore|notify)\b",
+        )?;
         let mut found = Vec::new();
         for (name, lower, upper, set) in lists {
             let block = Regex::new(&format!(
@@ -218,23 +230,28 @@ impl Registry {
             let block = block.captures(asn);
             let block = block.ok_or_else(|| anyhow!("{name}: no set {set}"))?;
             let items: Vec<_> = object.captures_iter(&block[1]).collect();
-            // A list whose items are one IE.
-            let [item] = items.as_slice() else {
-                continue;
+            // The bindings have an item of one IE.
+            let [object] = items.as_slice() else {
+                bail!("{name}: the items of a list are {} IEs", items.len());
             };
-            let item = ids.get(&item[1]).map(|(id, _)| *id);
+            let item = ids.get(&object[1]).map(|(id, _)| *id);
             let item = item.ok_or_else(|| anyhow!("{name}: an item that is no IE"))?;
-            let Some(path) = self.resolve(&name) else {
+            let Some(ty) = self.resolve(&name) else {
                 continue;
             };
-            for (id, ie) in &self.ies {
-                if alone(&ie.types).as_ref() == Some(&path) && ie.marker.is_some() {
-                    found.push((*id, item, lower, upper));
-                }
-            }
+            // The macros do not reach an IE of an extension container, which has no name.
+            let of_the_list =
+                |ie: &Ie| ie.marker.is_some() && alone(&ie.types).as_ref() == Some(&ty);
+            let ies = self.ies.iter().filter(|(_, ie)| of_the_list(ie));
+            found.push(List {
+                item,
+                criticality: object[2].to_string(),
+                size: (lower, upper),
+                ies: ies.map(|(id, _)| *id).collect(),
+                ty,
+            });
         }
-        found.sort();
-        found.dedup();
+        found.sort_by(|list, other| list.ty.cmp(&other.ty));
         Ok(found)
     }
 
@@ -386,15 +403,32 @@ impl Registry {
             writeln!(out, ";")?;
         }
         writeln!(out, "}}")?;
-        // The lists of single containers: the marker of the list, that of its items, and
-        // its size.
+        // The lists of single containers: the type of the list, the marker of its items,
+        // their type, the criticality that the list gives them and its size, then the
+        // markers of the IEs whose value it is.
         writeln!(out, "oxirush_aper::__lists! {{")?;
-        for (list, item, lower, upper) in &self.lists {
-            let marker = |id: &u16| self.ies.get(id).and_then(|ie| ie.marker.as_ref());
-            let (Some(list), Some(item)) = (marker(list), marker(item)) else {
-                bail!("a list of single containers, or its item, has no name");
+        if !self.lists.is_empty() {
+            writeln!(out, "    bindings {module};")?;
+        }
+        for list in &self.lists {
+            let name = list.ty.rsplit(':').next().unwrap_or(&list.ty);
+            let marker = |id: &u16| {
+                let marker = self.ies.get(id).and_then(|ie| ie.marker.as_deref());
+                marker.ok_or_else(|| anyhow!("{name}: the IE {id} has no name"))
             };
-            writeln!(out, "    {list} {item} {lower} {upper};")?;
+            let item = marker(&list.item)?;
+            let ty = self.ies.get(&list.item).and_then(|ie| alone(&ie.types));
+            let ty = ty.ok_or_else(|| anyhow!("{name}: the type of its items is not one"))?;
+            let ies: Vec<_> = list.ies.iter().map(marker).collect::<Result<_>>()?;
+            writeln!(
+                out,
+                "    {name} {item} {}, {} {} {} [{}];",
+                self.written(&ty),
+                list.criticality,
+                list.size.0,
+                list.size.1,
+                ies.join(" ")
+            )?;
         }
         writeln!(out, "}}")?;
         // The transfers of protocol IEs: the name that ASN.1 gives each, its type in the

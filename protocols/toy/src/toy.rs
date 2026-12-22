@@ -209,6 +209,8 @@ pub mod toy_constants {
     pub const ID_ALGORITHMS: ProtocolIEID = ProtocolIEID(27);
     pub const ID_AREAS: ProtocolIEID = ProtocolIEID(26);
     pub const ID_CAUSE: ProtocolIEID = ProtocolIEID(15);
+    pub const ID_CONNECTION_ITEM: ProtocolIEID = ProtocolIEID(46);
+    pub const ID_CONNECTION_LIST_RES_ACK: ProtocolIEID = ProtocolIEID(45);
     pub const ID_CONNECTIONS: ProtocolIEID = ProtocolIEID(43);
     pub const ID_CONTAINER: ProtocolIEID = ProtocolIEID(25);
     pub const ID_COUNTS: ProtocolIEID = ProtocolIEID(28);
@@ -225,6 +227,8 @@ pub mod toy_constants {
     pub const ID_NOTIFICATION: ProcedureCode = ProcedureCode(5);
     pub const ID_PRIVATE_MESSAGE: ProcedureCode = ProcedureCode(4);
     pub const ID_RELEASE: ProcedureCode = ProcedureCode(2);
+    pub const ID_RESET: ProcedureCode = ProcedureCode(6);
+    pub const ID_RESET_TYPE: ProtocolIEID = ProtocolIEID(44);
     pub const ID_SECURITY_CONTEXT: ProtocolIEID = ProtocolIEID(33);
     pub const ID_SECURITY_KEY: ProtocolIEID = ProtocolIEID(21);
     pub const ID_SETUP: ProcedureCode = ProcedureCode(1);
@@ -1044,6 +1048,102 @@ pub mod toy_ies {
                 value.encode(writer).map_err(in_field("ie_extensions"))?;
             }
             Ok(())
+        }
+    }
+    /// `ConnectionListRes ::= SEQUENCE (SIZE (1..16)) OF ProtocolIEField`.
+    #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+    pub struct ConnectionListRes<'a>(pub Vec<ProtocolIEField<'a>>);
+    impl<'a> From<ConnectionListRes<'a>> for Vec<ProtocolIEField<'a>> {
+        #[inline]
+        fn from(value: ConnectionListRes<'a>) -> Self {
+            value.0
+        }
+    }
+    impl<'a> ConnectionListRes<'a> {
+        /// The same value, which borrows nothing and is kept as long as it is needed: a `ConnectionListRes<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        #[doc(alias("to_owned", "owned", "keep"))]
+        pub fn into_owned(self) -> ConnectionListRes<'static> {
+            ConnectionListRes(self.0.into_iter().map(|item| item.into_owned()).collect())
+        }
+    }
+    impl<'a> From<Vec<ProtocolIEField<'a>>> for ConnectionListRes<'a> {
+        fn from(value: Vec<ProtocolIEField<'a>>) -> Self {
+            Self(value)
+        }
+    }
+    impl AsnType for ConnectionListRes<'_> {
+        const NAME: &'static str = "ConnectionListRes";
+    }
+    impl<'a> Decode<'a> for ConnectionListRes<'a> {
+        fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
+            Ok(Self(oxirush_aper::protocol::__read_items::<Self, _>(
+                reader,
+            )?))
+        }
+    }
+    impl Encode for ConnectionListRes<'_> {
+        fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
+            writer.size(self.0.len(), 1, 16)?;
+            for item in self.0.iter() {
+                item.encode(writer)?;
+            }
+            Ok(())
+        }
+        #[inline]
+        fn room(&self) -> usize {
+            self.0
+                .iter()
+                .map(|item| item.value.len() + 8)
+                .sum::<usize>()
+                + 8
+        }
+    }
+    /// `ConnectionListResAck ::= SEQUENCE (SIZE (1..16)) OF ProtocolIEField`.
+    #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+    pub struct ConnectionListResAck<'a>(pub Vec<ProtocolIEField<'a>>);
+    impl<'a> From<ConnectionListResAck<'a>> for Vec<ProtocolIEField<'a>> {
+        #[inline]
+        fn from(value: ConnectionListResAck<'a>) -> Self {
+            value.0
+        }
+    }
+    impl<'a> ConnectionListResAck<'a> {
+        /// The same value, which borrows nothing and is kept as long as it is needed: a `ConnectionListResAck<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        #[doc(alias("to_owned", "owned", "keep"))]
+        pub fn into_owned(self) -> ConnectionListResAck<'static> {
+            ConnectionListResAck(self.0.into_iter().map(|item| item.into_owned()).collect())
+        }
+    }
+    impl<'a> From<Vec<ProtocolIEField<'a>>> for ConnectionListResAck<'a> {
+        fn from(value: Vec<ProtocolIEField<'a>>) -> Self {
+            Self(value)
+        }
+    }
+    impl AsnType for ConnectionListResAck<'_> {
+        const NAME: &'static str = "ConnectionListResAck";
+    }
+    impl<'a> Decode<'a> for ConnectionListResAck<'a> {
+        fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
+            Ok(Self(oxirush_aper::protocol::__read_items::<Self, _>(
+                reader,
+            )?))
+        }
+    }
+    impl Encode for ConnectionListResAck<'_> {
+        fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
+            writer.size(self.0.len(), 1, 16)?;
+            for item in self.0.iter() {
+                item.encode(writer)?;
+            }
+            Ok(())
+        }
+        #[inline]
+        fn room(&self) -> usize {
+            self.0
+                .iter()
+                .map(|item| item.value.len() + 8)
+                .sum::<usize>()
+                + 8
         }
     }
     /// `Connections ::= SEQUENCE (SIZE (1..65536)) OF ConnectionItem`.
@@ -1913,14 +2013,9 @@ pub mod toy_ies {
     }
     impl<'a> Decode<'a> for Items<'a> {
         fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
-            Ok(Self({
-                let count = reader.size(1, 16)?;
-                let mut list = reader.list(count);
-                for _ in 0..count {
-                    list.push(ProtocolIEField::decode(reader)?);
-                }
-                list
-            }))
+            Ok(Self(oxirush_aper::protocol::__read_items::<Self, _>(
+                reader,
+            )?))
         }
     }
     impl Encode for Items<'_> {
@@ -2371,6 +2466,101 @@ pub mod toy_ies {
         #[inline]
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
             writer.octet_array(&self.0);
+            Ok(())
+        }
+    }
+    /// `ResetAll ::= ENUMERATED`, with an extension marker.
+    #[derive(Debug, Clone, PartialEq, Eq, Hash, Copy)]
+    #[non_exhaustive]
+    pub enum ResetAll {
+        reset_all = 0,
+    }
+    impl AsnType for ResetAll {
+        const NAME: &'static str = "ResetAll";
+    }
+    impl ResetAll {
+        /// The values in the order of their indexes in PER.
+        pub(crate) const VALUES: [Self; 1] = [Self::reset_all];
+        /// The index of the value in PER.
+        #[inline]
+        fn index(&self) -> u64 {
+            *self as u64
+        }
+    }
+    impl<'a> Decode<'a> for ResetAll {
+        #[inline]
+        fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
+            Ok(Self::VALUES[reader.index(1, 0, true)? as usize])
+        }
+    }
+    impl Encode for ResetAll {
+        #[inline]
+        fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
+            writer.index(self.index(), 1, true);
+            Ok(())
+        }
+    }
+    /// `ResetType ::= CHOICE`.
+    #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+    pub enum ResetType<'a> {
+        all(ResetAll),
+        partOfInterface(ConnectionListRes<'a>),
+        choice_Extensions(ProtocolIEField<'static>),
+    }
+    impl<'a> ResetType<'a> {
+        /// The same value, which borrows nothing and is kept as long as it is needed: a `ResetType<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        #[doc(alias("to_owned", "owned", "keep"))]
+        pub fn into_owned(self) -> ResetType<'static> {
+            match self {
+                Self::all(value) => ResetType::all(value),
+                Self::partOfInterface(value) => ResetType::partOfInterface(value.into_owned()),
+                Self::choice_Extensions(value) => ResetType::choice_Extensions(value),
+            }
+        }
+    }
+    impl<'a> From<ResetAll> for ResetType<'a> {
+        fn from(value: ResetAll) -> Self {
+            Self::all(value)
+        }
+    }
+    impl<'a> From<ConnectionListRes<'a>> for ResetType<'a> {
+        fn from(value: ConnectionListRes<'a>) -> Self {
+            Self::partOfInterface(value)
+        }
+    }
+    impl<'a> From<ProtocolIEField<'static>> for ResetType<'a> {
+        fn from(value: ProtocolIEField<'static>) -> Self {
+            Self::choice_Extensions(value)
+        }
+    }
+    impl AsnType for ResetType<'_> {
+        const NAME: &'static str = "ResetType";
+    }
+    impl<'a> Decode<'a> for ResetType<'a> {
+        fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
+            Ok(match reader.index(3, 0, false)? {
+                0 => Self::all(ResetAll::decode(reader)?),
+                1 => Self::partOfInterface(ConnectionListRes::decode(reader)?),
+                _ => Self::choice_Extensions((ProtocolIEField::decode(reader)?).into_owned()),
+            })
+        }
+    }
+    impl Encode for ResetType<'_> {
+        fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
+            match self {
+                Self::all(value) => {
+                    writer.index(0, 3, false);
+                    value.encode(writer)?;
+                }
+                Self::partOfInterface(value) => {
+                    writer.index(1, 3, false);
+                    value.encode(writer)?;
+                }
+                Self::choice_Extensions(value) => {
+                    writer.index(2, 3, false);
+                    value.encode(writer)?;
+                }
+            }
             Ok(())
         }
     }
@@ -3351,6 +3541,88 @@ pub mod toy_pdu_contents {
         }
     }
     impl Encode for ReleaseRequest<'_> {
+        fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
+            writer.bits(0, 1);
+            self.protocol_ies
+                .encode(writer)
+                .map_err(in_field("protocol_ies"))?;
+            Ok(())
+        }
+        #[inline]
+        fn room(&self) -> usize {
+            self.protocol_ies.room()
+        }
+    }
+    /// `ResetRequest ::= SEQUENCE`, with an extension marker.
+    #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+    pub struct ResetRequest<'a> {
+        pub protocol_ies: ProtocolIEContainer<'a>,
+    }
+    impl<'a> ResetRequest<'a> {
+        /// The same value, which borrows nothing and is kept as long as it is needed: a `ResetRequest<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        #[doc(alias("to_owned", "owned", "keep"))]
+        pub fn into_owned(self) -> ResetRequest<'static> {
+            ResetRequest {
+                protocol_ies: self.protocol_ies.into_owned(),
+            }
+        }
+    }
+    impl AsnType for ResetRequest<'_> {
+        const NAME: &'static str = "ResetRequest";
+    }
+    impl<'a> Decode<'a> for ResetRequest<'a> {
+        fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
+            let present = reader.bits(1)?;
+            let protocol_ies =
+                ProtocolIEContainer::decode(reader).map_err(in_field("protocol_ies"))?;
+            if present & 1 != 0 {
+                reader.skip_additions()?;
+            }
+            Ok(Self { protocol_ies })
+        }
+    }
+    impl Encode for ResetRequest<'_> {
+        fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
+            writer.bits(0, 1);
+            self.protocol_ies
+                .encode(writer)
+                .map_err(in_field("protocol_ies"))?;
+            Ok(())
+        }
+        #[inline]
+        fn room(&self) -> usize {
+            self.protocol_ies.room()
+        }
+    }
+    /// `ResetResponse ::= SEQUENCE`, with an extension marker.
+    #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+    pub struct ResetResponse<'a> {
+        pub protocol_ies: ProtocolIEContainer<'a>,
+    }
+    impl<'a> ResetResponse<'a> {
+        /// The same value, which borrows nothing and is kept as long as it is needed: a `ResetResponse<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        #[doc(alias("to_owned", "owned", "keep"))]
+        pub fn into_owned(self) -> ResetResponse<'static> {
+            ResetResponse {
+                protocol_ies: self.protocol_ies.into_owned(),
+            }
+        }
+    }
+    impl AsnType for ResetResponse<'_> {
+        const NAME: &'static str = "ResetResponse";
+    }
+    impl<'a> Decode<'a> for ResetResponse<'a> {
+        fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
+            let present = reader.bits(1)?;
+            let protocol_ies =
+                ProtocolIEContainer::decode(reader).map_err(in_field("protocol_ies"))?;
+            if present & 1 != 0 {
+                reader.skip_additions()?;
+            }
+            Ok(Self { protocol_ies })
+        }
+    }
+    impl Encode for ResetResponse<'_> {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
             writer.bits(0, 1);
             self.protocol_ies

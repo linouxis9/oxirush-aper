@@ -35,7 +35,7 @@ change its IEs by name, and their readers of one IE by its marker type, are
 written once, in the module `protocol` of the crate. The generator in
 `generator/` writes the registry of each protocol from its ASN.1: the list of
 its procedures, its IEs and its transfers that the macros expand.
-`protocols/toy/` is TOY, a protocol of five procedures whose ASN.1 modules,
+`protocols/toy/` is TOY, a protocol of six procedures whose ASN.1 modules,
 in `protocols/toy/toy/`, have one of each form that the generator writes: a
 transfer of protocol IEs, which an IE contains too, and one of a value, octets
 that carry a type, a list of single containers, an IE of an extension that has the type that the type

@@ -53,3 +53,22 @@ pub fn __undecodable_ie<P: Protocol>(
         .undecodable_ie(message, &ie_name::<P>(id))
         .about_ie(about)
 }
+
+/// The error of the item at `position` of the list that ASN.1 names `list`, an IE of an
+/// identifier and of a criticality. `ie` is the IE of the message whose value is the list,
+/// when it is known, and `error` why the item does not decode; without one, the list has
+/// an item of another IE.
+#[cold]
+pub(crate) fn item_error<P: Protocol>(
+    list: &'static str,
+    ie: Option<(u16, usize)>,
+    (id, criticality, position): (u16, Criticality, usize),
+    error: Option<Error>,
+) -> Error {
+    let name = ie_name::<P>(id);
+    let error = match error {
+        Some(error) => error.undecodable_ie(list, &name),
+        None => Error::unexpected_ie(list, &name),
+    };
+    error.about_ie(ErrorIe::new(id, criticality, Some(position)).in_list(list, ie))
+}

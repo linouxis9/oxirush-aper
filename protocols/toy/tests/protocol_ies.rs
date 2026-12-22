@@ -468,7 +468,7 @@ fn a_transfer_is_checked_against_its_object_set() -> Result<(), Error> {
 #[test]
 fn the_marker_of_a_protocol_finds_the_object_set_of_each_message() {
     let sets = Toy::object_sets();
-    assert_eq!(sets.len(), 7);
+    assert_eq!(sets.len(), 9);
     let request = Toy::object_set(Direction::Initiating, 1).unwrap();
     assert_eq!(request.name, "SetupRequest");
     assert_eq!(request.criticality, Criticality::Reject);

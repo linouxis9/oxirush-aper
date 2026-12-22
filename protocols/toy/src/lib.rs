@@ -15,7 +15,7 @@
    limitations under the License.
 */
 
-//! TOY, a protocol of five procedures in the form of the application protocols of 3GPP:
+//! TOY, a protocol of six procedures in the form of the application protocols of 3GPP:
 //! the bindings that the generator of oxirush-aper writes from the ASN.1 of `toy/`, with
 //! the macros of oxirush-aper over them, as oxirush-ngap and oxirush-s1ap have them. The
 //! tests of this crate are those of what the generated crates share.

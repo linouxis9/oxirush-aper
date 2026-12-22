@@ -13,6 +13,7 @@ IMPORTS
 	Algorithms,
 	Areas,
 	Cause,
+	ConnectionListResAck,
 	Connections,
 	Container,
 	Counts,
@@ -22,6 +23,7 @@ IMPORTS
 	NAS-PDU,
 	NodeID,
 	NodeName,
+	ResetType,
 	SecurityContext,
 	SecurityKey,
 	SetupTransfer,
@@ -42,6 +44,7 @@ FROM TOY-Containers
 	id-Algorithms,
 	id-Areas,
 	id-Cause,
+	id-ConnectionListResAck,
 	id-Connections,
 	id-Container,
 	id-Counts,
@@ -51,6 +54,7 @@ FROM TOY-Containers
 	id-NAS-PDU,
 	id-NodeID,
 	id-NodeName,
+	id-ResetType,
 	id-SecurityContext,
 	id-SecurityKey,
 	id-SetupTransfer,
@@ -142,6 +146,28 @@ NotificationIEs TOY-PROTOCOL-IES ::= {
 	{ ID id-Cause				CRITICALITY ignore	TYPE Cause					PRESENCE optional	}|
 	{ ID id-Tagged				CRITICALITY ignore	TYPE Tagged					PRESENCE optional	}|
 	{ ID id-Connections			CRITICALITY ignore	TYPE Connections			PRESENCE optional	},
+	...
+}
+
+ResetRequest ::= SEQUENCE {
+	protocolIEs		ProtocolIE-Container		{ {ResetRequestIEs} },
+	...
+}
+
+ResetRequestIEs TOY-PROTOCOL-IES ::= {
+	{ ID id-Cause				CRITICALITY ignore	TYPE Cause					PRESENCE mandatory	}|
+	{ ID id-ResetType			CRITICALITY reject	TYPE ResetType				PRESENCE mandatory	},
+	...
+}
+
+ResetResponse ::= SEQUENCE {
+	protocolIEs		ProtocolIE-Container		{ {ResetResponseIEs} },
+	...
+}
+
+ResetResponseIEs TOY-PROTOCOL-IES ::= {
+	{ ID id-ConnectionListResAck	CRITICALITY ignore	TYPE ConnectionListResAck	PRESENCE optional	}|
+	{ ID id-CriticalityDiagnostics	CRITICALITY ignore	TYPE CriticalityDiagnostics	PRESENCE optional	},
 	...
 }
 

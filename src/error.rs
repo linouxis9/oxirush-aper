@@ -27,6 +27,8 @@ pub enum ErrorKind {
     MissingIe,
     /// An IE of the message does not decode.
     UndecodableIe,
+    /// A list has an IE of the criticality `reject` that is not one of its items.
+    UnexpectedIe,
     /// An argument is invalid, such as an MCC of two digits.
     Argument,
     /// The protocol has no such message.
@@ -52,8 +54,25 @@ pub struct ErrorIe {
     /// The criticality: the received one, or that of the specification if the
     /// IE is missing.
     pub criticality: Criticality,
-    /// The index of the IE in the message, or `None` if it is missing.
+    /// The index of the IE in the message, or in the list that holds it. `None` if
+    /// it is missing.
     pub position: Option<usize>,
+    /// The list that holds the IE, or `None` for an IE of the message itself.
+    pub list: Option<ErrorList>,
+}
+
+/// The list that holds the IE of an error. See [`ErrorIe::list`].
+///
+/// Each item of such a list is an IE in a single container, as the E-RABs of
+/// S1AP.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct ErrorList {
+    /// The name that ASN.1 gives the type of the list.
+    pub name: &'static str,
+    /// The IE of the message whose value is the list: its identifier and its
+    /// index in the message. `None` if the list was read without its message.
+    pub ie: Option<(u16, usize)>,
 }
 
 impl ErrorIe {
@@ -64,7 +83,15 @@ impl ErrorIe {
             id,
             criticality,
             position,
+            list: None,
         }
+    }
+
+    /// Adds the list that holds the IE.
+    #[must_use]
+    pub(crate) fn in_list(mut self, name: &'static str, ie: Option<(u16, usize)>) -> Self {
+        self.list = Some(ErrorList { name, ie });
+        self
     }
 }
 
@@ -156,8 +183,8 @@ impl Error {
 
     /// Returns the IE that the error is about.
     ///
-    /// Errors of the kinds `MissingIe` and `UndecodableIe` have one if they
-    /// come from a protocol crate.
+    /// Errors of the kinds `MissingIe`, `UndecodableIe` and `UnexpectedIe` have one
+    /// if they come from a protocol crate.
     pub fn ie(&self) -> Option<ErrorIe> {
         self.0.ie
     }
@@ -404,6 +431,15 @@ impl Error {
     pub fn undecodable_ie(self, message: &str, ie: &str) -> Self {
         self.of(format!("the {ie} of this {message} does not decode"))
             .with_kind(ErrorKind::UndecodableIe)
+    }
+
+    /// Creates the error for a list that has an IE which is not its item.
+    pub(crate) fn unexpected_ie(list: &str, ie: &str) -> Self {
+        let what = format!(
+            "this {list} has the {ie}, which is not one of its items and has the criticality \
+             reject"
+        );
+        Self::new(ErrorKind::UnexpectedIe, what)
     }
 
     /// Says that a JSON value is outside a constraint of the ASN.1 type `name`.

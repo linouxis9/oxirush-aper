@@ -29,6 +29,15 @@ All notable changes to `oxirush-aper` are recorded here.
 - `Encode::room`: the number of octets that `encode` reserves for a value, 64 by default.
   A generated string, a container of IEs and a message return the length of the octets
   that they hold.
+- `from_items()` and `items()` of each type that is a list of single containers of IEs, as
+  `ERABToBeSetupListCtxtSUReq` of S1AP. `from_items` gives each item its identifier and the
+  criticality that the specification assigns it. `items` decodes each item.
+- `Deviation::InList`: `check()` compares the items of each list with what the
+  specification assigns them. It reports an item with another criticality, of another IE or
+  that does not decode, and names the list and the position of the item. The caller wrote
+  the criticality of each item, and `check()` did not say when it was wrong.
+- `ErrorKind::UnexpectedIe`, and `ErrorIe::list` with the list that holds the IE of an
+  error.
 
 ### Changed
 
@@ -68,6 +77,10 @@ All notable changes to `oxirush-aper` are recorded here.
 - **Breaking:** the feature `inspect` takes oxirush-utils 0.6: its trees and paths are the
   types of that version. The text of a refused value is shorter, and says what was
   expected and what was found: `invalid Cause: expected a name, found 0 at /protocol`.
+- `items::<L>()` skips an item of another IE only when its criticality is `ignore` or
+  `notify`. An item of criticality `reject` is an error of the kind `UnexpectedIe`. It
+  skipped each of them.
+- The iterator `Items` has the IE of the item as its parameter, in the place of the list.
 - A reader takes three encodings that it refused, and notes each as a new `Fault`:
   the bitmap of 64 extension additions or fewer with its length in the form of more
   (`SmallLengthAsLarge`, X.691 §11.9.3.4), an extension bit set with no addition

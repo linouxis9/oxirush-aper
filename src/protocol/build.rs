@@ -5,7 +5,7 @@ use alloc::format;
 use alloc::vec::Vec;
 use core::marker::PhantomData;
 
-use super::{Container, Field, Ie, Message, Pdu, Protocol};
+use super::{__ListOfIes, Container, Field, Ie, Message, Pdu, Protocol};
 use crate::{Criticality, Encode, Error, ErrorKind, Octets, Writer};
 
 /// One entry of the IEs of a container, which is the identifier of an IE, its criticality
@@ -17,6 +17,30 @@ pub(super) fn field<P: Protocol, T: Encode>(
 ) -> Result<P::Field<'static>, Error> {
     let octets = crate::encode(value).map(Octets::owned)?;
     Ok(P::Field::__new(id, criticality, octets))
+}
+
+/// The entries of the list of single containers `L` for `items`, each an IE `T` with the
+/// criticality that the list assigns it.
+///
+/// # Errors
+///
+/// An error of the kind `Encode`, which says which item does not encode.
+#[doc(hidden)]
+#[allow(clippy::type_complexity)]
+pub fn __items_of<'a, L: __ListOfIes, T: Ie>(
+    items: impl IntoIterator<Item = T::Value<'a>>,
+) -> Result<Vec<<T::Protocol as Protocol>::Field<'static>>, Error> {
+    let set = L::__ITEMS;
+    let items = items.into_iter().enumerate();
+    let items = items.map(|(index, item)| {
+        field::<T::Protocol, _>(T::ID, set.criticality, &item).map_err(|error| {
+            error.of(format!(
+                "the item {index} of this {} does not encode",
+                set.list
+            ))
+        })
+    });
+    items.collect()
 }
 
 /// The criticality that the object set of `M` assigns to the IE `id`, which the macros

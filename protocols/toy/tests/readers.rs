@@ -356,8 +356,8 @@ fn the_items_of_a_list_are_walked_and_each_is_decoded() -> Result<(), Error> {
     let message: SetupRequest = pdu.decode_value()?;
     let items: Vec<_> = message.items::<ie::Items>().collect::<Result<_, _>>()?;
     assert_eq!(items, [item(1), item(2)]);
-    // A single container of another IE is passed over, and an item that does not decode
-    // is an error, after which the walk goes on.
+    // A single container of another IE that came as `ignore` is passed over, and an item
+    // that does not decode is an error, after which the walk goes on.
     let other = field(11, Criticality::Ignore, &[0x00, 0x05]);
     let spoiled = field(23, Criticality::Reject, &[]);
     let good = ie::Item::field(Criticality::Reject, item(3))?;

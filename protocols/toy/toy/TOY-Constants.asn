@@ -18,6 +18,7 @@ id-Release									ProcedureCode ::= 2
 id-ErrorIndication							ProcedureCode ::= 3
 id-PrivateMessage							ProcedureCode ::= 4
 id-Notification								ProcedureCode ::= 5
+id-Reset									ProcedureCode ::= 6
 
 maxPrivateIEs								INTEGER ::= 65535
 maxProtocolExtensions						INTEGER ::= 65535
@@ -53,5 +54,8 @@ id-ExtensionIndex							ProtocolIE-ID ::= 40
 id-ExtendedCause							ProtocolIE-ID ::= 41
 id-Tagged									ProtocolIE-ID ::= 42
 id-Connections								ProtocolIE-ID ::= 43
+id-ResetType								ProtocolIE-ID ::= 44
+id-ConnectionListResAck						ProtocolIE-ID ::= 45
+id-ConnectionItem							ProtocolIE-ID ::= 46
 
 END

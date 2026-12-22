@@ -1521,7 +1521,10 @@ impl Bindings {
                     out,
                     "{inline}fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {{"
                 )?;
-                let value = self.decode(kind, &|result| format!("{result}?"))?;
+                let value = match holds_ies(name, kind) {
+                    true => "oxirush_aper::protocol::__read_items::<Self, _>(reader)?".to_string(),
+                    false => self.decode(kind, &|result| format!("{result}?"))?,
+                };
                 writeln!(out, "Ok(Self({value}))")?;
                 writeln!(out, "}} }}")?;
                 writeln!(out, "impl Encode for {named} {{")?;
@@ -2095,6 +2098,14 @@ impl Bindings {
         }
         Ok(())
     }
+}
+
+/// Whether the type `name`, of a kind, is a list of single containers: a list of IEs that
+/// is not the container of a message. The registry has the IE of its items.
+fn holds_ies(name: &str, kind: &Kind) -> bool {
+    let of_ies = matches!(kind, Kind::List { of, .. }
+        if matches!(&**of, Kind::Named(of) if of == "ProtocolIEField"));
+    of_ies && name != "ProtocolIEContainer"
 }
 
 /// What a type is in ASN.1, as the first line of its documentation says it:

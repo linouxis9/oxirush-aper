@@ -140,6 +140,9 @@ pub struct Protocol {
     /// The identifiers of the IEs whose type holds a key: an error shows nothing of what a
     /// tree writes for one.
     pub keys: &'static [u16],
+    /// The object set of the items of each list of single containers, by the name of its
+    /// type in the bindings.
+    pub lists: &'static [(&'static str, &'static crate::protocol::__ItemSet)],
     /// The transfers of protocol IEs, each with its object set.
     pub transfers: &'static [Transfer],
     /// The identifier of the IE of a name, however the name is written: the protocol

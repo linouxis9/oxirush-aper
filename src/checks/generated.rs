@@ -248,12 +248,37 @@ impl Made<'_, '_> {
             Some(typed) => self.row((typed.row)(), depth),
             None => self.ie(id, depth).unwrap_or(Value::Null),
         };
-        let assigned = (protocol.item_criticalities.iter()).any(|(item, _)| *item == id);
+        let assigned = self.assigned(id).is_some();
         let criticality = match extended.is_none() && assigned {
             true => None,
             false => Some(self.criticality()),
         };
         entry(self.name(id), value, criticality)
+    }
+
+    /// The criticality that a tree gives the IE `id` in a single container.
+    fn assigned(&self, id: u16) -> Option<Criticality> {
+        let mut items = self.protocol.item_criticalities.iter();
+        let (_, assigned) = items.find(|(item, _)| *item == id)?;
+        Some(*assigned)
+    }
+
+    /// The items of a list of single containers, as its object set has them.
+    fn items(&mut self, set: &crate::protocol::__ItemSet, depth: usize) -> Value {
+        let count = match depth > DEPTH {
+            true => set.size.0,
+            false => self.choices.size(set.size.0, set.size.1, 4),
+        };
+        // The criticality is written where the tree does not give the one of this list.
+        let criticality = match self.assigned(set.id) {
+            Some(assigned) if assigned == set.criticality => None,
+            _ => Some(set.criticality),
+        };
+        let items = (0..count).map(|_| {
+            let value = self.ie(set.id, depth + 1).unwrap_or(Value::Null);
+            entry(self.name(set.id), value, criticality)
+        });
+        Value::Array(items.collect())
     }
 
     /// The value of the IE `id`, or what its octets contain for an IE of octets that
@@ -287,6 +312,9 @@ impl Made<'_, '_> {
     fn row(&mut self, row: usize, depth: usize) -> Value {
         let protocol = self.protocol;
         let ty = &protocol.schema[row];
+        if let Some((_, set)) = protocol.lists.iter().find(|(name, _)| *name == ty.rust) {
+            return self.items(set, depth);
+        }
         match &ty.kind {
             Kind::Sequence { names, members, .. } => {
                 let transfer = protocol

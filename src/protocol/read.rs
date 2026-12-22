@@ -2,10 +2,14 @@
 //! the IEs of a value that is decoded, which decodes the IEs that are asked for alone.
 
 use alloc::borrow::Cow;
+use alloc::vec::Vec;
 use core::marker::PhantomData;
 
-use super::errors::{__undecodable_ie, __wrong_message};
-use super::{Container, Direction, Field, Ie, InProtocol, List, Message, Pdu, Protocol};
+use super::errors::{__undecodable_ie, __wrong_message, item_error};
+use super::{
+    __ItemSet, __ListOfIes, Container, Direction, Field, Ie, InProtocol, List, Message, Pdu,
+    Protocol,
+};
 use crate::{Criticality, Decode, Error, Reader};
 
 /// What a container's IEs are read from: the octets of the message of a PDU, which are
@@ -87,19 +91,19 @@ impl<'s, P: Protocol> Source<'s, P> {
 
     /// The items of the first occurrence of the list `L`, each decoded as the IE of its
     /// single container: nothing when the container has no such list.
-    pub fn items<L: List<Protocol = P>>(self) -> Items<'s, L> {
+    pub fn items<L: List<Protocol = P>>(self) -> Items<'s, L::Item> {
         let message = self.message;
         let state = match self.ies_entries::<L>() {
             None => State::Done,
             Some(Err(error)) => State::Failed(Some(error)),
-            Some(Ok(entry)) => match Walking::of(entry, message, L::__SIZE) {
+            Some(Ok(entry)) => match Walking::of(entry, message, L::__ITEMS) {
                 Ok(walking) => State::Walking(walking),
                 Err(error) => State::Failed(Some(error)),
             },
         };
         Items {
             state,
-            list: PhantomData,
+            ie: PhantomData,
         }
     }
 
@@ -149,7 +153,7 @@ pub(super) enum Value<'s> {
 impl<'s> Value<'s> {
     /// The octets of the value: borrowed when they are in one piece, and gathered from
     /// their fragments otherwise, by the read that the walk made of the IE.
-    fn octets<P: Protocol>(&self) -> Result<Cow<'s, [u8]>, Error> {
+    pub(super) fn octets<P: Protocol>(&self) -> Result<Cow<'s, [u8]>, Error> {
         match self {
             Value::Whole(octets) => Ok(Cow::Borrowed(octets)),
             Value::Fragmented(field) => {
@@ -287,7 +291,7 @@ pub fn __usual_pdu(octets: &[u8]) -> Option<(Direction, u8, Criticality, &[u8])>
 /// The next IE of the octets of a container, which starts on the octet `at`: its
 /// identifier, its criticality, its value and the octet after it.
 #[inline(always)]
-fn field<'s, P: Protocol>(
+pub(super) fn field<'s, P: Protocol>(
     octets: &'s [u8],
     at: usize,
 ) -> Result<(u16, Criticality, Value<'s>, usize), Error> {
@@ -469,19 +473,35 @@ impl<'s, T: Ie> Iterator for Ies<'s, T> {
     }
 }
 
-/// The items of a list of single containers: `items::<L>()` of a PDU or of a message.
-/// Each item is the IE of its single container, decoded as the type of `L::Item`; a single
-/// container of another IE is passed over. The list is read as the iterator goes, and is
-/// not built: octets that are no such list are an error of the kind `UndecodableIe` of
-/// the list, which is the last item.
-pub struct Items<'s, L: List> {
-    state: State<'s, L::Protocol>,
-    list: PhantomData<L>,
+/// An iterator over the items of a list of single containers, each decoded as the IE `T`.
+///
+/// `items()` of the type of a list and `items::<L>()` of a PDU or of a message create it.
+/// The second reads the octets of the list and does not build the list.
+///
+/// An item of another IE is skipped when its criticality is `ignore` or `notify`, as clause
+/// 10.3.4.2 of TS 36.413 says. `check()` of a PDU reports it.
+///
+/// # Errors
+///
+/// - `UnexpectedIe` for an item of another IE whose criticality is `reject`. The iterator
+///   goes on after it.
+/// - `UndecodableIe` for an item that does not decode. The iterator goes on after it.
+/// - `UndecodableIe`, with the IE of the list, for octets that are no list. The iterator
+///   ends after it.
+pub struct Items<'s, T: Ie> {
+    state: State<'s, T::Protocol>,
+    ie: PhantomData<T>,
 }
 
 /// Where the items of a list are.
 enum State<'s, P: Protocol> {
+    /// The octets of the list.
     Walking(Walking<'s, P>),
+    /// The IEs of a list that is decoded, and the name that ASN.1 gives its type.
+    Decoded(
+        &'static str,
+        core::iter::Enumerate<core::slice::Iter<'s, P::Field<'s>>>,
+    ),
     Failed(Option<Error>),
     Done,
 }
@@ -490,6 +510,8 @@ enum State<'s, P: Protocol> {
 /// errors name, where the next item is, and how many are left.
 struct Walking<'s, P: Protocol> {
     list: __Entry<'s, P>,
+    /// The name that ASN.1 gives the type of the list.
+    name: &'static str,
     octets: Cow<'s, [u8]>,
     message: &'static str,
     at: usize,
@@ -498,23 +520,24 @@ struct Walking<'s, P: Protocol> {
 }
 
 impl<'s, P: Protocol> Walking<'s, P> {
-    /// The list of the IE `list`, whose size is in `size`: its count is read.
+    /// The list of the IE `list`, whose items and size are in `set`: its count is read.
     fn of(
         list: __Entry<'s, P>,
         message: &'static str,
-        size: (usize, usize),
+        set: &'static __ItemSet,
     ) -> Result<Self, Error> {
         let octets = match list.value.octets::<P>() {
             Ok(octets) => octets,
             Err(error) => return Err(list.undecodable(error, message)),
         };
         let mut reader = Reader::new(&octets);
-        match reader.size(size.0, size.1) {
+        match reader.size(set.size.0, set.size.1) {
             Ok(left) => {
                 // An item starts on an octet: its identifier is octet-aligned.
                 let at = reader.position().div_ceil(8);
                 Ok(Self {
                     list,
+                    name: set.list,
                     octets,
                     message,
                     at,
@@ -533,18 +556,6 @@ impl<'s, P: Protocol> Walking<'s, P> {
         self.index += 1;
         self.index - 1
     }
-
-    /// `error` is why the item at `index` does not decode as the IE `id`.
-    fn item_undecodable(
-        &self,
-        error: Error,
-        id: u16,
-        criticality: Criticality,
-        index: usize,
-    ) -> Error {
-        let list = super::ie_name::<P>(self.list.id);
-        __undecodable_ie::<P>(error, &list, id, criticality, index)
-    }
 }
 
 impl<'s, P: Protocol> __Entry<'s, P> {
@@ -555,66 +566,77 @@ impl<'s, P: Protocol> __Entry<'s, P> {
     }
 }
 
-impl<'s, L: List> Iterator for Items<'s, L> {
-    type Item = Result<<L::Item as Ie>::Value<'s>, Error>;
+impl<'s, T: Ie> Iterator for Items<'s, T> {
+    type Item = Result<T::Value<'s>, Error>;
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
-            let walking = match &mut self.state {
-                State::Walking(walking) => walking,
-                State::Failed(error) => return error.take().map(Err),
+            // The next item: its value, decoded as the type of `T` when it is that IE, then
+            // its identifier, its criticality and its position, with the list for an error.
+            let (value, item, name, ie) = match &mut self.state {
                 State::Done => return None,
+                State::Failed(error) => return error.take().map(Err),
+                State::Decoded(name, fields) => {
+                    let (index, field) = fields.next()?;
+                    let (id, criticality) = (field.id(), field.criticality());
+                    let value = (id == T::ID).then(|| crate::decode(field.value().as_slice()));
+                    (value, (id, criticality, index), *name, None)
+                }
+                State::Walking(walking) => {
+                    if walking.left == 0 {
+                        // Octets after the last item trail, and are not read (X.691
+                        // §11.1.4).
+                        self.state = State::Done;
+                        return None;
+                    }
+                    // The single container is read as an IE of a message is.
+                    let read = match &walking.octets {
+                        Cow::Borrowed(octets) => {
+                            let octets: &'s [u8] = octets;
+                            field::<T::Protocol>(octets, walking.at).map(
+                                |(id, criticality, value, next)| {
+                                    let value = (id == T::ID).then(|| match value {
+                                        Value::Whole(value) => crate::decode(value),
+                                        value => value
+                                            .octets::<T::Protocol>()
+                                            .and_then(|octets| T::__owned(&octets)),
+                                    });
+                                    (value, id, criticality, next)
+                                },
+                            )
+                        }
+                        Cow::Owned(octets) => field::<T::Protocol>(octets, walking.at).map(
+                            |(id, criticality, value, next)| {
+                                let value = (id == T::ID).then(|| {
+                                    let octets = value.octets::<T::Protocol>();
+                                    octets.and_then(|octets| T::__owned(&octets))
+                                });
+                                (value, id, criticality, next)
+                            },
+                        ),
+                    };
+                    match read {
+                        Ok((value, id, criticality, next)) => {
+                            let index = walking.advance(next - walking.at);
+                            let ie = (walking.list.id, walking.list.position);
+                            (value, (id, criticality, index), walking.name, Some(ie))
+                        }
+                        Err(error) => {
+                            let error = walking.list.undecodable(error, walking.message);
+                            self.state = State::Done;
+                            return Some(Err(error));
+                        }
+                    }
+                }
             };
-            if walking.left == 0 {
-                // Octets after the last item trail, and are not read (X.691 §11.1.4).
-                self.state = State::Done;
-                continue;
-            }
-            // The single container of the next item: its IE and its value, decoded as the
-            // type of the item when it is that IE, and the octet after it, read as the IEs
-            // of a message are.
-            let read = match &walking.octets {
-                Cow::Borrowed(octets) => {
-                    let octets: &'s [u8] = octets;
-                    field::<L::Protocol>(octets, walking.at).map(
-                        |(id, criticality, value, next)| {
-                            let value = (id == L::Item::ID).then(|| match value {
-                                Value::Whole(value) => crate::decode(value),
-                                value => value
-                                    .octets::<L::Protocol>()
-                                    .and_then(|octets| L::Item::__owned(&octets)),
-                            });
-                            (value, id, criticality, next)
-                        },
-                    )
-                }
-                Cow::Owned(octets) => field::<L::Protocol>(octets, walking.at).map(
-                    |(id, criticality, value, next)| {
-                        let value = (id == L::Item::ID).then(|| {
-                            let octets = value.octets::<L::Protocol>();
-                            octets.and_then(|octets| L::Item::__owned(&octets))
-                        });
-                        (value, id, criticality, next)
-                    },
-                ),
+            let error = match value {
+                Some(Ok(value)) => return Some(Ok(value)),
+                Some(Err(error)) => Some(error),
+                None if item.1 == Criticality::Reject => None,
+                // Another IE, which the receiver ignores.
+                None => continue,
             };
-            let read = read.map(|(value, id, criticality, next)| {
-                let index = walking.advance(next - walking.at);
-                value.map(|value| (value, id, criticality, index))
-            });
-            match read {
-                // The single container of another IE.
-                Ok(None) => {}
-                Ok(Some((Ok(value), ..))) => return Some(Ok(value)),
-                Ok(Some((Err(error), id, criticality, index))) => {
-                    return Some(Err(walking.item_undecodable(error, id, criticality, index)));
-                }
-                Err(error) => {
-                    let error = walking.list.undecodable(error, walking.message);
-                    self.state = State::Failed(None);
-                    return Some(Err(error));
-                }
-            }
+            return Some(Err(item_error::<T::Protocol>(name, ie, item, error)));
         }
     }
 }
@@ -625,8 +647,48 @@ impl<'s, L: List> Iterator for Items<'s, L> {
 pub fn items_of_fields<'s, L: List>(
     message: &'static str,
     fields: &'s [<L::Protocol as Protocol>::Field<'s>],
-) -> Items<'s, L> {
+) -> Items<'s, L::Item> {
     Source::__of_fields(message, fields).items::<L>()
+}
+
+/// The items of the list `L`, whose entries are `fields`, each an IE `T`.
+#[doc(hidden)]
+pub fn __items_of_list<'s, L: __ListOfIes, T: Ie>(
+    fields: &'s [<T::Protocol as Protocol>::Field<'s>],
+) -> Items<'s, T> {
+    Items {
+        state: State::Decoded(L::__ITEMS.list, fields.iter().enumerate()),
+        ie: PhantomData,
+    }
+}
+
+/// For the bindings: the entries of the list of single containers `L`.
+#[doc(hidden)]
+pub fn __read_items<'a, L: __ListOfIes, F: Field<'a>>(
+    reader: &mut Reader<'a>,
+) -> Result<Vec<F>, Error> {
+    let set = L::__ITEMS;
+    let count = reader.size(set.size.0, set.size.1)?;
+    reader.holds(set, count);
+    let mut list = reader.list(count);
+    for _ in 0..count {
+        // An item starts on an octet.
+        reader.align();
+        list.push(read_field(reader)?);
+    }
+    Ok(list)
+}
+
+/// The IE that starts at the octet where `reader` is.
+#[inline(always)]
+pub(super) fn read_field<'a, F: Field<'a>>(reader: &mut Reader<'a>) -> Result<F, Error> {
+    match usual(reader.rest()) {
+        Some((id, criticality, value, rest)) => {
+            reader.go_to(rest);
+            Ok(F::__new(id, criticality, value.into()))
+        }
+        None => F::decode(reader),
+    }
 }
 
 /// For the macro that extracts IEs: that the IEs are read from a `N`, or from a PDU that

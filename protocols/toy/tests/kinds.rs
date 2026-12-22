@@ -27,11 +27,12 @@ fn an_outcome_answers_the_initiating_message_of_its_procedure() {
     assert_eq!(SETUP, Some(Kind::SetupRequest));
     assert_eq!(Kind::SetupResponse.initiating(), Some(Kind::SetupRequest));
     assert_eq!(Kind::SetupFailure.initiating(), Some(Kind::SetupRequest));
+    assert_eq!(Kind::ResetResponse.initiating(), Some(Kind::ResetRequest));
 }
 
 #[test]
 fn an_initiating_message_answers_none() {
-    // SETUP has both outcomes, and RELEASE, ERROR INDICATION, the private message and
+    // SETUP has both outcomes, RESET has one, and RELEASE, ERROR INDICATION, the private message and
     // NOTIFICATION have none.
     for kind in [
         Kind::SetupRequest,
@@ -39,6 +40,7 @@ fn an_initiating_message_answers_none() {
         Kind::ErrorIndication,
         Kind::PrivateMessage,
         Kind::Notification,
+        Kind::ResetRequest,
     ] {
         assert_eq!(kind.initiating(), None, "{kind:?}");
     }

@@ -66,6 +66,17 @@ fn messages() -> Vec<(&'static str, Value)> {
             "Notification",
             tree!({"message": "Notification", "ies": [{"UE-IDs": {"uE-Core-ID": 3}}]}),
         ),
+        (
+            "ResetRequest",
+            tree!({"message": "ResetRequest", "ies": [
+                {"Cause": {"misc": "unspecified"}},
+                {"ResetType": {"all": "reset-all"}},
+            ]}),
+        ),
+        (
+            "ResetResponse",
+            tree!({"message": "ResetResponse", "ies": []}),
+        ),
     ]
 }
 
@@ -165,6 +176,25 @@ fn vectors() -> Vec<(&'static str, Value)> {
             tree!({"message": "Notification", "ies": [
                 {"UE-IDs": {"uE-ID-pair": {"uE-Core-ID": 1, "uE-RAN-ID": 2}}},
                 {"Cause": {"misc": "control-processing-overload"}},
+            ]}),
+        ),
+        (
+            "ResetRequest/part",
+            tree!({"message": "ResetRequest", "ies": [
+                {"Cause": {"misc": "unspecified"}},
+                {"ResetType": {"partOfInterface": [
+                    {"ConnectionItem": {"uE-Core-ID": 1, "uE-RAN-ID": 2}, "criticality": "reject"},
+                    {"ConnectionItem": {"uE-RAN-ID": 3}, "criticality": "reject"},
+                ]}},
+            ]}),
+        ),
+        (
+            "ResetResponse/every-ie",
+            tree!({"message": "ResetResponse", "ies": [
+                {"ConnectionListResAck": [
+                    {"ConnectionItem": {"uE-Core-ID": 1, "uE-RAN-ID": 2}, "criticality": "ignore"},
+                ]},
+                {"CriticalityDiagnostics": {"procedureCode": 6}},
             ]}),
         ),
         (

@@ -2,13 +2,15 @@
 //! compared with the object set that the ASN.1 gives the message. The protocol crates give
 //! each as a method of their PDU.
 
+use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use super::errors::__undecodable_ie;
-use super::read::usual;
+use super::errors::{__undecodable_ie, item_error};
+use super::read::{field, read_field};
 use super::{Direction, Field, Message, Pdu, Protocol, Transfer, object_set};
-use crate::check::{Compared, Deviation, LARGEST_SET, Wrong};
+use crate::check::{Compared, Deviation, LARGEST_SET};
+use crate::reader::Held;
 use crate::{
     Criticality, Decode, Encode, Error, ErrorKind, Faults, Octets, Presence, Reader, Writer,
 };
@@ -53,14 +55,7 @@ fn read_message<'o, P: Protocol, T>(
         let mut ies = start(&reader, count);
         for _ in 0..count {
             // Each IE starts on an octet, as the count before it ends on one.
-            let ie = match usual(reader.rest()) {
-                Some((id, criticality, value, rest)) => {
-                    reader.go_to(rest);
-                    P::Field::__new(id, criticality, value.into())
-                }
-                None => P::Field::decode(&mut reader)?,
-            };
-            each(&mut ies, ie);
+            each(&mut ies, read_field(&mut reader)?);
         }
         Ok::<_, Error>(ies)
     })();
@@ -227,6 +222,7 @@ pub fn holds_ie_of_key<P: Protocol>(octets: &[u8]) -> bool {
 /// | `UndecodableIe` | An IE of the object set whose value does not decode as its type |
 /// | `OutsideRoot` | An IE whose value is of a later version of its type: outside the root of an extensible constraint |
 /// | `NotCanonical` | What is written in another form than the one that ITU-T X.691 gives it |
+/// | `InList` | One of these for an item of a list of single containers, which an IE has as its value or in it: an E-RAB of S1AP that has another identifier or another criticality than the list assigns, or whose value does not decode |
 /// | `ExtensionAdditions` | What a later version of the type of the message adds after its IEs |
 /// | `UnknownProcedure` | A procedure that the specification does not have in the direction of the PDU |
 ///
@@ -251,9 +247,9 @@ pub fn holds_ie_of_key<P: Protocol>(octets: &[u8]) -> bool {
 ///
 /// - a conditional IE, which is reported neither when it is missing nor when it is there:
 ///   its condition is in the prose of the specification;
-/// - the IEs that a value holds, in a list, in a transfer or in an extension container:
-///   the value of an IE of the message is decoded as its type, and what it holds as octets
-///   is not. [`check_transfer`] compares a transfer of protocol IEs with its object set;
+/// - the IEs that a value holds in a transfer or in an extension container: the value of
+///   an IE of the message is decoded as its type, and what it holds as octets is not.
+///   [`check_transfer`] compares a transfer of protocol IEs with its object set;
 /// - the IEs of a private message, which has no object set: the criticality of its PDU
 ///   alone is compared;
 /// - the message of a procedure that the specification does not have in that direction,
@@ -387,20 +383,32 @@ fn container_deviations<P: Protocol>(
     if octets.is_empty() {
         return Err(Error::new(ErrorKind::Decode, "there are no octets"));
     }
-    // What a later version of the type adds after the container, after the IEs.
-    let added = |additions: Option<usize>| {
-        additions.map(|at| Deviation::ExtensionAdditions { bit: 8 * at })
+    let additions = match values {
+        true => value_deviations(name, set, octets, found)?,
+        false => {
+            let mut compared = Compared::new(set, found);
+            let none = |_: &Reader<'_>, _| ();
+            let read = read_message::<P, _>(octets, false, none, |(), ie| {
+                compared.ie(ie.id(), ie.criticality());
+            })?;
+            compared.end();
+            read.additions
+        }
     };
-    if !values {
-        let mut compared = Compared::new(set, found);
-        let none = |_: &Reader<'_>, _| ();
-        let read = read_message::<P, _>(octets, false, none, |(), ie| {
-            compared.ie(ie.id(), ie.criticality());
-        })?;
-        compared.end();
-        found.extend(added(read.additions));
-        return Ok(());
-    }
+    // What a later version of the type adds after the container, after the IEs.
+    found.extend(additions.map(|at| Deviation::ExtensionAdditions { bit: 8 * at }));
+    Ok(())
+}
+
+/// What the IEs of a container deviate in, with the value of each: see
+/// [`container_deviations`]. Its value is the octet at which the extension additions after
+/// the container start.
+fn value_deviations<P: Protocol>(
+    name: &'static str,
+    set: &'static [(u16, Criticality, Presence)],
+    octets: &[u8],
+    found: &mut Vec<Deviation<P>>,
+) -> Result<Option<usize>, Error> {
     let Read {
         ies,
         faults,
@@ -416,30 +424,129 @@ fn container_deviations<P: Protocol>(
     // extracts it says it, or what of it is outside the root of an extensible constraint.
     // And what of its encoding is in another form than the one of X.691.
     let mut compared = Compared::new(set, found);
+    let mut lists = __Lists::default();
     for (position, ie) in ies.iter().enumerate() {
         let (id, criticality) = (ie.id(), ie.criticality());
         if !compared.ie(id, criticality) {
             continue;
         }
-        match P::__decodes(id, ie.value()) {
-            None => {}
-            Some(Ok((outside, faults))) => {
-                compared.value(outside.map(Wrong::OutsideRoot), faults);
-            }
-            Some(Err(error)) => {
-                let error = __undecodable_ie::<P>(error, name, id, criticality, position);
-                compared.value(Some(Wrong::Undecodable(error)), Faults::default());
-            }
-        }
+        let about = (id, criticality, position);
+        value_checked(about, ie.value(), &mut lists, compared.found, |error| {
+            __undecodable_ie::<P>(error, name, id, criticality, position)
+        });
     }
     compared.end();
-    found.extend(added(additions));
-    Ok(())
+    Ok(additions)
 }
+
+/// Adds to `found` what is wrong with `octets`, the value of the IE `ie`, which has an
+/// identifier, a criticality and a position. `undecodable` makes the error of a value that
+/// does not decode, and `lists` is empty before and after.
+fn value_checked<P: Protocol>(
+    ie: (u16, Criticality, usize),
+    octets: &[u8],
+    lists: &mut __Lists,
+    found: &mut Vec<Deviation<P>>,
+    undecodable: impl FnOnce(Error) -> Error,
+) {
+    let (id, criticality, position) = ie;
+    let named = || super::name::<P>(id).unwrap_or_default();
+    match P::__decodes(id, octets, lists) {
+        None => {}
+        Some(Ok((outside, faults))) => {
+            if let Some(error) = outside {
+                found.push(Deviation::OutsideRoot {
+                    id,
+                    name: named(),
+                    position,
+                    criticality,
+                    error,
+                });
+            }
+            found.extend(faults.iter().map(|noted| Deviation::NotCanonical {
+                ie: Some((id, named(), position)),
+                fault: noted.fault,
+                bit: noted.bit,
+            }));
+            for list in core::mem::take(&mut lists.0) {
+                list_deviations(octets, list, (id, position), found);
+            }
+        }
+        Some(Err(error)) => {
+            lists.0.clear();
+            found.push(Deviation::UndecodableIe {
+                id,
+                name: named(),
+                position,
+                criticality,
+                error: undecodable(error),
+            });
+        }
+    }
+}
+
+/// Adds to `found` what the items of a list of single containers deviate in from the
+/// object set of the list, each as `InList`. The list is in `octets`, the value of the IE
+/// of an identifier and a position.
+fn list_deviations<P: Protocol>(
+    octets: &[u8],
+    Held { list, at, count }: Held,
+    ie: (u16, usize),
+    found: &mut Vec<Deviation<P>>,
+) {
+    let (mut items, mut lists) = (Vec::new(), __Lists::default());
+    let mut at = at;
+    for position in 0..count {
+        // The value was decoded, and each of its items was read.
+        let Ok((id, criticality, value, next)) = field::<P>(octets, at) else {
+            break;
+        };
+        at = next;
+        let name = super::name::<P>(id);
+        if id != list.id {
+            items.push(Deviation::UnexpectedIe {
+                id,
+                name,
+                position,
+                criticality,
+            });
+            continue;
+        }
+        if criticality != list.criticality {
+            items.push(Deviation::IeCriticality {
+                id,
+                name: name.unwrap_or_default(),
+                position,
+                criticality,
+                assigned: list.criticality,
+            });
+        }
+        let Ok(value) = value.octets::<P>() else {
+            break;
+        };
+        let item = (id, criticality, position);
+        value_checked(item, &value, &mut lists, &mut items, |error| {
+            item_error::<P>(list.list, Some(ie), item, Some(error))
+        });
+    }
+    let (id, position) = ie;
+    let ie = Some((id, super::name::<P>(id).unwrap_or_default(), position));
+    found.extend(items.into_iter().map(|item| Deviation::InList {
+        list: list.list,
+        ie,
+        item: Box::new(item),
+    }));
+}
+
+/// The lists of single containers in a value, as a reader found them.
+#[doc(hidden)]
+#[derive(Default)]
+pub struct __Lists(pub(crate) Vec<Held>);
 
 /// What `octets`, the value of an IE of the type `T`, deviate in: the error of an encoding
 /// that refuses a value outside the root of an extensible constraint, and what is in
-/// another form than the one of X.691.
+/// another form than the one of X.691. The lists of single containers in the value are
+/// added to `lists`.
 ///
 /// # Errors
 ///
@@ -447,8 +554,10 @@ fn container_deviations<P: Protocol>(
 #[doc(hidden)]
 pub fn __deviating<'a, T: Decode<'a> + Encode>(
     octets: &'a [u8],
+    lists: &'a mut __Lists,
 ) -> Result<(Option<Error>, Faults), Error> {
-    let (value, faults, later) = crate::decode_noting::<T>(octets)?;
+    let reader = Reader::noting_lists(octets, &mut lists.0);
+    let (value, faults, later) = crate::decode_noting::<T>(octets, reader)?;
     // Only a value that was read in the extension form is outside a root.
     let outside = match later {
         true => crate::encode_strict(&value).err(),
@@ -738,14 +847,15 @@ macro_rules! __pdu {
                 self.ies::<T>().next()
             }
 
-            /// The items of the list `L` in the message of this PDU, a list of single
-            /// containers, each decoded as the IE of its single container, from the first
-            /// occurrence of `L`: the list is walked where it is, and not built. Nothing when
-            /// the message has no such list, which [`ie`](Self::ie) tells.
+            /// Iterates over the items of the first list `L` in the message of this PDU.
+            ///
+            /// Each item is read in the octets of the PDU, and the list is not built. The
+            /// iterator is empty when the message has no such list. An item of another IE is
+            /// skipped, or is an error when its criticality is `reject`.
             #[inline]
             pub fn items<L: $crate::protocol::List<Protocol = crate::$protocol>>(
                 &self,
-            ) -> $crate::protocol::Items<'_, L> {
+            ) -> $crate::protocol::Items<'_, L::Item> {
                 $crate::protocol::Source::__of_pdu(self).items::<L>()
             }
 

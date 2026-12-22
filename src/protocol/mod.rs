@@ -57,16 +57,15 @@ mod macros;
 mod pdu;
 mod read;
 
-pub use build::{__Message, __message_of_protocol_ies, __set_ie};
-pub(crate) use errors::ie_name;
+pub use build::{__Message, __items_of, __message_of_protocol_ies, __set_ie};
 pub use errors::{__missing_ie, __undecodable_ie, __wrong_message};
 pub use pdu::{
-    __deviating, check, check_structure, check_transfer, check_transfer_structure, holds_ie_of_key,
-    holds_key, message_octets, of_message, protocol_ies, set_protocol_ies,
+    __Lists, __deviating, check, check_structure, check_transfer, check_transfer_structure,
+    holds_ie_of_key, holds_key, message_octets, of_message, protocol_ies, set_protocol_ies,
 };
 pub use read::{
-    __Entry, __Holds, __Source, __Walk, __pdu_holds, __usual_pdu, Ies, Items, Source,
-    items_of_fields,
+    __Entry, __Holds, __Source, __Walk, __items_of_list, __pdu_holds, __read_items, __usual_pdu,
+    Ies, Items, Source, items_of_fields,
 };
 
 use crate::check::Diagnostics;
@@ -274,15 +273,23 @@ pub trait Protocol: Diagnostics + Copy + core::fmt::Debug + 'static {
     /// The identifiers of the IEs whose type holds a key.
     #[doc(hidden)]
     const __KEY_IES: &'static [u16];
-    /// Whether `octets`, the value of the IE `id`, decode as the type that the registry
-    /// gives the IE: the error of the codec when they do not, and `None` for an
-    /// identifier that has no one type. A value that decodes may be outside the root of
-    /// an extensible constraint of its type, which is the error of an encoding that
-    /// refuses it, and it has what of its encoding is in another form than the one of
-    /// X.691.
+    /// Decodes `octets` as the type of the IE `id`, and tells what is wrong with them.
+    ///
+    /// `None` is for an identifier that has no one type. `Err` is the error of the codec
+    /// for octets that do not decode. A value that decodes comes with two notes:
+    ///
+    /// - the error of an encoding that refuses a value outside the root of an extensible
+    ///   constraint;
+    /// - what of its encoding has another form than the one of X.691.
+    ///
+    /// The lists of single containers in the value are added to `lists`.
     #[doc(hidden)]
     #[allow(clippy::type_complexity)]
-    fn __decodes(id: u16, octets: &[u8]) -> Option<Result<(Option<Error>, Faults), Error>>;
+    fn __decodes<'a>(
+        id: u16,
+        octets: &'a [u8],
+        lists: &'a mut __Lists,
+    ) -> Option<Result<(Option<Error>, Faults), Error>>;
 }
 
 /// A message of a protocol, as its ASN.1 has it: the direction and the procedure code of
@@ -570,14 +577,39 @@ pub trait Ie: Copy + core::fmt::Debug + 'static {
 
 /// An IE whose value is a list of single containers, each of which holds one IE, its
 /// item: as `E-RABToBeSetupListCtxtSUReq` of S1AP, whose items are each an
-/// `E-RABToBeSetupItemCtxtSUReq`. The registry declares it, with the size that the list
-/// has.
+/// `E-RABToBeSetupItemCtxtSUReq`. The registry declares it.
+///
+/// The type of the list has `from_items`, which makes it of its items, and `items`, which
+/// reads them.
 pub trait List: Ie {
     /// The IE of each item.
     type Item: Ie<Protocol = Self::Protocol>;
-    /// The size constraint of the list: how many items it has, at least and at most.
+    /// The object set of the items, and the size of the list.
     #[doc(hidden)]
-    const __SIZE: (usize, usize);
+    const __ITEMS: &'static __ItemSet;
+}
+
+/// A type of the bindings that is a list of single containers. The registry implements it
+/// for each.
+#[doc(hidden)]
+pub trait __ListOfIes {
+    /// The object set of its items, and its size.
+    const __ITEMS: &'static __ItemSet;
+}
+
+/// The object set of the items of a list of single containers, which has one IE, and the
+/// size of the list.
+#[doc(hidden)]
+#[derive(Debug, PartialEq, Eq)]
+pub struct __ItemSet {
+    /// The name that ASN.1 gives the type of the list.
+    pub list: &'static str,
+    /// The identifier of the IE.
+    pub id: u16,
+    /// The criticality that the set assigns to the IE.
+    pub criticality: Criticality,
+    /// How many items the list has, at least and at most.
+    pub size: (usize, usize),
 }
 
 /// For the marker types of the IEs: `into_owned()` of a value whose type borrows nothing,

@@ -7,6 +7,7 @@ oxirush_aper::__procedures! {
     3 ErrorIndication ignore { InitiatingMessage ErrorIndication "ErrorIndication" [10 ignore optional, 11 ignore optional, 15 ignore optional, 16 ignore optional]; }
     4 PrivateMessage ignore { InitiatingMessage PrivateMessage "PrivateMessage"; }
     5 Notification ignore { InitiatingMessage Notification "Notification" [12 reject mandatory, 15 ignore optional, 42 ignore optional, 43 ignore optional]; }
+    6 Reset reject { InitiatingMessage ResetRequest "ResetRequest" [15 ignore mandatory, 44 reject mandatory]; SuccessfulOutcome ResetResponse "ResetResponse" [45 ignore optional, 16 ignore optional]; }
 }
 oxirush_aper::__ies! {
     protocol Toy "TOY";
@@ -35,9 +36,15 @@ oxirush_aper::__ies! {
     41 ignore "ExtendedCause" crate::toy::ExtendedCause => ExtendedCause;
     42 "Tagged" crate::toy::Tagged => Tagged;
     43 "Connections" crate::toy::Connections => Connections;
+    44 "ResetType" crate::toy::ResetType<'a> => ResetType;
+    45 "ConnectionListResAck" crate::toy::ConnectionListResAck<'a> => ConnectionListResAck;
+    46 "ConnectionItem" crate::toy::ConnectionItem => ConnectionItem;
 }
 oxirush_aper::__lists! {
-    Items Item 1 16;
+    bindings toy;
+    ConnectionListRes ConnectionItem crate::toy::ConnectionItem, reject 1 16 [];
+    ConnectionListResAck ConnectionItem crate::toy::ConnectionItem, ignore 1 16 [ConnectionListResAck];
+    Items Item crate::toy::Item, reject 1 16 [Items];
 }
 oxirush_aper::__transfer_sets! {
     protocol Toy, bindings toy;

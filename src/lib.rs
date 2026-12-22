@@ -129,7 +129,7 @@ use alloc::vec::Vec;
 struct Readme;
 
 pub use bits::{BitString, Bits};
-pub use error::{Error, ErrorIe, ErrorKind, in_field};
+pub use error::{Error, ErrorIe, ErrorKind, ErrorList, in_field};
 pub use faults::{Fault, Faults, Noted};
 pub use octets::Octets;
 pub use oid::ObjectIdentifier;
@@ -310,15 +310,18 @@ pub fn decode<'a, T: Decode<'a>>(octets: &'a [u8]) -> Result<T, Error> {
 ///
 /// Same as [`decode`].
 pub fn decode_with_faults<'a, T: Decode<'a>>(octets: &'a [u8]) -> Result<(T, Faults), Error> {
-    decode_noting(octets).map(|(value, faults, _)| (value, faults))
+    decode_noting(octets, Reader::noting(octets)).map(|(value, faults, _)| (value, faults))
 }
 
-// The last value says whether a part of the value may be outside its extension root.
-fn decode_noting<'a, T: Decode<'a>>(octets: &'a [u8]) -> Result<(T, Faults, bool), Error> {
+// `reader` is at the start of `octets` and notes faults. The last value says whether a part
+// of the value may be outside its extension root.
+fn decode_noting<'a, T: Decode<'a>>(
+    octets: &'a [u8],
+    mut reader: Reader<'a>,
+) -> Result<(T, Faults, bool), Error> {
     if octets.is_empty() {
         return Err(Error::decode("there are no octets").decoding(T::NAME));
     }
-    let mut reader = Reader::noting(octets);
     let value = match T::decode(&mut reader) {
         Ok(value) => value,
         Err(error) => return Err(error.decoding(T::NAME)),

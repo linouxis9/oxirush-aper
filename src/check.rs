@@ -21,10 +21,11 @@
 //! which they give through [`Diagnostics`]: `oxirush_ngap::Deviation` is
 //! `Deviation<oxirush_ngap::Ngap>`.
 
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::fmt;
 
-use crate::{Criticality, Direction, Error, ErrorKind, Fault, Faults, Presence};
+use crate::{Criticality, Direction, Error, ErrorKind, Fault, Presence};
 
 /// What the bindings of a protocol give the deviations of their PDUs: their own types for
 /// the type of an error and the protocol cause of an answer and the item of its
@@ -221,6 +222,19 @@ pub enum Deviation<P: Diagnostics> {
         /// message.
         bit: usize,
     },
+    /// What an item of a list of single containers deviates in: an IE that is not in the
+    /// container of the message, but in the value of one of its IEs, as an E-RAB of S1AP.
+    /// The receiver acts on the criticality that the item has.
+    InList {
+        /// The name that ASN.1 gives the type of the list.
+        list: &'static str,
+        /// The IE whose value is the list, or has it in it, as its identifier, its name and
+        /// its position. `None` for a list that was read alone, by its `items`.
+        ie: Option<(u16, &'static str, usize)>,
+        /// What the item deviates in. Its position is the one in the list, which starts at
+        /// 0.
+        item: Box<Self>,
+    },
     /// Extension additions after the IEs of the message, which its extension bit says
     /// follow its container (X.691 §19.7 to §19.9): what a later version of the type of
     /// the message adds to it, where a release of the specification adds IEs to the
@@ -279,6 +293,7 @@ impl<P: Diagnostics> Deviation<P> {
             | Self::NotCanonical { .. }
             | Self::ExtensionAdditions { .. }
             | Self::UnknownProcedure { .. } => None,
+            Self::InList { item, .. } => item.ie(),
             Self::__Protocol(never, _) => match *never {},
         }
     }
@@ -294,6 +309,7 @@ impl<P: Diagnostics> Deviation<P> {
                 Some(P::type_of_error(false))
             }
             Self::MissingIe { .. } => Some(P::type_of_error(true)),
+            Self::InList { item, .. } => item.type_of_error(),
             _ => None,
         }
     }
@@ -390,38 +406,62 @@ impl<P: Diagnostics> Deviation<P> {
             | Self::IeCriticality { .. }
             | Self::NotCanonical { .. }
             | Self::ExtensionAdditions { .. } => None,
+            Self::InList { item, .. } => item.protocol_cause(),
             Self::__Protocol(never, _) => match *never {},
         }
     }
 
-    /// The deviation that an error of the macros tells of: the IE that a `req` field
-    /// misses, with the criticality that the object set assigns it, and the IE whose
-    /// value does not decode, with the criticality that it has. `None` for an error
-    /// that is about no IE.
+    /// The deviation that an error of the macros and of the readers tells of, or `None` for
+    /// an error that is about no IE.
+    ///
+    /// The error is of an IE that is missing, of one that does not decode or of one that its
+    /// list does not have. The deviation of an item of a list is `InList`.
     pub fn of(error: &Error) -> Option<Self> {
         let ie = error.ie()?;
         let (id, criticality) = (ie.id, ie.criticality);
-        let name = P::name(id).unwrap_or_default();
-        match (error.kind(), ie.position) {
-            (ErrorKind::MissingIe, None) => Some(Self::MissingIe {
+        let named = |id| P::name(id).unwrap_or_default();
+        let name = named(id);
+        let deviation = match (error.kind(), ie.position) {
+            (ErrorKind::MissingIe, None) => Self::MissingIe {
                 id,
                 name,
                 criticality,
-            }),
-            (ErrorKind::UndecodableIe, Some(position)) => Some(Self::UndecodableIe {
+            },
+            (ErrorKind::UndecodableIe, Some(position)) => Self::UndecodableIe {
                 id,
                 name,
                 position,
                 criticality,
                 error: error.clone(),
-            }),
-            _ => None,
-        }
+            },
+            (ErrorKind::UnexpectedIe, Some(position)) => Self::UnexpectedIe {
+                id,
+                name: P::name(id),
+                position,
+                criticality,
+            },
+            _ => return None,
+        };
+        Some(match ie.list {
+            Some(list) => Self::InList {
+                list: list.name,
+                ie: list.ie.map(|(id, position)| (id, named(id), position)),
+                item: Box::new(deviation),
+            },
+            None => deviation,
+        })
     }
 }
 
 impl<P: Diagnostics> fmt::Display for Deviation<P> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.told("message", formatter)
+    }
+}
+
+impl<P: Diagnostics> Deviation<P> {
+    /// The deviation in a sentence, for an IE in `holder`: the message, or a list.
+    fn told(&self, holder: &str, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::PduCriticality {
                 criticality,
@@ -436,11 +476,11 @@ impl<P: Diagnostics> fmt::Display for Deviation<P> {
             } => match name {
                 Some(name) => write!(
                     formatter,
-                    "{name} (IE {id}), at position {position}, is not an IE of the message"
+                    "{name} (IE {id}), at position {position}, is not an IE of the {holder}"
                 ),
                 None => write!(
                     formatter,
-                    "IE {id}, at position {position}, is not an IE of the message, nor of \
+                    "IE {id}, at position {position}, is not an IE of the {holder}, nor of \
                      the protocol"
                 ),
             },
@@ -474,7 +514,7 @@ impl<P: Diagnostics> fmt::Display for Deviation<P> {
             } => write!(
                 formatter,
                 "the criticality of {name} (IE {id}), at position {position}, is \
-                 {criticality}, and the message assigns it {assigned}"
+                 {criticality}, and the {holder} assigns it {assigned}"
             ),
             Self::MissingIe { id, name, .. } => write!(
                 formatter,
@@ -520,6 +560,17 @@ impl<P: Diagnostics> fmt::Display for Deviation<P> {
                 formatter,
                 "the message is not written as its sender is to write it: at bit {bit}, {fault}"
             ),
+            Self::InList { list, ie, item } => {
+                write!(formatter, "in the {list}")?;
+                if let Some((id, name, position)) = ie {
+                    if name != list {
+                        write!(formatter, " of {name}")?;
+                    }
+                    write!(formatter, " (IE {id}), at position {position}")?;
+                }
+                formatter.write_str(": ")?;
+                item.told("list", formatter)
+            }
             Self::ExtensionAdditions { bit } => write!(
                 formatter,
                 "extension additions of a later version of the type of the message follow \
@@ -605,23 +656,13 @@ fn items<P: Diagnostics>(deviations: &[Deviation<P>]) -> Option<Vec<P::Item>> {
     (!items.is_empty()).then_some(items)
 }
 
-/// What is wrong with the value of an IE, against the type that the bindings give it.
-#[derive(Debug)]
-pub(crate) enum Wrong {
-    /// The octets do not decode: why, as the macro that extracts the IE says it.
-    Undecodable(Error),
-    /// The value is outside the root of an extensible constraint: the error of an
-    /// encoding that refuses it.
-    OutsideRoot(Error),
-}
-
 /// The IEs of a message as they are read, against the object set of the message, each as
 /// its identifier, the criticality that the set assigns it and its presence. It adds to
 /// `found` how the IEs deviate from the set, in the order of the message, then the
 /// mandatory IEs that are missing, in the order of the set. A set has 128 IEs at most.
 pub(crate) struct Compared<'c, P: Diagnostics> {
     set: &'c [(u16, Criticality, Presence)],
-    found: &'c mut Vec<Deviation<P>>,
+    pub(crate) found: &'c mut Vec<Deviation<P>>,
     /// The position in the message at which it has each IE of the set first, `NONE`
     /// before it has the IE. A message has 65535 IEs at most.
     first: [u16; LARGEST_SET],
@@ -730,37 +771,8 @@ impl<'c, P: Diagnostics> Compared<'c, P> {
         }
     }
 
-    /// What is wrong with the value of the last IE, and what of its encoding is in another
-    /// form than the one of X.691.
-    pub(crate) fn value(&mut self, wrong: Option<Wrong>, faults: Faults) {
-        let (id, criticality, position) = (self.id, self.criticality, self.count - 1);
-        let named = || P::name(id).unwrap_or_default();
-        match wrong {
-            Some(Wrong::Undecodable(error)) => self.found.push(Deviation::UndecodableIe {
-                id,
-                name: named(),
-                position,
-                criticality,
-                error,
-            }),
-            Some(Wrong::OutsideRoot(error)) => self.found.push(Deviation::OutsideRoot {
-                id,
-                name: named(),
-                position,
-                criticality,
-                error,
-            }),
-            None => {}
-        }
-        let faults = faults.iter().map(|noted| Deviation::NotCanonical {
-            ie: Some((id, named(), position)),
-            fault: noted.fault,
-            bit: noted.bit,
-        });
-        self.found.extend(faults);
-    }
-
     /// The end of the message: the mandatory IEs that it does not have.
+    #[inline(always)]
     pub(crate) fn end(self) {
         for ((id, criticality, presence), first) in self.set.iter().zip(&self.first) {
             if *presence == Presence::Mandatory && *first == NONE {

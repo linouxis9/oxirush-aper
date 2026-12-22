@@ -5,6 +5,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
+use crate::protocol::__ItemSet;
 use crate::{BitString, Bits, Error, Fault, Faults, ObjectIdentifier, Octets, UNBOUNDED};
 
 // The items of one fragment unit (X.691 §11.9.3.8).
@@ -43,7 +44,6 @@ const RESERVED: usize = 4096;
 /// A method fails if the input ends too early, or if the value is outside its
 /// constraint. Create the reader with [`noting`](Self::noting) to also find
 /// encodings that are readable but not valid.
-#[derive(Clone)]
 pub struct Reader<'a> {
     // The octets of which no bit is read yet.
     rest: &'a [u8],
@@ -55,10 +55,25 @@ pub struct Reader<'a> {
     length: usize,
     // Octets after the ones that fit in a bit count. `finish` reports them.
     beyond: usize,
+    // What the reader notes, or `None` for a reader that notes nothing.
+    notes: Option<Notes<'a>>,
+}
+
+#[derive(Debug)]
+struct Notes<'a> {
+    faults: Faults,
     // Whether a value was read that may be outside its extension root.
     later: bool,
-    // `None` for a reader that does not note them.
-    faults: Option<Faults>,
+    // Where the lists of IEs inside the value are, for a check of these IEs.
+    lists: Option<&'a mut Vec<Held>>,
+}
+
+// A list of IEs inside a value: the octet of its first IE, and how many it has.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Held {
+    pub(crate) list: &'static __ItemSet,
+    pub(crate) at: usize,
+    pub(crate) count: usize,
 }
 
 // The octets may hold a key, so `Debug` shows how many there are.
@@ -70,6 +85,18 @@ impl fmt::Debug for Reader<'_> {
             .field("octets", &self.length)
             .field("faults", self.faults())
             .finish()
+    }
+}
+
+impl Clone for Reader<'_> {
+    fn clone(&self) -> Self {
+        let notes = self.notes.as_ref().map(|notes| Notes {
+            faults: notes.faults,
+            later: notes.later,
+            // The clone does not note where the lists are.
+            lists: None,
+        });
+        Self { notes, ..*self }
     }
 }
 
@@ -101,8 +128,38 @@ impl<'a> Reader<'a> {
             left: 0,
             length: octets.len(),
             beyond,
+            notes: None,
+        }
+    }
+
+    // A reader that records the faults, and adds to `lists` where the lists of IEs are.
+    #[inline]
+    pub(crate) fn noting_lists(octets: &'a [u8], lists: &'a mut Vec<Held>) -> Self {
+        let mut reader = Self::new(octets);
+        reader.notes = Some(Notes {
+            faults: Faults::new(),
             later: false,
-            faults: None,
+            lists: Some(lists),
+        });
+        reader
+    }
+
+    // The `count` items of `list` are next.
+    #[inline]
+    pub(crate) fn holds(&mut self, list: &'static __ItemSet, count: usize) {
+        if self.notes.is_some() {
+            self.note_list(list, count);
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn note_list(&mut self, list: &'static __ItemSet, count: usize) {
+        // An IE starts on an octet, because its identifier is aligned.
+        let at = self.position().div_ceil(8);
+        let lists = self.notes.as_mut().and_then(|notes| notes.lists.as_mut());
+        if let Some(lists) = lists {
+            lists.push(Held { list, at, count });
         }
     }
 
@@ -122,7 +179,11 @@ impl<'a> Reader<'a> {
     #[inline]
     pub fn noting(octets: &'a [u8]) -> Self {
         let mut reader = Self::new(octets);
-        reader.faults = Some(Faults::new());
+        reader.notes = Some(Notes {
+            faults: Faults::new(),
+            later: false,
+            lists: None,
+        });
         reader
     }
 
@@ -133,19 +194,27 @@ impl<'a> Reader<'a> {
     #[inline]
     pub fn faults(&self) -> &Faults {
         const NONE: &Faults = &Faults::new();
-        self.faults.as_ref().unwrap_or(NONE)
+        self.notes.as_ref().map_or(NONE, |notes| &notes.faults)
     }
 
-    // Whether a value was read that may be outside its extension root.
+    // Whether a value was read that may be outside its extension root, for a reader that
+    // notes it.
     pub(crate) fn later(&self) -> bool {
-        self.later
+        self.notes.as_ref().is_some_and(|notes| notes.later)
+    }
+
+    #[inline]
+    fn note_later(&mut self) {
+        if let Some(notes) = &mut self.notes {
+            notes.later = true;
+        }
     }
 
     #[cold]
     #[inline(never)]
     fn note(&mut self, fault: Fault, bit: usize) {
-        if let Some(faults) = &mut self.faults {
-            faults.push(fault, bit);
+        if let Some(notes) = &mut self.notes {
+            notes.faults.push(fault, bit);
         }
     }
 
@@ -161,7 +230,7 @@ impl<'a> Reader<'a> {
     // Padding must be zero (X.691 §11.1.4). This does not skip it.
     #[inline]
     fn padding(&mut self) {
-        if self.left > 0 && self.faults.is_some() && self.octet & ((1 << self.left) - 1) != 0 {
+        if self.left > 0 && self.notes.is_some() && self.octet & ((1 << self.left) - 1) != 0 {
             self.note(Fault::Padding, self.position());
         }
     }
@@ -389,7 +458,7 @@ impl<'a> Reader<'a> {
     // Notes that a value uses an extension of its type, for `check`, and returns
     // the place of its extension bit, which was read.
     fn extension(&mut self) -> usize {
-        self.later = true;
+        self.note_later();
         self.position() - 1
     }
 
@@ -589,7 +658,7 @@ impl<'a> Reader<'a> {
             let count = self.bits(6)? as usize + 1;
             self.bit_field(count)?
         };
-        if self.faults.is_some()
+        if self.notes.is_some()
             && (0..bitmap.len()).all(|addition| bitmap.get(addition) != Some(true))
         {
             self.note(Fault::NoAddition, start);
@@ -622,7 +691,7 @@ impl<'a> Reader<'a> {
 
     #[cold]
     fn addition_index(&mut self, root: u64, additions: u64) -> Result<u64, Error> {
-        self.later = true;
+        self.note_later();
         let index = self.small()?;
         if index < additions {
             return Ok(root + index);
@@ -681,7 +750,7 @@ impl<'a> Reader<'a> {
     ///
     /// The input ends too early.
     pub fn additions(&mut self) -> Result<Additions<'a>, Error> {
-        self.later = true;
+        self.note_later();
         let bitmap = self.addition_bitmap()?;
         Ok(Additions { bitmap, next: 0 })
     }
@@ -980,7 +1049,7 @@ impl<'a> Reader<'a> {
     /// Reads an OBJECT IDENTIFIER.
     pub fn object_identifier(&mut self) -> Result<ObjectIdentifier, Error> {
         let octets = self.octets_in_fragments()?;
-        if self.faults.is_some() {
+        if self.notes.is_some() {
             // Finds arcs with a useless first octet.
             let start = self.position() - octets.len() * 8;
             let mut first = true;
@@ -1129,15 +1198,21 @@ fn check_size(size: usize, lower: usize, upper: usize) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::Reader;
-    use crate::Faults;
+
+    /// `reader`, which notes faults too.
+    fn noting(reader: Reader<'_>) -> Reader<'_> {
+        Reader {
+            notes: Reader::noting(&[]).notes,
+            ..reader
+        }
+    }
 
     /// Octets after the most that a reader takes (512 MiB on 32 bits) follow
     /// the value too.
     #[test]
     fn the_octets_after_those_that_a_reader_takes_follow_the_value() {
         let octets = [0x05, 0x00, 0x00];
-        let mut reader = Reader::taking(&octets, 1);
-        reader.faults = Some(Faults::new());
+        let mut reader = noting(Reader::taking(&octets, 1));
         assert_eq!(reader.unsigned(0, 255, false).unwrap(), 5);
         assert!(reader.unsigned(0, 255, false).is_err());
         reader.finish();
@@ -1146,8 +1221,7 @@ mod tests {
             .first()
             .map(|noted| (noted.fault, noted.bit));
         assert_eq!(noted, Some((crate::Fault::TrailingOctets, 8)));
-        let mut reader = Reader::taking(&octets[..1], 1);
-        reader.faults = Some(Faults::new());
+        let mut reader = noting(Reader::taking(&octets[..1], 1));
         assert_eq!(reader.unsigned(0, 255, false).unwrap(), 5);
         reader.finish();
         assert!(reader.faults().is_empty());

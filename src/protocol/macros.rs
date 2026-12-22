@@ -258,14 +258,15 @@ macro_rules! __readers {
             }
 
             #[doc = concat!(
-                "The items of the list `L` of this ", $what, ", a list of single containers, \
-                 each decoded as the IE of its single container: the list is walked, and not \
-                 built. Nothing when there is no such list, which [`ie`](Self::ie) tells."
+                "Iterates over the items of the first list `L` in this ", $what, ".\n\n\
+                 Each item is read in the octets of the list, and the list is not built. The \
+                 iterator is empty when there is no such list. An item of another IE is \
+                 skipped, or is an error when its criticality is `reject`."
             )]
             #[inline]
             pub fn items<L: $crate::protocol::List<Protocol = $protocol>>(
                 &self,
-            ) -> $crate::protocol::Items<'_, L> {
+            ) -> $crate::protocol::Items<'_, L::Item> {
                 let fields = $crate::protocol::Container::__fields(self);
                 let name = <Self as $crate::AsnType>::NAME;
                 $crate::protocol::items_of_fields::<L>(name, fields)
@@ -477,20 +478,17 @@ macro_rules! __ies {
         /// The identifier of each IE with the name that ASN.1 gives it after `id-`.
         pub(crate) const IE_NAMES: &[(u16, &str)] = &[$(($id, $name),)*];
 
-        /// Whether `octets`, the value of the IE `id`, decode as the type that the list
-        /// gives the IE: the error of the codec when they do not, and `None` for an
-        /// identifier that has no one type. A value that decodes may be outside the
-        /// root of an extensible constraint of its type: it then has the error of an
-        /// encoding that refuses it. And it has what of its encoding is in another
-        /// form than the one that X.691 gives it.
+        /// Decodes `octets` as the type of the IE `id`, and tells what is wrong with them:
+        /// see `Protocol::__decodes`.
         #[allow(clippy::type_complexity)]
         pub(crate) fn decodes<'a>(
             id: u16,
             octets: &'a [u8],
+            lists: &'a mut $crate::protocol::__Lists,
         ) -> Option<Result<(Option<$crate::Error>, $crate::Faults), $crate::Error>> {
             match id {
                 $($(
-                    $id => Some($crate::protocol::__deviating::<$ie>(octets)),
+                    $id => Some($crate::protocol::__deviating::<$ie>(octets, lists)),
                 )?)*
                 _ => None,
             }
@@ -566,21 +564,72 @@ macro_rules! __ies {
     };
 }
 
-/// The lists of single containers of a protocol, which its `src/registry.rs` lists: the
-/// marker type of the list IE, the marker type of the IE of its items, and the size of the
-/// list.
+/// The lists of single containers of a protocol, one a line in its `src/registry.rs`.
+///
+/// A line has the type of the list, then the marker type of the IE of its items with the
+/// type of its value and its criticality. The lower and the upper bound of the size of the
+/// list follow, then the marker types of the IEs whose value is this list.
 #[doc(hidden)]
 #[macro_export]
 // The registry of a protocol calls it in its crate, whose items `crate::` names.
 #[allow(clippy::crate_in_macro_def)]
 macro_rules! __lists {
-    ($($list:ident $item:ident $lower:literal $upper:literal;)*) => {
-        $(
-            impl $crate::protocol::List for crate::registry::ie::$list {
-                type Item = crate::registry::ie::$item;
-                const __SIZE: (usize, usize) = ($lower, $upper);
+    ($(bindings $bindings:ident;
+        $($list:ident $item:ident $value:ty, $criticality:ident $lower:literal $upper:literal
+            [$($ie:ident)*];)*)?) => {
+        $($(
+            impl $crate::protocol::__ListOfIes for crate::$bindings::$list<'_> {
+                const __ITEMS: &'static $crate::protocol::__ItemSet =
+                    &$crate::protocol::__ItemSet {
+                        list: <Self as $crate::AsnType>::NAME,
+                        id: <crate::registry::ie::$item as $crate::protocol::Ie>::ID,
+                        criticality: $crate::__criticality!($criticality),
+                        size: ($lower, $upper),
+                    };
             }
-        )*
+
+            impl<'a> crate::$bindings::$list<'a> {
+                #[doc = concat!(
+                    "Creates the list of `items`.\n\n\
+                     Each item is the IE [`", stringify!($item), "`](crate::ie::",
+                    stringify!($item), "), with the criticality `", stringify!($criticality),
+                    "` that the specification assigns it in this list.\n\n\
+                     # Errors\n\n\
+                     An error of the kind `Encode` for an item that does not encode."
+                )]
+                pub fn from_items(
+                    items: impl IntoIterator<Item = $value>,
+                ) -> Result<Self, $crate::Error> {
+                    $crate::protocol::__items_of::<Self, crate::registry::ie::$item>(items)
+                        .map(Self)
+                }
+
+                #[doc = concat!(
+                    "Iterates over the items of the list, each decoded as the IE [`",
+                    stringify!($item), "`](crate::ie::", stringify!($item), ").\n\n\
+                     An item of another IE is skipped, or is an error when its criticality \
+                     is `reject`."
+                )]
+                pub fn items(
+                    &self,
+                ) -> $crate::protocol::Items<'_, crate::registry::ie::$item> {
+                    $crate::protocol::__items_of_list::<Self, crate::registry::ie::$item>(&self.0)
+                }
+            }
+
+            $(impl $crate::protocol::List for crate::registry::ie::$ie {
+                type Item = crate::registry::ie::$item;
+                const __ITEMS: &'static $crate::protocol::__ItemSet =
+                    <crate::$bindings::$list<'static> as $crate::protocol::__ListOfIes>::__ITEMS;
+            })*
+        )*)?
+
+        /// The object set of the items of each list, by the name of its type.
+        #[cfg(feature = "inspect")]
+        pub(crate) const LISTS: &[(&str, &$crate::protocol::__ItemSet)] = &[$($((
+            stringify!($list),
+            <crate::$bindings::$list<'static> as $crate::protocol::__ListOfIes>::__ITEMS,
+        ),)*)?];
     };
 }
 
@@ -662,11 +711,12 @@ macro_rules! __protocol {
             const __IE_NAMES: &'static [(u16, &'static str)] = crate::registry::IE_NAMES;
             const __KEY_IES: &'static [u16] = crate::registry::KEY_IES;
             #[inline]
-            fn __decodes(
+            fn __decodes<'a>(
                 id: u16,
-                octets: &[u8],
+                octets: &'a [u8],
+                lists: &'a mut $crate::protocol::__Lists,
             ) -> Option<Result<(Option<$crate::Error>, $crate::Faults), $crate::Error>> {
-                crate::registry::decodes(id, octets)
+                crate::registry::decodes(id, octets, lists)
             }
         }
 

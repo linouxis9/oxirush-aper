@@ -17,6 +17,8 @@ FROM TOY-CommonDataTypes
 	Notification,
 	PrivateMessage,
 	ReleaseRequest,
+	ResetRequest,
+	ResetResponse,
 	SetupFailure,
 	SetupRequest,
 	SetupResponse
@@ -26,6 +28,7 @@ FROM TOY-PDU-Contents
 	id-Notification,
 	id-PrivateMessage,
 	id-Release,
+	id-Reset,
 	id-Setup
 FROM TOY-Constants;
 
@@ -76,7 +79,8 @@ TOY-ELEMENTARY-PROCEDURES TOY-ELEMENTARY-PROCEDURE ::= {
 }
 
 TOY-ELEMENTARY-PROCEDURES-CLASS-1 TOY-ELEMENTARY-PROCEDURE ::= {
-	setup,
+	setup					|
+	reset,
 	...
 }
 
@@ -112,6 +116,13 @@ privateMessage TOY-ELEMENTARY-PROCEDURE ::= {
 	INITIATING MESSAGE		PrivateMessage
 	PROCEDURE CODE			id-PrivateMessage
 	CRITICALITY				ignore
+}
+
+reset TOY-ELEMENTARY-PROCEDURE ::= {
+	INITIATING MESSAGE		ResetRequest
+	SUCCESSFUL OUTCOME		ResetResponse
+	PROCEDURE CODE			id-Reset
+	CRITICALITY				reject
 }
 
 notification TOY-ELEMENTARY-PROCEDURE ::= {
