@@ -134,6 +134,7 @@ struct Inner {
     // The innermost field first.
     fields: Vec<&'static str>,
     ie: Option<ErrorIe>,
+    of_later_version: bool,
 }
 
 impl Error {
@@ -146,6 +147,7 @@ impl Error {
             why: None,
             fields: Vec::new(),
             ie: None,
+            of_later_version: false,
         }))
     }
 
@@ -189,6 +191,36 @@ impl Error {
         self.0.ie
     }
 
+    /// Returns whether the octets hold a value that a later version of the type defines.
+    ///
+    /// The value is an ENUMERATED or a CHOICE with an index after the extension marker that
+    /// this version does not have. The octets are correct, but this version cannot decode
+    /// them:
+    ///
+    /// ```
+    /// use oxirush_aper::Reader;
+    ///
+    /// // An ENUMERATED of four values and an extension marker: the first value after it
+    /// let error = Reader::new(&[0b1000_0000]).index(4, 0, true).unwrap_err();
+    /// assert!(error.is_of_later_version());
+    /// // No octet
+    /// let error = Reader::new(&[]).index(4, 0, true).unwrap_err();
+    /// assert!(!error.is_of_later_version());
+    /// ```
+    ///
+    /// A receiver acts on such an IE by its criticality (TS 38.413 and TS 36.413,
+    /// clause 10.3).
+    pub fn is_of_later_version(&self) -> bool {
+        self.0.of_later_version
+    }
+
+    /// Says that the octets hold a value of a later version.
+    #[must_use]
+    pub(crate) fn of_later_version(mut self) -> Self {
+        self.0.of_later_version = true;
+        self
+    }
+
     /// Adds the IE that the error is about.
     #[must_use]
     #[doc(hidden)]
@@ -203,6 +235,7 @@ impl Error {
     pub fn reworded(self, reword: impl FnOnce(&str) -> String) -> Self {
         let mut reworded = Self::new(self.0.kind, reword(&self.to_string()));
         reworded.0.ie = self.0.ie;
+        reworded.0.of_later_version = self.0.of_later_version;
         reworded
     }
 

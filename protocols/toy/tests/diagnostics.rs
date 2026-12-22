@@ -480,6 +480,60 @@ fn a_value_outside_the_root_of_an_extensible_constraint_is_reported() -> Result<
     Ok(())
 }
 
+/// A Cause whose number a later version adds after the extension marker. This version
+/// cannot decode it, and its octets are a sound encoding: clauses 10.3.1 and 10.3.2 have the
+/// receiver act by the criticality of the IE. It is no transfer syntax error.
+#[test]
+fn a_value_that_a_later_version_adds_is_answered_by_its_criticality() -> Result<(), Error> {
+    // The CHOICE and its alternative in three bits, the marker of the ENUMERATED, a number
+    let later = [0b0001_0000, 0];
+    for (criticality, cause) in [
+        (
+            Criticality::Reject,
+            Some(CauseProtocol::abstract_syntax_error_reject),
+        ),
+        (
+            Criticality::Notify,
+            Some(CauseProtocol::abstract_syntax_error_ignore_and_notify),
+        ),
+        (Criticality::Ignore, None),
+    ] {
+        let mut pdu = TOYPDU::decode(&release(Some(7))?)?.into_owned();
+        let mut ies = pdu.protocol_ies()?.into_owned();
+        ies.0[2].value = later.to_vec().into();
+        ies.0[2].criticality = criticality;
+        pdu.set_protocol_ies(ies)?;
+
+        // The error of the macros says it, and gives the deviation of `check`.
+        let error = release_of(&pdu.decode_value()?).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::UndecodableIe);
+        assert!(error.is_of_later_version());
+        let deviation = Deviation::of(&error).unwrap();
+        let mut deviations = pdu.check()?;
+        // The message assigns the IE another criticality than two of these.
+        deviations.retain(|other| !matches!(other, Deviation::IeCriticality { .. }));
+        assert_eq!(deviations, std::slice::from_ref(&deviation));
+        assert_eq!(
+            deviation.to_string(),
+            "Cause (IE 15), at position 2, has a value of a later version of its type: the \
+             type has no index 0 after its extension marker"
+        );
+        assert!(matches!(
+            deviation,
+            Deviation::OutsideRoot { id: CAUSE, .. }
+        ));
+        assert_eq!(deviation.cause(), cause);
+        assert_eq!(deviation.type_of_error(), Some(TypeOfError::not_understood));
+        assert_eq!(deviation.rejects(), criticality == Criticality::Reject);
+    }
+    // Octets that end too early, and a number that no version has.
+    for pdu in [spoiled(None)?, spoiled(Some(7))?] {
+        let error = release_of(&pdu.decode_value()?).unwrap_err();
+        assert!(!error.is_of_later_version());
+    }
+    Ok(())
+}
+
 /// A deviation of an IE that the message does not have says the IE, the type of the
 /// error, the item of the Criticality Diagnostics and the cause, and so does the
 /// deviation that an error of the macros tells of.

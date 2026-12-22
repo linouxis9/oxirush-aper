@@ -174,11 +174,14 @@ pub enum Deviation<P: Diagnostics> {
         /// The criticality that the object set assigns it.
         criticality: Criticality,
     },
-    /// An IE whose value is one of a later version of its type: a number or a size
-    /// outside the root of a constraint that has an extension marker, as a name of no
-    /// character where the type has `SIZE (1..150, ...)`. It decodes, a sender of this
-    /// version of the specification does not send it, and a receiver of this version
-    /// does not comprehend it.
+    /// An IE whose value is one of a later version of its type. A sender of this version of
+    /// the specification does not send it, and a receiver of this version does not
+    /// comprehend it. It is one of these:
+    ///
+    /// - a number or a size outside the root of a constraint that has an extension marker, as
+    ///   a name of no character where the type has `SIZE (1..150, ...)`. This value decodes.
+    /// - an ENUMERATED or a CHOICE with an index after the extension marker that this version
+    ///   does not have. This value does not decode ([`Error::is_of_later_version`]).
     OutsideRoot {
         /// The identifier of the IE.
         id: u16,
@@ -188,7 +191,8 @@ pub enum Deviation<P: Diagnostics> {
         position: usize,
         /// The criticality that the IE has.
         criticality: Criticality,
-        /// What is outside its root: the error of an encoding that refuses it.
+        /// What is outside its root: the error of an encoding that refuses the value, or of
+        /// the decoding that stops at it.
         error: Error,
     },
     /// An IE of the message whose value does not decode as its type: its octets end
@@ -335,7 +339,7 @@ impl<P: Diagnostics> Deviation<P> {
     /// The protocol cause that the specification has a receiver answer the message
     /// with, for this deviation alone:
     ///
-    /// - `transfer_syntax_error` for an IE whose value does not decode;
+    /// - `transfer_syntax_error` for an IE whose octets are no value of its type;
     /// - `abstract_syntax_error_reject` and `abstract_syntax_error_ignore_and_notify`
     ///   for an IE that the message cannot have and for one whose value is of a later
     ///   version of its type, by the criticality that it has, and for an IE that is
@@ -411,6 +415,31 @@ impl<P: Diagnostics> Deviation<P> {
         }
     }
 
+    /// The deviation of an IE whose value does not decode because of `error`. The IE has an
+    /// identifier, a criticality and a position.
+    pub(crate) fn of_undecodable(
+        (id, criticality, position): (u16, Criticality, usize),
+        name: &'static str,
+        error: Error,
+    ) -> Self {
+        match error.is_of_later_version() {
+            true => Self::OutsideRoot {
+                id,
+                name,
+                position,
+                criticality,
+                error,
+            },
+            false => Self::UndecodableIe {
+                id,
+                name,
+                position,
+                criticality,
+                error,
+            },
+        }
+    }
+
     /// The deviation that an error of the macros and of the readers tells of, or `None` for
     /// an error that is about no IE.
     ///
@@ -427,13 +456,9 @@ impl<P: Diagnostics> Deviation<P> {
                 name,
                 criticality,
             },
-            (ErrorKind::UndecodableIe, Some(position)) => Self::UndecodableIe {
-                id,
-                name,
-                position,
-                criticality,
-                error: error.clone(),
-            },
+            (ErrorKind::UndecodableIe, Some(position)) => {
+                Self::of_undecodable((id, criticality, position), name, error.clone())
+            }
             (ErrorKind::UnexpectedIe, Some(position)) => Self::UnexpectedIe {
                 id,
                 name: P::name(id),

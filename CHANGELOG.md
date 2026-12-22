@@ -38,6 +38,8 @@ All notable changes to `oxirush-aper` are recorded here.
   the criticality of each item, and `check()` did not say when it was wrong.
 - `ErrorKind::UnexpectedIe`, and `ErrorIe::list` with the list that holds the IE of an
   error.
+- `Error::is_of_later_version()`: the octets hold an ENUMERATED or a CHOICE with an index
+  after the extension marker that this version does not have.
 
 ### Changed
 
@@ -101,6 +103,12 @@ All notable changes to `oxirush-aper` are recorded here.
   `RootAsExtension` (X.691 §13.1, §16.6, §17.3, §30.4): an INTEGER, an OCTET STRING, a
   BIT STRING and a known-multiplier character string. The reader took them without a
   fault, so `decode_strict` took them; it now refuses them.
+
+### Fixed
+
+- An ENUMERATED or a CHOICE of a later version is `Deviation::OutsideRoot`, and its cause is
+  the one of the criticality of the IE (clause 10.3 of TS 38.413 and TS 36.413). It was
+  `Deviation::UndecodableIe` with `transfer_syntax_error`.
 
 ### Removed
 

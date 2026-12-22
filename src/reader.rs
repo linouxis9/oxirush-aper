@@ -696,7 +696,7 @@ impl<'a> Reader<'a> {
         if index < additions {
             return Ok(root + index);
         }
-        Err(no_index(index, " after its extension marker"))
+        Err(no_index(index, " after its extension marker").of_later_version())
     }
 
     /// Skips the extensions of a SEQUENCE.

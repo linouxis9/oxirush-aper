@@ -220,7 +220,7 @@ pub fn holds_ie_of_key<P: Protocol>(octets: &[u8]) -> bool {
 /// | `IeCriticality` | A criticality of an IE that is not the one that the object set assigns it |
 /// | `MissingIe` | An IE whose presence is mandatory, and that the message does not have |
 /// | `UndecodableIe` | An IE of the object set whose value does not decode as its type |
-/// | `OutsideRoot` | An IE whose value is of a later version of its type: outside the root of an extensible constraint |
+/// | `OutsideRoot` | An IE whose value is of a later version of its type: outside the root of an extensible constraint, or an index of an ENUMERATED or of a CHOICE that this version does not have |
 /// | `NotCanonical` | What is written in another form than the one that ITU-T X.691 gives it |
 /// | `InList` | One of these for an item of a list of single containers, which an IE has as its value or in it: an E-RAB of S1AP that has another identifier or another criticality than the list assigns, or whose value does not decode |
 /// | `ExtensionAdditions` | What a later version of the type of the message adds after its IEs |
@@ -474,13 +474,7 @@ fn value_checked<P: Protocol>(
         }
         Some(Err(error)) => {
             lists.0.clear();
-            found.push(Deviation::UndecodableIe {
-                id,
-                name: named(),
-                position,
-                criticality,
-                error: undecodable(error),
-            });
+            found.push(Deviation::of_undecodable(ie, named(), undecodable(error)));
         }
     }
 }
