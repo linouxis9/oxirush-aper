@@ -308,11 +308,11 @@ pub fn check<'p, X: Pdu<'p>>(pdu: &X) -> Result<Vec<Deviation<X::Protocol>>, Err
 /// How `pdu` deviates from what the ASN.1 assigns its message, in the container of its
 /// IEs alone: the criticality of its procedure, and the object set of its IEs, their
 /// presence, their order, their repetition and their criticality, which is what clause
-/// 10.3 has a receiver answer, and the extension additions after them. The values of the IEs are not decoded: what [`check`]
-/// reports of them, `UndecodableIe`, `OutsideRoot` and `NotCanonical`, is not here. A
-/// receiver that decodes the IEs that it reads finds which of them does not decode then,
-/// as the error of the kind `UndecodableIe` of the macro or of `ie::<T>()`, which
-/// [`Deviation::of`] makes a deviation of.
+/// 10.3 has a receiver answer, and the extension additions after them. The values of the
+/// IEs are not decoded: what [`check`] reports of them, `UndecodableIe`, `OutsideRoot`,
+/// `NotCanonical` and `InList`, is not here. A receiver that decodes the IEs that it reads
+/// finds which of them does not decode then, as the error of the kind `UndecodableIe` of the
+/// macro or of `ie::<T>()`, which [`Deviation::of`] makes a deviation of.
 ///
 /// # Errors
 ///
@@ -995,7 +995,7 @@ macro_rules! __pdu {
             #[doc = concat!("each, which is what clause 10.3 of ", $specification, " has a receiver answer, and the")]
             /// extension additions after them. The values of the IEs are not decoded, and what
             /// [`check`](Self::check) reports of them is not here: `UndecodableIe`,
-            /// `OutsideRoot` and `NotCanonical`.
+            /// `OutsideRoot`, `NotCanonical` and `InList`.
             ///
             /// A receiver that checks the structure and reads the IEs that it needs, with the
             /// macro that extracts IEs or [`ie`](Self::ie), pays for those IEs alone: the

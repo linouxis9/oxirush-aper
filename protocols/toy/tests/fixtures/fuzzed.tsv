@@ -2,3 +2,4 @@
 # writes: FIXTURES=write cargo test -p oxirush-toy --all-features --test fixtures
 # PDUs that a fuzzer found a fault with, which the tests read as they read the vectors.
 # name	octets
+fuzzing-of-0.5.0/crash-884158d4	0006001b000002000f400168002c000f44002e000000000000000000000000

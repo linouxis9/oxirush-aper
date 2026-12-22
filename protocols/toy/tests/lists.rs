@@ -75,7 +75,8 @@ fn reset(connections: ConnectionListRes<'_>) -> Result<TOYPDU<'static>, Error> {
     )
 }
 
-/// What `check()` of the PDU reports, which is the same after its octets are decoded.
+/// What `check()` of the PDU reports, which is the same after its octets are decoded. Here all
+/// of it is of the values of IEs: `check_structure()` decodes none, and reports nothing.
 fn checked(pdu: &TOYPDU<'_>) -> Vec<Deviation> {
     let deviations = pdu.check().unwrap();
     let octets = pdu.encode().unwrap();
@@ -83,6 +84,7 @@ fn checked(pdu: &TOYPDU<'_>) -> Vec<Deviation> {
         TOYPDU::decode(&octets).unwrap().check().unwrap(),
         deviations
     );
+    assert_eq!(pdu.check_structure().unwrap(), []);
     deviations
 }
 
@@ -167,8 +169,6 @@ fn check_reports_an_item_of_another_criticality() -> Result<(), Error> {
         (None, false)
     );
     assert_eq!(pdu.items::<ie::Items>().filter(Result::is_ok).count(), 2);
-    // The container alone has nothing wrong.
-    assert_eq!(pdu.check_structure()?, []);
     Ok(())
 }
 
@@ -294,6 +294,32 @@ fn check_decodes_the_items_of_a_list() -> Result<(), Error> {
         panic!("{padded:?}");
     };
     assert_eq!((*ie, *fault), (Some((ITEM, "Item", 1)), Fault::Padding));
+    Ok(())
+}
+
+/// A RESET REQUEST that a fuzzer made: its list has an item with no octets and an item of
+/// another IE, and octets follow the list.
+#[test]
+fn check_structure_reports_nothing_of_a_list() -> Result<(), Error> {
+    let fuzzed = include_str!("fixtures/fuzzed.tsv");
+    let name = "fuzzing-of-0.5.0/crash-884158d4\t";
+    let hex = fuzzed.lines().find_map(|line| line.strip_prefix(name));
+    let hex = hex.unwrap().as_bytes().chunks(2);
+    let octets: Vec<u8> = hex
+        .map(|octet| u8::from_str_radix(std::str::from_utf8(octet).unwrap(), 16).unwrap())
+        .collect();
+    let deviations = checked(&TOYPDU::decode(&octets)?);
+    let [
+        Deviation::NotCanonical { fault, .. },
+        Deviation::InList { item: empty, .. },
+        Deviation::InList { item: other, .. },
+    ] = &deviations[..]
+    else {
+        panic!("{deviations:?}");
+    };
+    assert_eq!(*fault, Fault::TrailingOctets);
+    assert!(matches!(**empty, Deviation::UndecodableIe { .. }));
+    assert!(matches!(**other, Deviation::UnexpectedIe { id: 0, .. }));
     Ok(())
 }
 

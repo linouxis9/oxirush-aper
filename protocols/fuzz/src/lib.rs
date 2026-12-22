@@ -179,8 +179,8 @@ fn counted(octets: &[u8]) -> Option<(&[u8], &[u8])> {
 /// What `check` says of a PDU, against what the other ways of reading it say.
 ///
 /// `check_structure` says what `check` says, but for the values that it does not decode:
-/// no `UndecodableIe`, `OutsideRoot` or `NotCanonical`. Each deviation tells its IE,
-/// its cause and the item of its Criticality Diagnostics, and the Criticality
+/// no `UndecodableIe`, `OutsideRoot`, `NotCanonical` or `InList`. Each deviation tells its
+/// IE, its cause and the item of its Criticality Diagnostics, and the Criticality
 /// Diagnostics of all of them, for an ERROR INDICATION and for a response, are values
 /// that encode and decode as themselves.
 ///
@@ -202,6 +202,7 @@ fn checked(pdu: &Borrowed<'_>) {
             Deviation::UndecodableIe { .. }
                 | Deviation::OutsideRoot { .. }
                 | Deviation::NotCanonical { .. }
+                | Deviation::InList { .. }
         )
     };
     let expected: Vec<Deviation> = deviations
