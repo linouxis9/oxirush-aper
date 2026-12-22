@@ -33,7 +33,7 @@ use crate::Error;
 use crate::inspect::Protocol;
 
 /// Whether `text` has four octets of a key, in hexadecimal or as numbers.
-pub fn shows_a_key(text: &str) -> bool {
+fn shows_a_key(text: &str) -> bool {
     text.to_ascii_lowercase().contains(&MARK.repeat(4)) || text.contains("90, 90, 90, 90")
 }
 

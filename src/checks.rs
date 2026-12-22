@@ -439,17 +439,25 @@ macro_rules! __inspect_tests {
 /// encodes it and decodes it: panics where one of them fails, where the PDU or the tree
 /// read back is not the one written, and where the check of the PDU reports a deviation.
 /// Its value is the octets of the PDU.
+///
+/// `$other` is the same tree with other keys. The PDUs of both print the same text, or a key
+/// is printed. A search for the octets of a key would also find them in another value, which
+/// may have the same octets.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __written {
-    ($pdu:ty, $tables:expr, $tree:expr) => {{
-        let tree: &$crate::json::Value = $tree;
-        let pdu = match <$pdu>::from_tree(tree) {
+    ($pdu:ty, $tables:expr, $tree:expr, $other:expr) => {{
+        let (tree, other): (&$crate::json::Value, &$crate::json::Value) = ($tree, $other);
+        let written = |tree: &$crate::json::Value| match <$pdu>::from_tree(tree) {
             Ok(pdu) => pdu,
             Err(error) => panic!("a tree that the tables made is not written: {error}: {tree}"),
         };
-        let printed = ::std::format!("{pdu} {pdu:?} {:?}", pdu.protocol_ies());
-        assert!(!$crate::checks::keys::shows_a_key(&printed), "{printed}");
+        let pdu = written(tree);
+        if other != tree {
+            let printed = [&pdu, &written(other)]
+                .map(|pdu| ::std::format!("{pdu} {pdu:?} {:?}", pdu.protocol_ies()));
+            assert_eq!(printed[0], printed[1], "a key is printed");
+        }
         let octets = match pdu.encode() {
             Ok(octets) => octets,
             Err(error) => panic!("a PDU that the tables made does not encode: {error}: {tree}"),
@@ -500,17 +508,27 @@ macro_rules! __generated_tests {
         fn each_message_that_the_tables_make_is_written_and_read_back() {
             use $crate::checks::generated::{Choices, octets, tree};
             let tables = $tables;
+            // One octet repeated makes values like a key: octets 5a, and a string of `Z`.
+            let repeated = [0x5a, 0xad].map(|octet| ::std::vec![octet; 1024]);
+            let choices: ::std::vec::Vec<_> =
+                (0..16).map(|seed| octets(seed, 1024)).chain(repeated).collect();
+            let mut with_a_key = 0;
             for message in tables
                 .messages
                 .iter()
                 .filter(|message| message.0.ies.is_some())
             {
-                for seed in 0..16 {
-                    let octets = octets(seed, 1024);
-                    let tree = tree(tables, message, &mut Choices::new(&octets));
-                    $crate::__written!($pdu, tables, &tree);
+                for octets in &choices {
+                    let of = |mut choices| tree(tables, message, &mut choices);
+                    let (tree, other) = (
+                        of(Choices::new(octets)),
+                        of(Choices::with_other_keys(octets)),
+                    );
+                    with_a_key += usize::from(tree != other);
+                    $crate::__written!($pdu, tables, &tree, &other);
                 }
             }
+            assert!(with_a_key > 0, "no tree has a key");
         }
 
         #[test]

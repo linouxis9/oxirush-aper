@@ -26,6 +26,7 @@
 //! its deviations, `codec::Deviation`.
 
 use codec::aper::check::Diagnostics;
+use codec::aper::checks::generated::{self, Choices};
 use codec::aper::protocol::Protocol as _;
 use codec::tree::Value;
 use codec::{Deviation, ErrorKind, aper, inspect};
@@ -923,15 +924,17 @@ pub fn walker(input: Walk) {
 /// The tree of a message that the tables of the protocol make from the octets, which
 /// say each choice (`oxirush_aper::checks::generated`): the PDU that it writes encodes
 /// and decodes to the same PDU, whose tree is the tree, and the check of the PDU
-/// reports nothing. With `GENERATED_SEEDS`, a directory, the octets of each PDU are a
-/// file there, a seed of the targets that read octets: a run of `-runs=N` writes them.
+/// reports nothing. The same tree with other keys is a PDU that prints the same text. With
+/// `GENERATED_SEEDS`, a directory, the octets of each PDU are a file there, a seed of the
+/// targets that read octets: a run of `-runs=N` writes them.
 pub fn generated(octets: &[u8]) {
     static SEEDS: LazyLock<Option<std::path::PathBuf>> =
         LazyLock::new(|| std::env::var_os("GENERATED_SEEDS").map(Into::into));
     let tables = codec::inspect::__tables();
-    let choices = &mut aper::checks::generated::Choices::new(octets);
-    if let Some(tree) = aper::checks::generated::message(tables, choices) {
-        let written = aper::__written!(Borrowed<'_>, tables, &tree);
+    let of = |mut choices| generated::message(tables, &mut choices);
+    let trees = [Choices::new(octets), Choices::with_other_keys(octets)].map(of);
+    if let [Some(tree), Some(other)] = &trees {
+        let written = aper::__written!(Borrowed<'_>, tables, tree, other);
         if let Some(seeds) = &*SEEDS {
             // The name of a file is the FNV-1a hash of its octets.
             let hash = (written.iter()).fold(0xcbf2_9ce4_8422_2325u64, |hash, octet| {

@@ -43,6 +43,10 @@ use crate::{Criticality, Presence, UNBOUNDED, json};
 /// part of a key where none may be.
 pub const MARK: &str = "5a";
 
+/// The octet of the keys of [`Choices::with_other_keys`], in hexadecimal. Each of its bits is
+/// not that of [`MARK`].
+const OTHER_MARK: &str = "a5";
+
 /// The depth below which a value has its mandatory members alone, a CHOICE its first
 /// alternative and an IE that a value holds alone no other value.
 const DEPTH: usize = 24;
@@ -51,12 +55,21 @@ const DEPTH: usize = 24;
 /// zero when the octets end: the first alternative, the lower bound, nothing optional.
 pub struct Choices<'o> {
     octets: &'o [u8],
+    /// The octet of which each key is made, in hexadecimal.
+    mark: &'static str,
 }
 
 impl<'o> Choices<'o> {
     /// The choices that `octets` say.
     pub fn new(octets: &'o [u8]) -> Self {
-        Self { octets }
+        Self { octets, mark: MARK }
+    }
+
+    /// The choices that `octets` say, with other keys. A tree that they make is the one of
+    /// [`new`](Self::new), but for its keys.
+    pub fn with_other_keys(octets: &'o [u8]) -> Self {
+        let mark = OTHER_MARK;
+        Self { octets, mark }
     }
 
     /// The next octet.
@@ -157,10 +170,10 @@ pub fn tree(protocol: &'static Protocol, message: &Message, choices: &mut Choice
     Value::Object(tree)
 }
 
-/// A key of the size of `key`, which is written in hexadecimal: [`MARK`] in each octet.
-fn marked(key: Value) -> Value {
+/// A key of the size of `key`, which is written in hexadecimal: `mark` in each octet.
+fn marked(key: Value, mark: &str) -> Value {
     match key.as_str() {
-        Some(digits) => utils::text(MARK.repeat(digits.len() / MARK.len())),
+        Some(digits) => utils::text(mark.repeat(digits.len() / mark.len())),
         None => key,
     }
 }
@@ -344,7 +357,7 @@ impl Made<'_, '_> {
                 field,
                 secret: true,
                 ..
-            } => marked(self.field(field, depth + 1)),
+            } => marked(self.field(field, depth + 1), self.choices.mark),
             Kind::Alias { field, .. } => self.field(field, depth + 1),
         }
     }
