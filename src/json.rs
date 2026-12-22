@@ -33,7 +33,7 @@ pub use oxirush_utils::tree::{
     text, unhex, unsigned,
 };
 
-use core::net::{IpAddr, Ipv6Addr};
+use core::net::{IpAddr, Ipv4Addr};
 use oxirush_utils::identity::Plmn;
 
 use crate::reader::Alphabet;
@@ -268,12 +268,12 @@ impl Form {
     }
 }
 
-// TS 38.414 clause 5.1.
+// The addresses are those that `ip_addresses` of the type gives.
 pub(crate) fn address(octets: &[u8], length: usize) -> Option<String> {
-    let v4 = |octets: &[u8]| {
+    let v4 = |address: Ipv4Addr| {
         // Faster than `fmt`.
         let mut text = String::with_capacity(15);
-        for (at, octet) in octets.iter().enumerate() {
+        for (at, octet) in address.octets().into_iter().enumerate() {
             if at > 0 {
                 text.push('.');
             }
@@ -288,12 +288,11 @@ pub(crate) fn address(octets: &[u8], length: usize) -> Option<String> {
         }
         text
     };
-    let v6 = |octets: &[u8]| Some(Ipv6Addr::from(<[u8; 16]>::try_from(octets).ok()?));
-    match (length, octets.len()) {
-        (32, 4) => Some(v4(octets)),
-        (128, 16) => Some(v6(octets)?.to_string()),
-        (160, 20) => Some(format!("{},{}", v4(&octets[..4]), v6(&octets[4..])?)),
-        _ => None,
+    match crate::protocol::__ip_addresses(octets, length) {
+        (Some(address), None) => Some(v4(address)),
+        (None, Some(address)) => Some(address.to_string()),
+        (Some(first), Some(second)) => Some(format!("{},{second}", v4(first))),
+        (None, None) => None,
     }
 }
 

@@ -19,6 +19,7 @@
 //! its MCC and its MNC, and a fixed number of octets, as a TAC, in hexadecimal, where
 //! `Debug` derived for a type gave a list of numbers.
 
+use oxirush_toy::BitString;
 use oxirush_toy::identity::Plmn;
 use oxirush_toy::toy::*;
 
@@ -74,4 +75,33 @@ fn a_fixed_number_of_octets_prints_in_hexadecimal() {
     let tac = TAC([0x00, 0x00, 0x01]);
     assert_eq!(format!("{tac} {tac:?}"), "000001 TAC(000001)");
     assert_eq!(format!("{:?}", GTPTEID([0, 0, 0, 1])), "GTPTEID(00000001)");
+}
+
+/// TS 38.414 and TS 36.414: 32 bits for IPv4, 128 bits for IPv6, 160 bits for both with the
+/// IPv4 address first.
+#[test]
+fn a_transport_layer_address_converts_to_and_from_ip_addresses() {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+    let (v4, v6) = (Ipv4Addr::new(10, 0, 0, 1), Ipv6Addr::LOCALHOST);
+    let four = TransportLayerAddress::from(v4);
+    assert_eq!(four.0.as_octets(), [10, 0, 0, 1]);
+    assert_eq!(four.ip_addresses(), (Some(v4), None));
+    assert_eq!(four, IpAddr::from(v4).into());
+
+    let six = TransportLayerAddress::from(v6);
+    assert_eq!(six.0.len(), 128);
+    assert_eq!(six.ip_addresses(), (None, Some(v6)));
+    assert_eq!(six, IpAddr::from(v6).into());
+
+    let both = TransportLayerAddress::from((v4, v6));
+    assert_eq!(both.0.len(), 160);
+    assert!(both.0.as_octets().starts_with(&[10, 0, 0, 1]));
+    assert_eq!(both.ip_addresses(), (Some(v4), Some(v6)));
+
+    // The ASN.1 takes strings that are no address, as one of 31 bits
+    let bits = |octets: &[u8], length| BitString::new(octets.to_vec(), length).unwrap();
+    for other in [bits(&[10, 0, 0, 2], 31), bits(&[10, 0, 0, 1, 0], 40)] {
+        assert_eq!(TransportLayerAddress(other).ip_addresses(), (None, None));
+    }
 }

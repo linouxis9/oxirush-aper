@@ -1486,6 +1486,9 @@ impl Bindings {
                             let octets = upper / 8;
                             from(out, &format!("[u8; {octets}]"), "BitString::from(value)")?;
                         }
+                        if crate::inspection::well_known(&definition.asn) == Some("Address") {
+                            writeln!(out, "oxirush_aper::__ip_address_conversions!({name});")?;
+                        }
                     }
                     Kind::Text { .. } => {
                         from(out, "&'a str", "Cow::Borrowed(value)")?;

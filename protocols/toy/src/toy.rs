@@ -3015,6 +3015,7 @@ pub mod toy_ies {
             Self(value)
         }
     }
+    oxirush_aper::__ip_address_conversions!(TransportLayerAddress);
     impl AsnType for TransportLayerAddress<'_> {
         const NAME: &'static str = "TransportLayerAddress";
     }

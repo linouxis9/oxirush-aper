@@ -38,6 +38,8 @@ All notable changes to `oxirush-aper` are recorded here.
   the criticality of each item, and `check()` did not say when it was wrong.
 - `ErrorKind::UnexpectedIe`, and `ErrorIe::list` with the list that holds the IE of an
   error.
+- `From<Ipv4Addr>`, `From<Ipv6Addr>`, `From<IpAddr>` and `From<(Ipv4Addr, Ipv6Addr)>` of a
+  `TransportLayerAddress`, and `ip_addresses()`, which gives its two addresses.
 - `Error::is_of_later_version()`: the octets hold an ENUMERATED or a CHOICE with an index
   after the extension marker that this version does not have.
 

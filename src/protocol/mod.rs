@@ -50,6 +50,7 @@
 //!
 //! [`Deviation::RepeatedIe`]: crate::check::Deviation::RepeatedIe
 
+mod address;
 mod build;
 mod errors;
 mod inspection;
@@ -57,6 +58,7 @@ mod macros;
 mod pdu;
 mod read;
 
+pub use address::__ip_addresses;
 pub use build::{__Message, __items_of, __message_of_protocol_ies, __set_ie};
 pub use errors::{__missing_ie, __undecodable_ie, __wrong_message};
 pub use pdu::{
