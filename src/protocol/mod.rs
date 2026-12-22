@@ -59,7 +59,7 @@ mod pdu;
 mod read;
 
 pub use address::__ip_addresses;
-pub use build::{__Message, __items_of, __message_of_protocol_ies, __set_ie};
+pub use build::{__Message, __assigned, __items_of, __message_of_protocol_ies, __set_ie};
 pub use errors::{__missing_ie, __undecodable_ie, __wrong_message};
 pub use pdu::{
     __Lists, __deviating, check, check_structure, check_transfer, check_transfer_structure,
@@ -381,20 +381,18 @@ pub trait InProtocol {
     type Protocol: Protocol;
 }
 
-/// The criticality that the object set of the message of a direction and a procedure code
-/// assigns to the IE `id`: `None` for an IE that the set does not have.
-#[doc(hidden)]
-pub fn __assigned<P: Protocol>(direction: Direction, code: u8, id: u16) -> Option<Criticality> {
-    __assigned_in(object_set::<P>(direction, code)?.ies?, id)
-}
-
-/// The criticality that the IEs of an object set assign to the IE `id`: `None` for an IE
-/// that the set does not have.
-#[doc(hidden)]
-#[inline]
-pub fn __assigned_in(ies: &[(u16, Criticality, Presence)], id: u16) -> Option<Criticality> {
-    let found = ies.iter().find(|(known, ..)| *known == id);
-    found.map(|(_, assigned, _)| *assigned)
+/// Returns the criticality that an object set assigns to the IE `id`, or `None` if the set
+/// does not have it.
+const fn assigned_in(ies: &[(u16, Criticality, Presence)], id: u16) -> Option<Criticality> {
+    // A `const fn` has no iterator.
+    let mut at = 0;
+    while at < ies.len() {
+        if ies[at].0 == id {
+            return Some(ies[at].1);
+        }
+        at += 1;
+    }
+    None
 }
 
 /// The name of a type of the bindings, of its path as the registry writes it: without the
@@ -461,10 +459,10 @@ pub trait Container<'a>: Decode<'a> + Encode + AsnType + InProtocol {
     /// is, and every transfer.
     #[doc(hidden)]
     const __OF_PROTOCOL_IES: bool;
-    /// The criticality that the object set of the type assigns to the IE `id`: `None`
-    /// for an IE that the set does not have.
+    /// The IEs of its object set, in the order of the set, each as its identifier, the
+    /// criticality that the set assigns it and its presence: none for a private message.
     #[doc(hidden)]
-    fn __assigned(id: u16) -> Option<Criticality>;
+    const __IES: &'static [(u16, Criticality, Presence)];
     /// The IEs of the container, in their order: none for a private message.
     #[doc(hidden)]
     fn __fields<'s>(&'s self) -> &'s [<Self::Protocol as Protocol>::Field<'s>];
@@ -509,12 +507,7 @@ pub trait Message<'a>: Container<'a> {
     note = "a transfer of protocol IEs is the type of octets that hold a container of protocol \
             IEs, as `PDUSessionResourceSetupRequestTransfer` of NGAP"
 )]
-pub trait Transfer<'a>: Container<'a> {
-    /// The IEs of its object set, in the order of the set, each as its identifier, the
-    /// criticality that the set assigns it and its presence.
-    #[doc(hidden)]
-    const __OBJECT_SET: &'static [(u16, Criticality, Presence)];
-}
+pub trait Transfer<'a>: Container<'a> {}
 
 /// An IE of a protocol, as a marker type: `oxirush_ngap::ie::AMF_UE_NGAP_ID`. The
 /// registry of the protocol writes one for each IE that has one type, by the names that
@@ -560,12 +553,20 @@ pub trait Ie: Copy + core::fmt::Debug + 'static {
     ///
     /// # Errors
     ///
-    /// An error of the kind `Encode` for a value that does not encode, and of the kind
-    /// `Argument` for an IE that the object set of `M` does not have.
+    /// An error of the kind `Encode` for a value that does not encode.
+    ///
+    /// An IE that the object set of `M` does not have does not compile. [`field`](Self::field)
+    /// writes one, with a criticality.
     fn field_of<'m, 'a, M: Container<'m, Protocol = Self::Protocol>>(
         value: impl Into<Self::Value<'a>>,
     ) -> Result<<Self::Protocol as Protocol>::Field<'static>, Error> {
-        let criticality = build::assigned::<M>(Self::ID, Self::NAME)?;
+        let criticality = const {
+            build::__assigned::<M>(
+                Self::ID,
+                "the object set of the message or of the transfer does not have this IE: \
+                 `field` writes it with a criticality",
+            )
+        };
         build::field::<Self::Protocol, _>(Self::ID, criticality, &value.into())
     }
 

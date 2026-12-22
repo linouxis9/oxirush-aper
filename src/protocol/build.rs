@@ -43,17 +43,16 @@ pub fn __items_of<'a, L: __ListOfIes, T: Ie>(
     items.collect()
 }
 
-/// The criticality that the object set of `M` assigns to the IE `id`, which the macros
-/// name `name`: an error of the kind `Argument` for one that the set does not have.
-pub(super) fn assigned<'a, M: Container<'a>>(id: u16, name: &str) -> Result<Criticality, Error> {
-    M::__assigned(id).ok_or_else(|| {
-        let why = format!(
-            "{name} is no IE of the object set of {}, which assigns it no criticality: write \
-             its criticality",
-            M::NAME
-        );
-        Error::new(ErrorKind::Argument, why)
-    })
+/// Returns the criticality that the object set of `M` assigns to the IE `id`.
+///
+/// It is for a `const` block: an IE that the set does not have is an error of the compiler,
+/// with the text `why`.
+#[doc(hidden)]
+pub const fn __assigned<'a, M: Container<'a>>(id: u16, why: &str) -> Criticality {
+    match super::assigned_in(M::__IES, id) {
+        Some(criticality) => criticality,
+        None => panic!("{}", why),
+    }
 }
 
 /// For `set_ie` of a message and of a transfer: the value of the first occurrence of the
@@ -123,26 +122,6 @@ impl<P: Protocol> __Message<P> {
                 self.octets.truncate(start);
                 self.error = Some(error.encoding(T::NAME));
             }
-        }
-    }
-
-    /// One more IE, of the criticality that the object set of the message `M` assigns to
-    /// it: an error of the kind `Argument` for an IE, which the macros name `name`, that
-    /// the set does not have.
-    #[doc(hidden)]
-    #[inline]
-    pub fn ie_assigned<'a, M: Container<'a, Protocol = P>, T: Encode>(
-        &mut self,
-        id: u16,
-        name: &str,
-        value: &T,
-    ) {
-        if self.error.is_some() {
-            return;
-        }
-        match assigned::<M>(id, name) {
-            Ok(criticality) => self.ie(id, criticality, value),
-            Err(error) => self.error = Some(error),
         }
     }
 

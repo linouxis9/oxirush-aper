@@ -27,6 +27,33 @@ macro_rules! extract_toy_ies {
 }
 
 /// Build a PDU of TOY, as `build_ngap!` builds one of NGAP.
+///
+/// An IE that the message does not have needs a criticality:
+///
+/// ```
+/// use oxirush_toy::{build_toy, toy::*};
+///
+/// let pdu = build_toy!(SetupRequest, IGNORE UE_RAN_ID(7u32))?;
+/// # Ok::<(), oxirush_toy::Error>(())
+/// ```
+///
+/// Without one it does not compile:
+///
+/// ```compile_fail
+/// use oxirush_toy::{build_toy, toy::*};
+///
+/// let pdu = build_toy!(SetupRequest, UE_RAN_ID(7u32))?;
+/// # Ok::<(), oxirush_toy::Error>(())
+/// ```
+///
+/// Nor does it for one IE of a message or of a transfer:
+///
+/// ```compile_fail
+/// use oxirush_toy::{Ie, ie, toy::*};
+///
+/// let ie = ie::UE_RAN_ID::field_of::<SetupRequest>(7u32)?;
+/// # Ok::<(), oxirush_toy::Error>(())
+/// ```
 #[macro_export]
 macro_rules! build_toy {
     ($($arguments:tt)*) => {

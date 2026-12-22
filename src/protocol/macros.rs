@@ -185,9 +185,7 @@ macro_rules! __message {
         $crate::__message!(@traits $protocol, $bindings, $direction, $code, $type, false);
         impl<'a> $crate::protocol::Container<'a> for $type {
             const __OF_PROTOCOL_IES: bool = false;
-            fn __assigned(_: u16) -> Option<$crate::Criticality> {
-                None
-            }
+            const __IES: &'static [(u16, $crate::Criticality, $crate::Presence)] = &[];
             fn __fields<'s>(&'s self) -> &'s [crate::$bindings::ProtocolIEField<'s>] {
                 &[]
             }
@@ -198,9 +196,11 @@ macro_rules! __message {
         $crate::__message!(@traits $protocol, $bindings, $direction, $code, $type, true);
         impl<'a> $crate::protocol::Container<'a> for $type {
             const __OF_PROTOCOL_IES: bool = true;
-            fn __assigned(id: u16) -> Option<$crate::Criticality> {
-                $crate::protocol::__assigned::<$protocol>($crate::Direction::$direction, $code, id)
-            }
+            const __IES: &'static [(u16, $crate::Criticality, $crate::Presence)] =
+                match $crate::__set_of!($direction, $code).ies {
+                    Some(ies) => ies,
+                    None => &[],
+                };
             #[inline]
             fn __fields<'s>(&'s self) -> &'s [crate::$bindings::ProtocolIEField<'s>] {
                 &self.protocol_ies.0
@@ -312,24 +312,17 @@ macro_rules! __transfer_sets {
             }
             impl<'a> $crate::protocol::Container<'a> for crate::$bindings::$type<'a> {
                 const __OF_PROTOCOL_IES: bool = true;
-                fn __assigned(id: u16) -> Option<$crate::Criticality> {
-                    $crate::protocol::__assigned_in(
-                        <Self as $crate::protocol::Transfer<'a>>::__OBJECT_SET,
-                        id,
-                    )
-                }
+                const __IES: &'static [(u16, $crate::Criticality, $crate::Presence)] = &[$((
+                    $ie,
+                    $crate::__criticality!($criticality),
+                    $crate::__presence!($presence),
+                )),*];
                 #[inline]
                 fn __fields<'s>(&'s self) -> &'s [crate::$bindings::ProtocolIEField<'s>] {
                     &self.protocol_ies.0
                 }
             }
-            impl<'a> $crate::protocol::Transfer<'a> for crate::$bindings::$type<'a> {
-                const __OBJECT_SET: &'static [(u16, $crate::Criticality, $crate::Presence)] = &[$((
-                    $ie,
-                    $crate::__criticality!($criticality),
-                    $crate::__presence!($presence),
-                )),*];
-            }
+            impl<'a> $crate::protocol::Transfer<'a> for crate::$bindings::$type<'a> {}
             $crate::__readers!(crate::$protocol, "transfer", crate::$bindings::$type<'a>);
             impl crate::$bindings::$type<'_> {
                 #[doc = concat!(
@@ -371,7 +364,7 @@ macro_rules! __transfer_sets {
         pub(crate) const TRANSFERS: &[$crate::inspect::Transfer] = &[$((
             $name,
             stringify!($type),
-            <crate::$bindings::$type<'static> as $crate::protocol::Transfer<'static>>::__OBJECT_SET,
+            <crate::$bindings::$type<'static> as $crate::protocol::Container<'static>>::__IES,
         ),)*];
     };
 }
@@ -1147,15 +1140,37 @@ macro_rules! __build_ies {
     };
     ($k:tt, $bindings:ident, $message:ident, $msg:ident,
         $ie_name:ident ($($ie_value:tt)+) $(, $($rest:tt)*)?) => {
-        $message.ie_assigned::<$k::$bindings::$msg<'static>, _>(
+        $message.ie(
             <$k::ie::$ie_name as $crate::protocol::Ie>::ID,
-            stringify!($ie_name),
+            $crate::__assigned_criticality!($k, $bindings, $msg, $ie_name),
             &<$k::ie::$ie_name as $crate::protocol::Ie>::value(($($ie_value)+)),
         );
         $crate::__build_ies!($k, $bindings, $message, $msg, $($($rest)*)?);
     };
     ($k:tt, $bindings:ident, $message:ident, $msg:ident, $($other:tt)*) => {
         $crate::__ie_syntax!($($other)*)
+    };
+}
+
+/// The criticality that the object set of a message assigns to an IE, as a constant. An IE
+/// that the set does not have does not compile.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __assigned_criticality {
+    ($k:tt, $bindings:ident, $msg:ident, $ie_name:ident) => {
+        const {
+            $crate::protocol::__assigned::<$k::$bindings::$msg<'static>>(
+                <$k::ie::$ie_name as $crate::protocol::Ie>::ID,
+                concat!(
+                    stringify!($msg),
+                    " has no IE ",
+                    stringify!($ie_name),
+                    ": to send it all the same, write its criticality, as `IGNORE ",
+                    stringify!($ie_name),
+                    "(..)`"
+                ),
+            )
+        }
     };
 }
 

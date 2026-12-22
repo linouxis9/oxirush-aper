@@ -30,7 +30,7 @@ pub fn __wrong_message<P: Protocol>(expected: &str, direction: Direction, code: 
 #[doc(hidden)]
 pub fn __missing_ie<'a, M: Container<'a>>(id: u16, field: &str) -> Error {
     let error = Error::missing_ie(M::NAME, &ie_name::<M::Protocol>(id), field);
-    match M::__assigned(id) {
+    match super::assigned_in(M::__IES, id) {
         Some(assigned) => error.about_ie(ErrorIe::new(id, assigned, None)),
         // An IE that the object set of the message does not have, or of a transfer.
         None => error,

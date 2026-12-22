@@ -116,20 +116,15 @@ fn a_criticality_that_a_call_leaves_out_is_the_one_that_is_assigned() -> Result<
     let message: ReleaseRequest = assigned.decode_value()?;
     let again = TOYPDU::of_message(&message, ReleaseRequest::CRITICALITY)?;
     assert_eq!(again, written);
-    // An IE that the object set of the message does not have is assigned none.
-    let error = build_toy!(SetupRequest, UE_Core_ID(1u64),).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::Argument);
-    assert!(
-        error
-            .to_string()
-            .contains("no IE of the object set of SetupRequest"),
-        "{error}"
+    // An IE that the object set of the message does not have is written with a criticality.
+    let foreign = build_toy!(SetupRequest, IGNORE UE_Core_ID(1u64),)?;
+    assert_eq!(
+        foreign.protocol_ies()?.0[0].criticality,
+        Criticality::Ignore
     );
     // One IE, of its message.
     let ie = ie::NodeName::field_of::<SetupRequest>(NodeName("node-1".into()))?;
     assert_eq!(ie.criticality, Criticality::Ignore);
-    let error = ie::UE_Core_ID::field_of::<SetupRequest>(1u64).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::Argument);
     // The procedure assigns reject to a SETUP REQUEST, and so does its object set to
     // its Areas, and ignore to its NodeName.
     let pdu = build_toy!(

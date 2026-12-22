@@ -383,14 +383,6 @@ fn an_ie_of_a_transfer_has_the_criticality_of_its_object_set() -> Result<(), Err
             (29, Criticality::Ignore),
         ]
     );
-    // An IE that the object set of the transfer does not have is assigned none
-    let error = ie::NodeName::field_of::<SetupTransfer>(NodeName("node-1".into())).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::Argument);
-    assert_eq!(
-        error.to_string(),
-        "NodeName is no IE of the object set of SetupTransfer, which assigns it no \
-         criticality: write its criticality"
-    );
     Ok(())
 }
 
