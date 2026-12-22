@@ -552,23 +552,22 @@ impl Walk<'_, '_> {
                 if *extensible {
                     self.writer.bit(false);
                 }
-                for (name, member) in names.iter().zip(*members) {
+                for (held, member) in read.values().zip(*members) {
                     if member.optional {
-                        let there = reading.optional(&read, name, |_, _| Ok(()))?;
-                        self.writer.bit(there.is_some());
+                        self.writer.bit(held.is_some());
                     }
                 }
-                for (name, member) in names.iter().zip(*members) {
+                for ((name, member), held) in names.iter().zip(*members).zip(read.values()) {
                     let before = self.failed.is_some();
                     let mut write = |held: &Value, reading: &mut Reading| match self.pdu {
                         Some(pdu) => pdu.member(self, ty, (name, &member.ty), value, held, reading),
                         None => self.write_field(&member.ty, held, reading),
                     };
-                    match member.optional {
-                        true => {
-                            reading.optional(&read, name, &mut write)?;
-                        }
-                        false => reading.member(&read, name, &mut write)?,
+                    match held {
+                        Some(held) => reading.within(*name, held, &mut write)?,
+                        None if member.optional => {}
+                        // Refused, as a member that is missing.
+                        None => reading.member(&read, name, &mut write)?,
                     }
                     if !before && let Some(error) = self.failed.take() {
                         *self.failed = Some(error.in_field(member.field));

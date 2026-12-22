@@ -80,6 +80,29 @@ fn values_after_a_bit_are_read_where_they_are() {
 }
 
 #[test]
+fn a_member_that_is_null_is_absent_and_an_error_names_its_member() {
+    let counts = |optional: Value, last: Value| {
+        value_from_tree::<Counts>(&tree!({"countUL": 1, "counts": optional, "countDL": last}))
+    };
+    let without = Counts {
+        count_ul: 1,
+        counts: None,
+        count_dl: 2,
+        ie_extensions: None,
+    };
+    assert_eq!(counts(Value::Null, tree!(2)), Ok(without));
+    let error = |optional: Value, last: Value| counts(optional, last).unwrap_err().to_string();
+    assert_eq!(
+        error(tree!(3), Value::Null),
+        "invalid Counts: missing member at /countDL"
+    );
+    assert_eq!(
+        error(tree!(300), tree!(2)),
+        "invalid Counts: expected a number from 0 to 255, found 300 at /counts"
+    );
+}
+
+#[test]
 fn a_list_of_no_bound_below_64k_has_its_length_and_its_size() {
     let item = ConnectionItem {
         ue_core_id: Some(UECoreID(7)),
