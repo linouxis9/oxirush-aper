@@ -299,7 +299,7 @@ fn a_bit_string_of_one_size_is_its_octets_in_a_member_that_may_be_absent() {
     let (kind, why) = refused(&with("day-of-week", tree!({"value": "FE", "length": 7})));
     assert_eq!(kind, ErrorKind::Value);
     assert!(
-        why.contains(": a bit string of 7 bits is expected, in hexadecimal"),
+        why.contains(": expected a bit string of 7 bits in hexadecimal"),
         "{why}"
     );
     assert!(why.ends_with(" at /day-of-week"), "{why}");
@@ -456,8 +456,8 @@ fn a_bit_string_has_its_length_unless_its_type_gives_it() {
     let error = read(tree!(16)).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "invalid Sample: a bit string of 16 bits is expected, in hexadecimal, or one of another \
-         size as {\"value\": HEXADECIMAL, \"length\": BITS}, and 16 is written at /mask"
+        "invalid Sample: expected a bit string of 16 bits in hexadecimal, or one of another size \
+         as {\"value\": HEXADECIMAL, \"length\": BITS}, found 16 at /mask"
     );
     // A string of a type of one size and no marker is its octets, whatever its size.
     let other = BitString::new(vec![0xc0], 4).unwrap();
@@ -468,35 +468,34 @@ fn a_bit_string_has_its_length_unless_its_type_gives_it() {
         (
             "fixed-bits",
             tree!("ABC"),
-            "\"ABC\" is not hexadecimal, two digits for each octet: it has 3 characters",
+            "expected octets of two hexadecimal digits each, found \"ABC\" of 3 characters",
         ),
         (
             "fixed-bits",
             tree!("ABC0FF"),
-            "3 octets are written for a bit string of 12 bits, which has 2",
+            "expected 2 octets for 12 bits, found 3",
         ),
         (
             "fixed-bits",
             tree!("ABC1"),
-            "the last 4 bits of \"ABC1\" are after the 12 bits of the bit string, and are not \
-             zero",
+            "expected zeros after bit 12, found \"ABC1\"",
         ),
         (
             "fixed-bits",
             tree!({"value": "ABC0", "length": 12}),
-            "a bit string of 12 bits is expected, in hexadecimal, and an object is written",
+            "expected a bit string of 12 bits in hexadecimal, found an object",
         ),
         (
             "address",
             tree!("0A000001"),
-            "a bit string whose size varies is expected, which is written as {\"value\": \
-             HEXADECIMAL, \"length\": BITS}, and \"0A000001\" is written",
+            "expected a bit string as {\"value\": HEXADECIMAL, \"length\": BITS}, found \
+             \"0A000001\"",
         ),
         (
             "address",
             tree!({"value": "0A000001", "length": 32, "other": 1}),
-            "a bit string whose size varies is expected, which is written as {\"value\": \
-             HEXADECIMAL, \"length\": BITS}, and an object is written",
+            "expected a bit string as {\"value\": HEXADECIMAL, \"length\": BITS}, found an \
+             object",
         ),
         (
             "few",
@@ -582,18 +581,18 @@ fn the_other_values_are_refused_as_what_they_are_not() {
         (
             "printable",
             tree!("a_b"),
-            "\"a_b\" has a character that a PrintableString has not",
+            "expected the characters of a PrintableString, found \"a_b\"",
         ),
         (
             "visible",
             tree!("a\tb"),
-            "\"a\\tb\" has a character that a VisibleString has not",
+            "expected the characters of a VisibleString, found \"a\\tb\"",
         ),
         (
             "object",
             tree!("1.x"),
-            "an object identifier is expected, its arcs in decimal with a full stop between \
-             them, and \"1.x\" is written",
+            "expected an object identifier, its arcs in decimal with a full stop between them, \
+             found \"1.x\"",
         ),
         (
             "open",

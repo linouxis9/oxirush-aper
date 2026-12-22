@@ -210,15 +210,15 @@ fn a_refusal_of_a_key_shows_nothing_of_what_is_written() {
     for (written, why) in [
         (
             tree!({"key": key.clone()}),
-            "a bit string of 256 bits is expected, in hexadecimal, and an object is written",
+            "expected a bit string of 256 bits in hexadecimal, found an object",
         ),
         (
             tree!(format!("{key}5")),
-            "a string is not hexadecimal, two digits for each octet: it has 65 characters",
+            "expected octets of two hexadecimal digits each, found a string of 65 characters",
         ),
         (
             tree!(key[..62].to_string()),
-            "31 octets are written for a bit string of 256 bits, which has 32",
+            "expected 32 octets for 256 bits, found 31",
         ),
     ] {
         let error = wrong(written);

@@ -824,8 +824,8 @@ fn a_bit_string_of_a_fixed_size_is_its_octets_in_hexadecimal() {
     let error = node(tree!({"macro-NodeID": 0xABCDE})).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "invalid NodeID: a bit string of 20 bits is expected, in hexadecimal, and 703710 is \
-         written at /macro-NodeID"
+        "invalid NodeID: expected a bit string of 20 bits in hexadecimal, found 703710 at \
+         /macro-NodeID"
     );
     assert!(node(tree!({"macro-NodeID": "abcd"})).is_err());
     // Beside them, an alternative of the type NULL, which the bindings read by its index.
@@ -1750,7 +1750,7 @@ fn a_bit_string_of_another_size_than_its_type_gives_has_its_length() {
     assert_eq!(error.kind(), ErrorKind::Value);
     assert_eq!(
         error.to_string(),
-        "invalid Algorithms: 3 octets are written for a bit string of 16 bits, which has 2"
+        "invalid Algorithms: expected 2 octets for 16 bits, found 3"
     );
     assert!(written(tree!({"value": "c000", "length": 20})).is_err());
 }

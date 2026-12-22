@@ -315,11 +315,6 @@ pub fn read_readable(reading: &mut Reading, form: Form, value: &Value) -> Result
         .map_err(|why| reading.refuse(Fault::Value, why))
 }
 
-fn mismatch(reading: &mut Reading, expected: &str, found: &Value) -> Refused {
-    let why = format!("{expected}, and {} is written", reading.shown(found));
-    reading.refuse(Fault::Value, why)
-}
-
 /// Reads octets from hexadecimal.
 ///
 /// # Errors
@@ -379,8 +374,7 @@ fn bit_octets(
     upper: usize,
     extensible: bool,
 ) -> Result<(Vec<u8>, usize), Refused> {
-    const WITH_LENGTH: &str = "a bit string whose size varies is expected, which is \
-                               written as {\"value\": HEXADECIMAL, \"length\": BITS}";
+    const WITH_LENGTH: &str = "a bit string as {\"value\": HEXADECIMAL, \"length\": BITS}";
     let one_size = (lower == upper).then_some(lower);
     let (digits, length) = match (value, one_size) {
         (Value::String(digits), Some(size)) => (&**digits, size),
@@ -390,26 +384,26 @@ fn bit_octets(
             let length = length.and_then(|length| usize::try_from(length).ok());
             match digits.zip(length).filter(|_| members.len() == 2) {
                 Some(read) => read,
-                None => return Err(mismatch(reading, WITH_LENGTH, value)),
+                None => return Err(reading.mismatch(WITH_LENGTH, value)),
             }
         }
         (_, Some(size)) if !extensible => {
-            let expected = format!("a bit string of {size} bits is expected, in hexadecimal");
-            return Err(mismatch(reading, &expected, value));
+            let expected = format!("a bit string of {size} bits in hexadecimal");
+            return Err(reading.mismatch(&expected, value));
         }
         (_, Some(size)) => {
             let expected = format!(
-                "a bit string of {size} bits is expected, in hexadecimal, or one of another \
-                 size as {{\"value\": HEXADECIMAL, \"length\": BITS}}"
+                "a bit string of {size} bits in hexadecimal, or one of another size as \
+                 {{\"value\": HEXADECIMAL, \"length\": BITS}}"
             );
-            return Err(mismatch(reading, &expected, value));
+            return Err(reading.mismatch(&expected, value));
         }
-        (_, None) => return Err(mismatch(reading, WITH_LENGTH, value)),
+        (_, None) => return Err(reading.mismatch(WITH_LENGTH, value)),
     };
     let shown = |reading: &Reading| reading.shown(&Value::String(digits.to_string().into()));
     let Some(octets) = unhex(digits) else {
         let why = format!(
-            "{} is not hexadecimal, two digits for each octet: it has {} characters",
+            "expected octets of two hexadecimal digits each, found {} of {} characters",
             shown(reading),
             digits.chars().count()
         );
@@ -417,9 +411,9 @@ fn bit_octets(
     };
     if octets.len() != length.div_ceil(8) {
         let why = format!(
-            "{} octets are written for a bit string of {length} bits, which has {}",
-            octets.len(),
-            length.div_ceil(8)
+            "expected {} octets for {length} bits, found {}",
+            length.div_ceil(8),
+            octets.len()
         );
         return Err(reading.refuse(Fault::Value, why));
     }
@@ -429,8 +423,7 @@ fn bit_octets(
         .is_some_and(|last| last.trailing_zeros() < padding as u32)
     {
         let why = format!(
-            "the last {padding} bits of {} are after the {length} bits of the bit string, and \
-             are not zero",
+            "expected zeros after bit {length}, found {}",
             shown(reading)
         );
         return Err(reading.refuse(Fault::Value, why));
@@ -478,7 +471,7 @@ pub(crate) fn characters<'v>(
     if alphabet.first_outside(text.as_bytes()).is_none() {
         return Ok(text);
     }
-    let why = format!("{text:?} has a character that {name} has not");
+    let why = format!("expected the characters of {name}, found {text:?}");
     Err(reading.refuse(Fault::Value, why))
 }
 
@@ -491,10 +484,9 @@ pub fn read_object_identifier(
     reading: &mut Reading,
     value: &Value,
 ) -> Result<ObjectIdentifier, Refused> {
-    const ARCS: &str = "an object identifier is expected, its arcs in decimal with a full stop \
-                        between them";
+    const ARCS: &str = "an object identifier, its arcs in decimal with a full stop between them";
     let identifier = value.as_str().and_then(|arcs| arcs.parse().ok());
-    identifier.ok_or_else(|| mismatch(reading, ARCS, value))
+    identifier.ok_or_else(|| reading.mismatch(ARCS, value))
 }
 
 #[cfg(test)]

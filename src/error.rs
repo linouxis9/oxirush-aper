@@ -479,7 +479,7 @@ impl Error {
     #[must_use]
     #[doc(hidden)]
     pub fn outside_its_type(self, name: &str) -> Self {
-        self.of(format!("this is not a value of {name}"))
+        self.of(format!("expected a value of {name}"))
             .with_kind(ErrorKind::Value)
     }
 }

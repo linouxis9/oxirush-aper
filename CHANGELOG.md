@@ -90,6 +90,8 @@ All notable changes to `oxirush-aper` are recorded here.
 - **Breaking:** the feature `inspect` takes oxirush-utils 0.6: its trees and paths are the
   types of that version. The text of a refused value is shorter, and says what was
   expected and what was found: `invalid Cause: expected a name, found 0 at /protocol`.
+- The errors of a bit string, of a character string and of an object identifier of a tree
+  have the same form: `expected 2 octets for 12 bits, found 3`.
 - An IE that a message or a transfer does not have no longer compiles in the macros that
   build a PDU and in `Ie::field_of`. It was an error of the kind `Argument` at run time. A
   criticality before the IE writes it, as `IGNORE Name(value)`.
