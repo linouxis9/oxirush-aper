@@ -72,13 +72,27 @@ struct Notes<'a> {
     lists: Option<&'a mut Vec<Held>>,
 }
 
-// A list of IEs inside a value: the octet of its first IE, and how many it has.
+// IEs inside a value, from the octet `at`.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Held {
-    pub(crate) list: &'static __ItemSet,
+    pub(crate) of: Of,
     pub(crate) at: usize,
-    pub(crate) count: usize,
+    // How many, or `None` for a container whose number of IEs is at `at`.
+    pub(crate) count: Option<usize>,
 }
+
+// What the IEs inside a value are.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Of {
+    // The items of a list of single containers.
+    List(&'static __ItemSet),
+    // The extensions of a type, by the name that ASN.1 gives it, and its extension set.
+    Extended(&'static str, &'static ExtensionSet),
+}
+
+/// The IEs that a type may have as its extensions: the identifier, the name and the
+/// criticality of each.
+pub(crate) type ExtensionSet = [(u16, &'static str, crate::Criticality)];
 
 // The octets may hold a key, so `Debug` shows how many there are.
 impl fmt::Debug for Reader<'_> {
@@ -152,19 +166,38 @@ impl<'a> Reader<'a> {
     #[inline]
     pub(crate) fn holds(&mut self, list: &'static __ItemSet, count: usize) {
         if self.notes.is_some() {
-            self.note_list(list, count);
+            self.note_ies(Of::List(list), Some(count));
         }
     }
 
     #[cold]
     #[inline(never)]
-    fn note_list(&mut self, list: &'static __ItemSet, count: usize) {
-        // An IE starts on an octet, because its identifier is aligned.
+    fn note_ies(&mut self, of: Of, count: Option<usize>) {
+        // An IE starts on an octet, because its identifier is aligned. So does the number
+        // of the IEs of a container.
         let at = self.position().div_ceil(8);
         let lists = self.notes.as_mut().and_then(|notes| notes.lists.as_mut());
         if let Some(lists) = lists {
-            lists.push(Held { list, at, count });
+            lists.push(Held { of, at, count });
         }
+    }
+
+    // For the bindings: the extension container of the type `extended`, whose extension set
+    // is `set`, is next.
+    #[doc(hidden)]
+    #[cold]
+    #[inline(never)]
+    pub fn extension_container(&mut self, extended: &'static str, set: &'static ExtensionSet) {
+        self.note_ies(Of::Extended(extended, set), None);
+    }
+
+    // For the bindings: the one extension of the CHOICE `extended`, whose extension set is
+    // `set`, is next.
+    #[doc(hidden)]
+    #[cold]
+    #[inline(never)]
+    pub fn choice_extension(&mut self, extended: &'static str, set: &'static ExtensionSet) {
+        self.note_ies(Of::Extended(extended, set), Some(1));
     }
 
     /// Creates a reader that also records encoding faults. See [`Fault`].

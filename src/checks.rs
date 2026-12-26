@@ -436,9 +436,11 @@ macro_rules! __inspect_tests {
 }
 
 /// Writes `$tree`, which the tables of `generated` made, as a PDU of the type `$pdu`,
-/// encodes it and decodes it: panics where one of them fails, where the PDU or the tree
-/// read back is not the one written, and where the check of the PDU reports a deviation.
-/// Its value is the octets of the PDU.
+/// encodes it and decodes it. Its value is the octets of the PDU.
+///
+/// It panics where one of these fails, and where the PDU or the tree read back is not the one
+/// written. It also panics where the check of the PDU reports a deviation of anything but an
+/// extension.
 ///
 /// `$other` is the same tree with other keys. The PDUs of both print the same text, or a key
 /// is printed. A search for the octets of a key would also find them in another value, which
@@ -474,7 +476,12 @@ macro_rules! __written {
             "the tree read back differs at {difference}, of {tree}"
         );
         match decoded.check() {
-            Ok(deviations) => assert!(deviations.is_empty(), "{deviations:?}: {tree}"),
+            Ok(deviations) => assert!(
+                deviations
+                    .iter()
+                    .all($crate::checks::generated::of_an_extension),
+                "{deviations:?}: {tree}"
+            ),
             Err(error) => panic!("a PDU that the tables made is not checked: {error}: {tree}"),
         }
         // The message is written in one pass, without the view.

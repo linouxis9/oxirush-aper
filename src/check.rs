@@ -239,6 +239,19 @@ pub enum Deviation<P: Diagnostics> {
         /// 0.
         item: Box<Self>,
     },
+    /// What an extension of a value deviates in. The extension is an IE in the `iE-Extensions`
+    /// of a SEQUENCE, or the `choice-Extensions` of a CHOICE. The receiver acts on the
+    /// criticality that the extension has.
+    InExtensions {
+        /// The name that ASN.1 gives the type that is extended.
+        extended: &'static str,
+        /// The IE whose value has the extension in it, as its identifier, its name and its
+        /// position.
+        ie: (u16, &'static str, usize),
+        /// What the extension deviates in. Its position is the one among the extensions of
+        /// the type, which starts at 0.
+        extension: Box<Self>,
+    },
     /// Extension additions after the IEs of the message, which its extension bit says
     /// follow its container (X.691 §19.7 to §19.9): what a later version of the type of
     /// the message adds to it, where a release of the specification adds IEs to the
@@ -298,6 +311,7 @@ impl<P: Diagnostics> Deviation<P> {
             | Self::ExtensionAdditions { .. }
             | Self::UnknownProcedure { .. } => None,
             Self::InList { item, .. } => item.ie(),
+            Self::InExtensions { extension, .. } => extension.ie(),
             Self::__Protocol(never, _) => match *never {},
         }
     }
@@ -314,6 +328,7 @@ impl<P: Diagnostics> Deviation<P> {
             }
             Self::MissingIe { .. } => Some(P::type_of_error(true)),
             Self::InList { item, .. } => item.type_of_error(),
+            Self::InExtensions { extension, .. } => extension.type_of_error(),
             _ => None,
         }
     }
@@ -411,6 +426,7 @@ impl<P: Diagnostics> Deviation<P> {
             | Self::NotCanonical { .. }
             | Self::ExtensionAdditions { .. } => None,
             Self::InList { item, .. } => item.protocol_cause(),
+            Self::InExtensions { extension, .. } => extension.protocol_cause(),
             Self::__Protocol(never, _) => match *never {},
         }
     }
@@ -595,6 +611,18 @@ impl<P: Diagnostics> Deviation<P> {
                 }
                 formatter.write_str(": ")?;
                 item.told("list", formatter)
+            }
+            Self::InExtensions {
+                extended,
+                ie: (id, name, position),
+                extension,
+            } => {
+                write!(formatter, "in the extensions of {extended}")?;
+                if name != extended {
+                    write!(formatter, " of {name}")?;
+                }
+                write!(formatter, " (IE {id}), at position {position}: ")?;
+                extension.told("extension set", formatter)
             }
             Self::ExtensionAdditions { bit } => write!(
                 formatter,

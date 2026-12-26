@@ -570,11 +570,12 @@ pub mod toy_ies {
             let broadcast_plmns =
                 BroadcastPLMNs::decode(reader).map_err(in_field("broadcast_plmns"))?;
             let ie_extensions = if present & 1 != 0 {
-                Some(
+                Some({
+                    reader.extension_container(Self::NAME, &[]);
                     (ProtocolExtensionContainer::decode(reader)
                         .map_err(in_field("ie_extensions"))?)
-                    .into_owned(),
-                )
+                    .into_owned()
+                })
             } else {
                 None
             };
@@ -722,7 +723,13 @@ pub mod toy_ies {
                 1 => Self::nas(CauseNas::decode(reader)?),
                 2 => Self::protocol(CauseProtocol::decode(reader)?),
                 3 => Self::misc(CauseMisc::decode(reader)?),
-                _ => Self::choice_Extensions((ProtocolIEField::decode(reader)?).into_owned()),
+                _ => Self::choice_Extensions({
+                    reader.choice_extension(
+                        Self::NAME,
+                        &[(41, "ExtendedCause", oxirush_aper::Criticality::Ignore)],
+                    );
+                    (ProtocolIEField::decode(reader)?).into_owned()
+                }),
             })
         }
     }
@@ -1007,11 +1014,12 @@ pub mod toy_ies {
                 None
             };
             let ie_extensions = if present & 1 != 0 {
-                Some(
+                Some({
+                    reader.extension_container(Self::NAME, &[]);
                     (ProtocolExtensionContainer::decode(reader)
                         .map_err(in_field("ie_extensions"))?)
-                    .into_owned(),
-                )
+                    .into_owned()
+                })
             } else {
                 None
             };
@@ -1305,11 +1313,12 @@ pub mod toy_ies {
                 None
             };
             let ie_extensions = if present & 1 != 0 {
-                Some(
+                Some({
+                    reader.extension_container(Self::NAME, &[]);
                     (ProtocolExtensionContainer::decode(reader)
                         .map_err(in_field("ie_extensions"))?)
-                    .into_owned(),
-                )
+                    .into_owned()
+                })
             } else {
                 None
             };
@@ -1414,11 +1423,12 @@ pub mod toy_ies {
                 .unsigned(0, 4000000000000, true)
                 .map_err(in_field("count_dl"))?;
             let ie_extensions = if present & 1 != 0 {
-                Some(
+                Some({
+                    reader.extension_container(Self::NAME, &[]);
                     (ProtocolExtensionContainer::decode(reader)
                         .map_err(in_field("ie_extensions"))?)
-                    .into_owned(),
-                )
+                    .into_owned()
+                })
             } else {
                 None
             };
@@ -1495,11 +1505,12 @@ pub mod toy_ies {
                 None
             };
             let ie_extensions = if present & 1 != 0 {
-                Some(
+                Some({
+                    reader.extension_container(Self::NAME, &[]);
                     (ProtocolExtensionContainer::decode(reader)
                         .map_err(in_field("ie_extensions"))?)
-                    .into_owned(),
-                )
+                    .into_owned()
+                })
             } else {
                 None
             };
@@ -1567,11 +1578,12 @@ pub mod toy_ies {
             let ie_id = ProtocolIEID::decode(reader).map_err(in_field("ie_id"))?;
             let type_of_error = TypeOfError::decode(reader).map_err(in_field("type_of_error"))?;
             let ie_extensions = if present & 1 != 0 {
-                Some(
+                Some({
+                    reader.extension_container(Self::NAME, &[]);
                     (ProtocolExtensionContainer::decode(reader)
                         .map_err(in_field("ie_extensions"))?)
-                    .into_owned(),
-                )
+                    .into_owned()
+                })
             } else {
                 None
             };
@@ -1685,11 +1697,12 @@ pub mod toy_ies {
             let present = reader.bits(2)?;
             let cause = Cause::decode(reader).map_err(in_field("cause"))?;
             let ie_extensions = if present & 1 != 0 {
-                Some(
+                Some({
+                    reader.extension_container(Self::NAME, &[]);
                     (ProtocolExtensionContainer::decode(reader)
                         .map_err(in_field("ie_extensions"))?)
-                    .into_owned(),
-                )
+                    .into_owned()
+                })
             } else {
                 None
             };
@@ -1783,11 +1796,12 @@ pub mod toy_ies {
                 .map_err(in_field("transport_layer_address"))?;
             let gtp_teid = GTPTEID::decode(reader).map_err(in_field("gtp_teid"))?;
             let ie_extensions = if present & 1 != 0 {
-                Some(
+                Some({
+                    reader.extension_container(Self::NAME, &[]);
                     (ProtocolExtensionContainer::decode(reader)
                         .map_err(in_field("ie_extensions"))?)
-                    .into_owned(),
-                )
+                    .into_owned()
+                })
             } else {
                 None
             };
@@ -1945,11 +1959,15 @@ pub mod toy_ies {
                 None
             };
             let ie_extensions = if present & 1 != 0 {
-                Some(
+                Some({
+                    reader.extension_container(
+                        Self::NAME,
+                        &[(40, "ExtensionIndex", oxirush_aper::Criticality::Ignore)],
+                    );
                     (ProtocolExtensionContainer::decode(reader)
                         .map_err(in_field("ie_extensions"))?)
-                    .into_owned(),
-                )
+                    .into_owned()
+                })
             } else {
                 None
             };
@@ -2283,7 +2301,10 @@ pub mod toy_ies {
                 0 => Self::macro_NodeID(reader.bits_sized(20, 20)?),
                 1 => Self::home_NodeID(reader.bits_sized(28, 28)?),
                 2 => Self::unassigned(()),
-                _ => Self::choice_Extensions((ProtocolIEField::decode(reader)?).into_owned()),
+                _ => Self::choice_Extensions({
+                    reader.choice_extension(Self::NAME, &[]);
+                    (ProtocolIEField::decode(reader)?).into_owned()
+                }),
             })
         }
     }
@@ -2533,7 +2554,10 @@ pub mod toy_ies {
             Ok(match reader.index(3, 0, false)? {
                 0 => Self::all(ResetAll::decode(reader)?),
                 1 => Self::partOfInterface(ConnectionListRes::decode(reader)?),
-                _ => Self::choice_Extensions((ProtocolIEField::decode(reader)?).into_owned()),
+                _ => Self::choice_Extensions({
+                    reader.choice_extension(Self::NAME, &[]);
+                    (ProtocolIEField::decode(reader)?).into_owned()
+                }),
             })
         }
     }
@@ -2586,11 +2610,12 @@ pub mod toy_ies {
                 as u8;
             let next_hop_nh = SecurityKey::decode(reader).map_err(in_field("next_hop_nh"))?;
             let ie_extensions = if present & 1 != 0 {
-                Some(
+                Some({
+                    reader.extension_container(Self::NAME, &[]);
                     (ProtocolExtensionContainer::decode(reader)
                         .map_err(in_field("ie_extensions"))?)
-                    .into_owned(),
-                )
+                    .into_owned()
+                })
             } else {
                 None
             };
@@ -2867,11 +2892,15 @@ pub mod toy_ies {
                 None
             };
             let ie_extensions = if present & 1 != 0 {
-                Some(
+                Some({
+                    reader.extension_container(
+                        Self::NAME,
+                        &[(40, "ExtensionIndex", oxirush_aper::Criticality::Ignore)],
+                    );
                     (ProtocolExtensionContainer::decode(reader)
                         .map_err(in_field("ie_extensions"))?)
-                    .into_owned(),
-                )
+                    .into_owned()
+                })
             } else {
                 None
             };
@@ -3071,7 +3100,10 @@ pub mod toy_ies {
             Ok(match reader.index(3, 0, false)? {
                 0 => Self::gTPTunnel(GTPTunnel::decode(reader)?),
                 1 => Self::unassigned(()),
-                _ => Self::choice_Extensions((ProtocolIEField::decode(reader)?).into_owned()),
+                _ => Self::choice_Extensions({
+                    reader.choice_extension(Self::NAME, &[]);
+                    (ProtocolIEField::decode(reader)?).into_owned()
+                }),
             })
         }
     }
@@ -3170,11 +3202,12 @@ pub mod toy_ies {
             let ue_core_id = UECoreID::decode(reader).map_err(in_field("ue_core_id"))?;
             let ue_ran_id = UERANID::decode(reader).map_err(in_field("ue_ran_id"))?;
             let ie_extensions = if present & 1 != 0 {
-                Some(
+                Some({
+                    reader.extension_container(Self::NAME, &[]);
                     (ProtocolExtensionContainer::decode(reader)
                         .map_err(in_field("ie_extensions"))?)
-                    .into_owned(),
-                )
+                    .into_owned()
+                })
             } else {
                 None
             };
@@ -3233,7 +3266,10 @@ pub mod toy_ies {
             Ok(match reader.index(3, 0, false)? {
                 0 => Self::uE_ID_pair(UEIDPair::decode(reader)?),
                 1 => Self::uE_Core_ID(UECoreID::decode(reader)?),
-                _ => Self::choice_Extensions((ProtocolIEField::decode(reader)?).into_owned()),
+                _ => Self::choice_Extensions({
+                    reader.choice_extension(Self::NAME, &[]);
+                    (ProtocolIEField::decode(reader)?).into_owned()
+                }),
             })
         }
     }

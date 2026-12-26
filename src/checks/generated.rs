@@ -35,6 +35,7 @@ use alloc::vec::Vec;
 
 use oxirush_utils::tree::{self as utils, Map, Value};
 
+use crate::check::{Deviation, Diagnostics};
 use crate::inspect::schema::{Field, Kind, Text};
 use crate::inspect::{Form, Message, Protocol};
 use crate::{Criticality, Presence, UNBOUNDED, json};
@@ -148,6 +149,19 @@ pub fn octets(seed: u64, count: usize) -> Vec<u8> {
             }
         })
         .collect()
+}
+
+/// Whether the deviation is of the identifier or of the criticality of an extension: a tree
+/// made here has any IE of one type as an extension, with any criticality.
+pub fn of_an_extension<P: Diagnostics>(deviation: &Deviation<P>) -> bool {
+    match deviation {
+        Deviation::InList { item, .. } => of_an_extension(item),
+        Deviation::InExtensions { extension, .. } => matches!(
+            **extension,
+            Deviation::UnexpectedIe { .. } | Deviation::IeCriticality { .. }
+        ),
+        _ => false,
+    }
 }
 
 /// The tree of a message of `protocol`, which the first choices pick among those that

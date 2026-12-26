@@ -146,18 +146,19 @@ fn post_process(protocol: &Protocol, path: &Path, asn_files: &[PathBuf]) -> Resu
         types: protocol.keys,
         holders: &holders,
     };
-    let bindings = crate::bindings::bindings(&resolved, keys, &[protocol.plmn])?;
+    let asn = asn_files
+        .iter()
+        .map(fs::read_to_string)
+        .collect::<std::io::Result<Vec<_>>>()?
+        .join("\n");
+    let extensions = crate::registry::extension_sets(name, &asn)?;
+    let bindings = crate::bindings::bindings(&resolved, keys, &[protocol.plmn], extensions)?;
 
     // The bindings for rasn: the same types, with the codec of rasn. The registry and the
     // inspection read them too.
     let mut for_rasn = resolved;
     for_rasn.push_str(&rasn_support(protocol, &for_rasn)?);
 
-    let asn = asn_files
-        .iter()
-        .map(fs::read_to_string)
-        .collect::<std::io::Result<Vec<_>>>()?
-        .join("\n");
     // The procedures and the IEs, once for the macros and for the inspection.
     let registry = crate::registry::Registry::read(
         name,

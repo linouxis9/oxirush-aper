@@ -10,7 +10,7 @@ use super::errors::{__undecodable_ie, item_error};
 use super::read::{field, read_field};
 use super::{Direction, Field, Ie, Message, Pdu, Protocol, Transfer, object_set};
 use crate::check::{Compared, Deviation, LARGEST_SET};
-use crate::reader::Held;
+use crate::reader::{Held, Of};
 use crate::{
     Criticality, Decode, Encode, Error, ErrorKind, Faults, Octets, Presence, Reader, Writer,
 };
@@ -310,9 +310,10 @@ pub fn check<'p, X: Pdu<'p>>(pdu: &X) -> Result<Vec<Deviation<X::Protocol>>, Err
 /// presence, their order, their repetition and their criticality, which is what clause
 /// 10.3 has a receiver answer, and the extension additions after them. The values of the
 /// IEs are not decoded: what [`check`] reports of them, `UndecodableIe`, `OutsideRoot`,
-/// `NotCanonical` and `InList`, is not here. A receiver that decodes the IEs that it reads
-/// finds which of them does not decode then, as the error of the kind `UndecodableIe` of the
-/// macro or of `ie::<T>()`, which [`Deviation::of`] makes a deviation of.
+/// `NotCanonical`, `InList` and `InExtensions`, is not here. A receiver that decodes the
+/// IEs that it reads finds which of them does not decode then, as the error of the kind
+/// `UndecodableIe` of the macro or of `ie::<T>()`, which [`Deviation::of`] makes a deviation
+/// of.
 ///
 /// # Errors
 ///
@@ -506,7 +507,7 @@ fn value_checked<P: Protocol>(
                 bit: noted.bit,
             }));
             for list in core::mem::take(&mut lists.0) {
-                list_deviations(octets, list, (id, position), found);
+                held_deviations(octets, list, (id, position), found);
             }
         }
         Some(Err(error)) => {
@@ -516,56 +517,80 @@ fn value_checked<P: Protocol>(
     }
 }
 
-/// Adds to `found` what the items of a list of single containers deviate in from the
-/// object set of the list, each as `InList`. The list is in `octets`, the value of the IE
-/// of an identifier and a position.
-fn list_deviations<P: Protocol>(
+/// Adds to `found` what the IEs inside a value deviate in: the items of a list of single
+/// containers from the object set of the list, each as `InList`, and the extensions of a type
+/// from its extension set, each as `InExtensions`. `octets` is the value of the IE of an
+/// identifier and a position.
+fn held_deviations<P: Protocol>(
     octets: &[u8],
-    Held { list, at, count }: Held,
+    Held { of, at, count }: Held,
     ie: (u16, usize),
     found: &mut Vec<Deviation<P>>,
 ) {
-    let (mut items, mut lists) = (Vec::new(), __Lists::default());
-    let mut at = at;
+    let (mut wrong, mut lists) = (Vec::new(), __Lists::default());
+    let (mut at, count) = match (count, octets.get(at..at + 2)) {
+        (Some(count), _) => (at, count),
+        // The number of the extensions, 1 to 65535.
+        (None, Some(&[high, low])) => (at + 2, usize::from(u16::from_be_bytes([high, low])) + 1),
+        (None, _) => return,
+    };
     for position in 0..count {
-        // The value was decoded, and each of its items was read.
+        // The value was decoded, and each of its IEs was read.
         let Ok((id, criticality, value, next)) = field::<P>(octets, at) else {
             break;
         };
         at = next;
-        let name = super::name::<P>(id);
-        if id != list.id {
-            items.push(Deviation::UnexpectedIe {
+        let assigned = match of {
+            Of::List(list) if list.id == id => {
+                Some((super::name::<P>(id).unwrap_or_default(), list.criticality))
+            }
+            Of::List(_) => None,
+            Of::Extended(_, set) => {
+                let assigned = set.iter().find(|(assigned, ..)| *assigned == id);
+                assigned.map(|&(_, name, criticality)| (name, criticality))
+            }
+        };
+        let Some((name, assigned)) = assigned else {
+            wrong.push(Deviation::UnexpectedIe {
                 id,
-                name,
+                name: super::name::<P>(id),
                 position,
                 criticality,
             });
             continue;
-        }
-        if criticality != list.criticality {
-            items.push(Deviation::IeCriticality {
+        };
+        if criticality != assigned {
+            wrong.push(Deviation::IeCriticality {
                 id,
-                name: name.unwrap_or_default(),
+                name,
                 position,
                 criticality,
-                assigned: list.criticality,
+                assigned,
             });
         }
+        // The value of an extension stays octets.
+        let Of::List(list) = of else { continue };
         let Ok(value) = value.octets::<P>() else {
             break;
         };
         let item = (id, criticality, position);
-        value_checked(item, &value, &mut lists, &mut items, |error| {
+        value_checked(item, &value, &mut lists, &mut wrong, |error| {
             item_error::<P>(list.list, Some(ie), item, Some(error))
         });
     }
     let (id, position) = ie;
-    let ie = Some((id, super::name::<P>(id).unwrap_or_default(), position));
-    found.extend(items.into_iter().map(|item| Deviation::InList {
-        list: list.list,
-        ie,
-        item: Box::new(item),
+    let ie = (id, super::name::<P>(id).unwrap_or_default(), position);
+    found.extend(wrong.into_iter().map(|wrong| match of {
+        Of::List(list) => Deviation::InList {
+            list: list.list,
+            ie: Some(ie),
+            item: Box::new(wrong),
+        },
+        Of::Extended(extended, _) => Deviation::InExtensions {
+            extended,
+            ie,
+            extension: Box::new(wrong),
+        },
     }));
 }
 
@@ -995,7 +1020,7 @@ macro_rules! __pdu {
             #[doc = concat!("each, which is what clause 10.3 of ", $specification, " has a receiver answer, and the")]
             /// extension additions after them. The values of the IEs are not decoded, and what
             /// [`check`](Self::check) reports of them is not here: `UndecodableIe`,
-            /// `OutsideRoot`, `NotCanonical` and `InList`.
+            /// `OutsideRoot`, `NotCanonical`, `InList` and `InExtensions`.
             ///
             /// A receiver that checks the structure and reads the IEs that it needs, with the
             /// macro that extracts IEs or [`ie`](Self::ie), pays for those IEs alone: the

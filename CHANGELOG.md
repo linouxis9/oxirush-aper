@@ -39,6 +39,8 @@ All notable changes to `oxirush-aper` are recorded here.
 - `unsigned_from()`, `signed_from()` and `signed_unbounded()` of `Reader` and `Writer`: an
   `INTEGER` without an upper bound, or without a lower one. `unsigned(0, u64::MAX, false)`
   has another encoding.
+- `Deviation::InExtensions`: `check()` compares the extensions of a value with those that its
+  type has. An unknown one with the criticality `reject` makes a receiver reject the message.
 - `ErrorKind::UnexpectedIe`, and `ErrorIe::list` with the list that holds the IE of an
   error.
 - `From<Ipv4Addr>`, `From<Ipv6Addr>`, `From<IpAddr>` and `From<(Ipv4Addr, Ipv6Addr)>` of a

@@ -19,6 +19,8 @@ use std::fmt::Write;
 use anyhow::{Context, Result, bail, ensure};
 use syn::{Attribute, Fields, Item, Type};
 
+use crate::registry::Assigned;
+
 /// A constraint of a size or of a value: its bounds, where it has them, and whether it
 /// has an extension marker.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -164,7 +166,14 @@ pub struct Keys<'a> {
 /// converts to and from the `Plmn` of oxirush-utils, which the crate of the bindings
 /// then depends on. Every other type that is a fixed number of octets prints them in
 /// hexadecimal.
-pub fn bindings(description: &str, keys: Keys<'_>, plmns: &[&str]) -> Result<Written> {
+///
+/// `extensions` has the extension set of each type, by the name that ASN.1 gives the type.
+pub(crate) fn bindings(
+    description: &str,
+    keys: Keys<'_>,
+    plmns: &[&str],
+    extensions: BTreeMap<String, Vec<Assigned>>,
+) -> Result<Written> {
     let file = syn::parse_file(description).context("parse the resolved bindings")?;
     let mut modules = Vec::new();
     for item in &file.items {
@@ -180,7 +189,8 @@ pub fn bindings(description: &str, keys: Keys<'_>, plmns: &[&str]) -> Result<Wri
             entries: entries(items).with_context(|| format!("in {}", module.ident))?,
         });
     }
-    let bindings = Bindings::new(&modules, keys, plmns)?;
+    let mut bindings = Bindings::new(&modules, keys, plmns)?;
+    bindings.extensions = extensions;
     let text = bindings.write(&modules)?;
     let schema = bindings.schema(&modules)?;
     let definitions = modules.iter().flat_map(|module| &module.entries);
@@ -697,6 +707,8 @@ struct Bindings {
     open_fields: BTreeMap<String, String>,
     /// The names for a list of these types.
     containers: BTreeSet<String>,
+    /// The extension set of each type, by the name that ASN.1 gives the type.
+    extensions: BTreeMap<String, Vec<Assigned>>,
 }
 
 impl Bindings {
@@ -739,6 +751,7 @@ impl Bindings {
             plmns: BTreeMap::new(),
             open_fields: BTreeMap::new(),
             containers: BTreeSet::new(),
+            extensions: BTreeMap::new(),
         };
         // A PLMN identity is three octets, or a name for a type that is.
         for plmn in plmns {
@@ -1649,7 +1662,7 @@ impl Bindings {
             let value = self.decode(&member.kind, &in_field)?;
             // What owns its octets is copied out of the octets that are read.
             let value = match member.owned {
-                true => format!("({value}).into_owned()"),
+                true => self.read_extensions(&definition.asn, member, &value),
                 false => value,
             };
             match member.optional {
@@ -1723,6 +1736,26 @@ impl Bindings {
         Ok(())
     }
 
+    /// The expression that reads `member` of the type `asn` as a value that owns its octets.
+    /// For a member with the extensions of the type, it first notes them, for a reader that
+    /// checks them against the extension set.
+    fn read_extensions(&self, asn: &str, member: &Member, value: &str) -> String {
+        let Some(set) = self.extensions.get(asn) else {
+            return format!("({value}).into_owned()");
+        };
+        let container = member.kind == Kind::Named("ProtocolExtensionContainer".to_string());
+        let method = match container {
+            true => "extension_container",
+            false => "choice_extension",
+        };
+        let set = set.iter().map(|(id, name, criticality)| {
+            let criticality = &(criticality[..1].to_uppercase() + &criticality[1..]);
+            format!("({id}, {name:?}, oxirush_aper::Criticality::{criticality})")
+        });
+        let set = set.collect::<Vec<_>>().join(", ");
+        format!("{{ reader.{method}(Self::NAME, &[{set}]); ({value}).into_owned() }}")
+    }
+
     // ── CHOICE ──────────────────────────────────────────────────────────────
 
     fn choice_codec(
@@ -1779,7 +1812,7 @@ impl Bindings {
             if !member.addition {
                 let value = self.decode(&member.kind, &|result| format!("{result}?"))?;
                 let value = match member.owned {
-                    true => format!("({value}).into_owned()"),
+                    true => self.read_extensions(&definition.asn, member, &value),
                     false => value,
                 };
                 writeln!(out, "{pattern} => Self::{name}({value}),")?;

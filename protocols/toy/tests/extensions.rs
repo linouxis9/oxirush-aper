@@ -1,0 +1,156 @@
+/*
+   OxiRush
+   Copyright 2025-2026 Valentin D'Emmanuele
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+*/
+
+//! The extensions of a value: the `iE-Extensions` of a SEQUENCE and the `choice-Extensions`
+//! of a CHOICE. `check()` compares them with the extension set of their type (clause 10.3.4.2
+//! of TS 38.413 and TS 36.413).
+
+use oxirush_toy::toy::*;
+use oxirush_toy::{Criticality, Deviation, Error, Octets, build_toy};
+
+/// The IE that the extension set of an Item has, with the criticality `ignore`.
+const EXTENSION_INDEX: u16 = 40;
+/// An identifier that no IE has.
+const UNKNOWN: u16 = 999;
+
+fn extension(id: u16, criticality: Criticality) -> ProtocolExtensionField<'static> {
+    ProtocolExtensionField {
+        id: ProtocolExtensionID(id),
+        criticality,
+        extension_value: Octets::owned(vec![0]),
+    }
+}
+
+/// A SETUP REQUEST with these extensions in its first area and in its second item.
+fn setup(
+    of_area: Vec<ProtocolExtensionField<'static>>,
+    of_item: Vec<ProtocolExtensionField<'static>>,
+) -> Result<TOYPDU<'static>, Error> {
+    let some = |extensions: Vec<_>| {
+        (!extensions.is_empty()).then_some(ProtocolExtensionContainer(extensions))
+    };
+    let area = AreaItem {
+        tac: TAC([0, 0, 1]),
+        broadcast_plmns: BroadcastPLMNs(vec![PLMNIdentity([0x02, 0xf8, 0x39])]),
+        ie_extensions: some(of_area),
+    };
+    let item = |id, ie_extensions| Item {
+        item_id: id,
+        cause: None,
+        ie_extensions,
+    };
+    let items = Items::from_items([item(1, None), item(2, some(of_item))])?;
+    build_toy!(SetupRequest, Areas(Areas(vec![area])), Items(items))
+}
+
+/// What `check()` reports of the octets of the PDU. Here all of it is of extensions:
+/// `check_structure()` decodes no value, and reports nothing.
+fn checked(pdu: &TOYPDU<'_>) -> Result<Vec<Deviation>, Error> {
+    let octets = pdu.encode()?;
+    let read = TOYPDU::decode(&octets)?;
+    assert_eq!(read.check_structure()?, []);
+    read.check()
+}
+
+fn told(deviations: &[Deviation]) -> Vec<String> {
+    deviations.iter().map(Deviation::to_string).collect()
+}
+
+#[test]
+fn an_extension_that_the_type_does_not_have_is_reported() -> Result<(), Error> {
+    let known = extension(EXTENSION_INDEX, Criticality::Ignore);
+    assert_eq!(checked(&setup(vec![], vec![known.clone()])?)?, []);
+
+    let unknown = |criticality| extension(UNKNOWN, criticality);
+    let pdu = setup(
+        vec![unknown(Criticality::Reject)],
+        vec![known, unknown(Criticality::Notify)],
+    )?;
+    let deviations = checked(&pdu)?;
+    assert_eq!(
+        told(&deviations),
+        [
+            "in the extensions of AreaItem of Areas (IE 26), at position 0: IE 999, at \
+             position 0, is not an IE of the extension set, nor of the protocol",
+            "in the Items (IE 22), at position 1: in the extensions of Item (IE 23), \
+             at position 1: IE 999, at position 1, is not an IE of the extension set, nor of \
+             the protocol",
+        ]
+    );
+    // The receiver acts by the criticality of the extension
+    let answers: Vec<_> = deviations
+        .iter()
+        .map(|deviation| (deviation.cause(), deviation.rejects(), deviation.ie()))
+        .collect();
+    assert_eq!(
+        answers,
+        [
+            (
+                Some(CauseProtocol::abstract_syntax_error_reject),
+                true,
+                Some((UNKNOWN, Criticality::Reject))
+            ),
+            (
+                Some(CauseProtocol::abstract_syntax_error_ignore_and_notify),
+                false,
+                Some((UNKNOWN, Criticality::Notify))
+            ),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn an_extension_with_another_criticality_is_reported() -> Result<(), Error> {
+    let pdu = setup(
+        vec![],
+        vec![extension(EXTENSION_INDEX, Criticality::Reject)],
+    )?;
+    assert_eq!(
+        told(&checked(&pdu)?),
+        [
+            "in the Items (IE 22), at position 1: in the extensions of Item (IE 23), at \
+          position 1: the criticality of ExtensionIndex (IE 40), at position 0, is reject, and \
+          the extension set assigns it ignore"
+        ]
+    );
+    Ok(())
+}
+
+/// The Cause has one alternative for the IEs that extend it.
+#[test]
+fn an_extension_of_a_choice_is_compared_too() -> Result<(), Error> {
+    let release = |id, criticality| {
+        let field = ProtocolIEField {
+            id: ProtocolIEID(id),
+            criticality,
+            value: Octets::owned(vec![0]),
+        };
+        build_toy!(ErrorIndication, Cause(Cause::choice_Extensions(field)),)
+    };
+    assert_eq!(checked(&release(41, Criticality::Ignore)?)?, []);
+    let deviations = checked(&release(UNKNOWN, Criticality::Reject)?)?;
+    assert_eq!(
+        told(&deviations),
+        [
+            "in the extensions of Cause (IE 15), at position 0: IE 999, at position 0, is not an \
+          IE of the extension set, nor of the protocol"
+        ]
+    );
+    assert!(deviations[0].rejects());
+    Ok(())
+}

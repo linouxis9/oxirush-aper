@@ -642,24 +642,10 @@ pub(crate) fn extensions(protocol: &str, asn: &str) -> Result<(BTreeSet<String>,
     let object = Regex::new(
         r"\{\s*ID\s+(id-[A-Za-z][A-Za-z0-9-]*)\s+CRITICALITY\s+(reject|ignore|notify)\s+EXTENSION\s+(OCTET\s+STRING(?:\s*\(CONTAINING\s+[A-Za-z][A-Za-z0-9-]*\s*\))?|[A-Za-z][A-Za-z0-9-]*)\s+PRESENCE\s+(mandatory|optional|conditional)\b",
     )?;
-    // Each use of a set as an extension container, and each definition of a type: a
-    // container is in the definition that starts last before it.
-    let container =
-        Regex::new(r"ProtocolExtensionContainer\s*\{\s*\{\s*([A-Za-z][A-Za-z0-9-]*)\s*\}\s*\}")?;
-    let definition = Regex::new(r"(?m)^([A-Za-z][A-Za-z0-9-]*)\s*::=")?;
-    let definitions: Vec<_> = definition.captures_iter(asn).collect();
-    let mut extended: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for used in container.captures_iter(asn) {
-        let at = used.get(0).expect("a match").start();
-        let before = definitions.partition_point(|c| c.get(0).expect("a match").start() < at);
-        if let Some(definition) = before.checked_sub(1).map(|last| &definitions[last]) {
-            let name = definition.get(1).expect("a name").as_str();
-            extended
-                .entry(used.get(1).expect("a set").as_str())
-                .or_default()
-                .push(name);
-        }
-    }
+    let extended = users(
+        asn,
+        r"ProtocolExtensionContainer\s*\{\s*\{\s*([A-Za-z][A-Za-z0-9-]*)\s*\}\s*\}",
+    )?;
     let mut found = Vec::new();
     let mut types = BTreeSet::new();
     for set in set.captures_iter(asn) {
@@ -686,10 +672,84 @@ pub(crate) fn extensions(protocol: &str, asn: &str) -> Result<(BTreeSet<String>,
     Ok((types, found))
 }
 
+/// The types that use each set in a container, by the name of the set. `container` finds a
+/// container, with the name of its set. The container is in the definition that starts last
+/// before it.
+fn users<'a>(asn: &'a str, container: &str) -> Result<BTreeMap<&'a str, Vec<&'a str>>> {
+    let definition = Regex::new(r"(?m)^([A-Za-z][A-Za-z0-9-]*)\s*::=")?;
+    let definitions: Vec<_> = definition.captures_iter(asn).collect();
+    let mut users: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for used in Regex::new(container)?.captures_iter(asn) {
+        let at = used.get(0).expect("a match").start();
+        let before = definitions.partition_point(|c| c.get(0).expect("a match").start() < at);
+        if let Some(definition) = before.checked_sub(1).map(|last| &definitions[last]) {
+            let name = definition.get(1).expect("a name").as_str();
+            let set = used.get(1).expect("a set").as_str();
+            users.entry(set).or_default().push(name);
+        }
+    }
+    Ok(users)
+}
+
+/// An IE that an extension set assigns: its identifier, its name in ASN.1 and its
+/// criticality.
+pub(crate) type Assigned = (u16, String, String);
+
+/// The extension set of each type that has one, by the name that ASN.1 gives the type: the
+/// set of the extension container of a SEQUENCE, or of the `choice-Extensions` of a CHOICE.
+pub(crate) fn extension_sets(protocol: &str, asn: &str) -> Result<BTreeMap<String, Vec<Assigned>>> {
+    let ids = identifiers(asn)?;
+    let assigned = |constant: &str, criticality: &str| -> Result<Assigned> {
+        let (id, _) = ids
+            .get(constant)
+            .ok_or_else(|| anyhow!("{constant} has no identifier"))?;
+        let name = constant.trim_start_matches("id-").to_string();
+        Ok((*id, name, criticality.to_string()))
+    };
+    let (types, extensions) = extensions(protocol, asn)?;
+    let mut sets: BTreeMap<_, _> = types.into_iter().map(|ty| (ty, Vec::new())).collect();
+    for extension in extensions {
+        let assigned = assigned(&extension.constant, &extension.criticality)?;
+        let set = sets.entry(extension.extended).or_default();
+        if !set.contains(&assigned) {
+            set.push(assigned);
+        }
+    }
+    // The alternative of a CHOICE begins in lower case, and `OF` a list does not.
+    let choices = users(
+        asn,
+        r"\b[a-z][A-Za-z0-9-]*\s+ProtocolIE-SingleContainer\s*\{\s*\{\s*([A-Za-z][A-Za-z0-9-]*)\s*\}\s*\}",
+    )?;
+    for (set, objects) in single_sets(protocol, asn)? {
+        let objects: Vec<Assigned> = objects
+            .iter()
+            .map(|(constant, criticality)| assigned(constant, criticality))
+            .collect::<Result<_>>()?;
+        for ty in choices.get(set.as_str()).into_iter().flatten() {
+            sets.insert(ty.to_string(), objects.clone());
+        }
+    }
+    Ok(sets)
+}
+
 /// The criticalities that each IE has in the object sets of the single containers, by the
 /// constant of the IE. A set of IEs that no `ProtocolIE-Container` has is that of a
 /// `ProtocolIE-SingleContainer`, which a value holds alone or as each entry of a list.
 fn single_containers(protocol: &str, asn: &str) -> Result<BTreeMap<String, BTreeSet<String>>> {
+    let mut items: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (constant, criticality) in single_sets(protocol, asn)?
+        .into_iter()
+        .flat_map(|set| set.1)
+    {
+        items.entry(constant).or_default().insert(criticality);
+    }
+    Ok(items)
+}
+
+/// The object sets of IEs that no `ProtocolIE-Container` has, each with the constant and the
+/// criticality of its objects.
+#[allow(clippy::type_complexity)]
+fn single_sets(protocol: &str, asn: &str) -> Result<Vec<(String, Vec<(String, String)>)>> {
     let container =
         Regex::new(r"ProtocolIE-Container\s*\{\s*\{\s*([A-Za-z][A-Za-z0-9-]*)\s*\}\s*\}")?;
     let containers = container.captures_iter(asn).map(|c| c[1].to_string());
@@ -700,24 +760,23 @@ fn single_containers(protocol: &str, asn: &str) -> Result<BTreeMap<String, BTree
     let object = Regex::new(
         r"\{\s*ID\s+(id-[A-Za-z][A-Za-z0-9-]*)\s+CRITICALITY\s+(reject|ignore|notify)\b",
     )?;
-    let mut items: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut sets = Vec::new();
     for set in set.captures_iter(asn) {
         if containers.contains(&set[1]) {
             continue;
         }
-        let mut objects = 0;
-        for c in object.captures_iter(&set[2]) {
-            let criticalities = items.entry(c[1].to_string()).or_default();
-            criticalities.insert(c[2].to_string());
-            objects += 1;
-        }
+        let objects = object.captures_iter(&set[2]);
+        let objects: Vec<_> = objects
+            .map(|c| (c[1].to_string(), c[2].to_string()))
+            .collect();
         ensure!(
-            set[2].matches("PRESENCE").count() == objects,
+            set[2].matches("PRESENCE").count() == objects.len(),
             "{}: an object of the set was not read",
             &set[1]
         );
+        sets.push((set[1].to_string(), objects));
     }
-    Ok(items)
+    Ok(sets)
 }
 
 /// The IEs of the object set that the message `name` has for its `protocolIEs`: `None`
