@@ -665,7 +665,30 @@ impl<'a> Writer<'a> {
 
     /// Ends an open type and fills in its length.
     ///
-    /// `start` is the result of [`begin_open_type`](Self::begin_open_type).
+    /// Use the position returned by [`begin_open_type`](Self::begin_open_type)
+    /// on this writer. Close nested open types from the inside out.
+    /// Each position can be used once.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `start` is zero or beyond the current buffer.
+    /// Other invalid positions may overwrite earlier bytes.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use oxirush_aper::Writer;
+    ///
+    /// let mut octets = Vec::new();
+    /// let mut writer = Writer::new(&mut octets);
+    /// let outer = writer.begin_open_type();
+    /// let inner = writer.begin_open_type();
+    /// writer.unsigned(7, 0, 255, false)?;
+    /// writer.end_open_type(inner);
+    /// writer.end_open_type(outer);
+    /// assert_eq!(octets, [2, 1, 7]);
+    /// # Ok::<(), oxirush_aper::Error>(())
+    /// ```
     ///
     /// ```
     /// use oxirush_aper::Writer;

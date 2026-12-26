@@ -245,7 +245,8 @@ An extensible UTF-8 size constraint adds no extension bit to the encoding.
 
 ## Keep a borrowed value
 
-`Octets` borrows a contiguous value from the input. Fragmented values use owned storage.
+The reader can borrow contiguous octets from the input. Fragmented values use owned storage.
+So do fixed strings of one or two octets read with `octet_string`, since they can cross byte boundaries.
 Call `into_owned()` to keep the value after releasing the input buffer.
 
 ```rust
