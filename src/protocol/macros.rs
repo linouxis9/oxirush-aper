@@ -945,6 +945,22 @@ macro_rules! __extract_ies {
     ) => {
         // The name is the type of what the IEs are read from, which has protocol IEs.
         $crate::protocol::__message_of_protocol_ies::<$k::$bindings::$msg<'_>>();
+        // The object set of the message has each IE.
+        $(
+            const {
+                $crate::protocol::__assigned::<$k::$bindings::$msg<'static>>(
+                    <$k::ie::$ie_name as $crate::protocol::Ie>::ID,
+                    concat!(
+                        stringify!($msg),
+                        " has no IE ",
+                        stringify!($ie_name),
+                        ": to read it all the same, call `ie::<ie::",
+                        stringify!($ie_name),
+                        ">()`"
+                    ),
+                );
+            }
+        )+
         // The first occurrence of each IE, in one pass over the container, which decodes
         // none.
         $(

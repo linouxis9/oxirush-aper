@@ -19,6 +19,26 @@
 //! with the bindings of the protocol.
 
 /// Read the IEs of a message of TOY, as `extract_ngap_ies!` reads those of NGAP.
+///
+/// ```
+/// use oxirush_toy::{Error, extract_toy_ies, toy::*};
+///
+/// fn ran_id(request: &ReleaseRequest) -> Result<u32, Error> {
+///     extract_toy_ies!(request, ReleaseRequest, req id: u32 = UE_RAN_ID(id));
+///     Ok(id)
+/// }
+/// ```
+///
+/// An IE that the message does not have does not compile. The method `ie` reads one.
+///
+/// ```compile_fail
+/// use oxirush_toy::{Error, extract_toy_ies, toy::*};
+///
+/// fn ran_id(request: &SetupRequest) -> Result<u32, Error> {
+///     extract_toy_ies!(request, SetupRequest, req id: u32 = UE_RAN_ID(id));
+///     Ok(id)
+/// }
+/// ```
 #[macro_export]
 macro_rules! extract_toy_ies {
     ($($arguments:tt)*) => {

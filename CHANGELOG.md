@@ -98,6 +98,9 @@ All notable changes to `oxirush-aper` are recorded here.
 - An IE that a message or a transfer does not have no longer compiles in the macros that
   build a PDU and in `Ie::field_of`. It was an error of the kind `Argument` at run time. A
   criticality before the IE writes it, as `IGNORE Name(value)`.
+- **Breaking:** an IE that a message or a transfer does not have no longer compiles in the
+  macros that read IEs. No valid message has it, so the call was a mistake. The method `ie`
+  of a PDU or a message still reads any IE.
 - **Breaking:** `Reader` and `Writer` return an error of the kind `Argument` for an argument
   that is not possible, such as a lower bound above the upper one or more than 64 bits. A
   debug build panicked, and a release build read or wrote other octets. `Writer::bits()` and
