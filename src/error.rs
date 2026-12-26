@@ -106,8 +106,8 @@ pub fn in_field(name: &'static str) -> impl FnOnce(Error) -> Error {
 
 /// The error of this crate and of the protocol crates.
 ///
-/// Match on its [`kind`](Self::kind). The text says what is wrong and in which
-/// field:
+/// Match on its [`kind`](Self::kind). The text says what is wrong. For a type of a
+/// protocol crate, it also names the field:
 ///
 /// ```
 /// use oxirush_aper::{ErrorKind, Reader};

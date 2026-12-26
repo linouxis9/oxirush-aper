@@ -1,6 +1,7 @@
 // Auto-generated from ASN.1 by the generator of oxirush-aper; do not edit.
 #![allow(clippy::large_enum_variant)]
 
+/// The criticality, the presence and the types of the identifiers.
 #[allow(
     non_camel_case_types,
     non_snake_case,
@@ -189,6 +190,7 @@ pub mod toy_common_data_types {
         }
     }
 }
+/// The numbers of the procedures and of the IEs, and the sizes of the lists.
 #[allow(
     non_camel_case_types,
     non_snake_case,
@@ -249,6 +251,7 @@ pub mod toy_constants {
     pub const MAXNOOF_ITEMS: u64 = 16;
     pub const MAXNOOF_TRANSFERS: u64 = 8;
 }
+/// The lists of IEs and of extensions.
 #[allow(
     non_camel_case_types,
     non_snake_case,
@@ -289,7 +292,7 @@ pub mod toy_containers {
         pub value: Octets<'a>,
     }
     impl<'a> ProtocolIEField<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `ProtocolIEField<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `ProtocolIEField<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> ProtocolIEField<'static> {
@@ -338,7 +341,7 @@ pub mod toy_containers {
         }
     }
     impl<'a> ProtocolIEContainer<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `ProtocolIEContainer<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `ProtocolIEContainer<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> ProtocolIEContainer<'static> {
             ProtocolIEContainer(self.0.into_iter().map(|item| item.into_owned()).collect())
@@ -407,7 +410,7 @@ pub mod toy_containers {
         pub extension_value: Octets<'a>,
     }
     impl<'a> ProtocolExtensionField<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `ProtocolExtensionField<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `ProtocolExtensionField<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> ProtocolExtensionField<'static> {
@@ -456,7 +459,7 @@ pub mod toy_containers {
         }
     }
     impl<'a> ProtocolExtensionContainer<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `ProtocolExtensionContainer<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `ProtocolExtensionContainer<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> ProtocolExtensionContainer<'static> {
             ProtocolExtensionContainer(self.0.into_iter().map(|item| item.into_owned()).collect())
@@ -500,6 +503,7 @@ pub mod toy_containers {
         }
     }
 }
+/// The types of the IEs.
 #[allow(
     non_camel_case_types,
     non_snake_case,
@@ -526,7 +530,7 @@ pub mod toy_ies {
         }
     }
     impl<'a> Algorithms<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `Algorithms<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `Algorithms<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> Algorithms<'static> {
@@ -1064,7 +1068,7 @@ pub mod toy_ies {
         }
     }
     impl<'a> ConnectionListRes<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `ConnectionListRes<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `ConnectionListRes<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> ConnectionListRes<'static> {
             ConnectionListRes(self.0.into_iter().map(|item| item.into_owned()).collect())
@@ -1112,7 +1116,7 @@ pub mod toy_ies {
         }
     }
     impl<'a> ConnectionListResAck<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `ConnectionListResAck<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `ConnectionListResAck<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> ConnectionListResAck<'static> {
             ConnectionListResAck(self.0.into_iter().map(|item| item.into_owned()).collect())
@@ -1216,7 +1220,7 @@ pub mod toy_ies {
         }
     }
     impl<'a> Container<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `Container<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `Container<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> Container<'static> {
@@ -1269,7 +1273,7 @@ pub mod toy_ies {
         pub ie_extensions: Option<ProtocolExtensionContainer<'static>>,
     }
     impl<'a> ContainerBlob<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `ContainerBlob<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `ContainerBlob<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> ContainerBlob<'static> {
             ContainerBlob {
@@ -1777,7 +1781,7 @@ pub mod toy_ies {
         pub ie_extensions: Option<ProtocolExtensionContainer<'static>>,
     }
     impl<'a> GTPTunnel<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `GTPTunnel<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `GTPTunnel<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> GTPTunnel<'static> {
             GTPTunnel {
@@ -1840,7 +1844,7 @@ pub mod toy_ies {
         }
     }
     impl<'a> IMSI<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `IMSI<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `IMSI<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> IMSI<'static> {
@@ -2010,7 +2014,7 @@ pub mod toy_ies {
         }
     }
     impl<'a> Items<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `Items<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `Items<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> Items<'static> {
             Items(self.0.into_iter().map(|item| item.into_owned()).collect())
@@ -2231,7 +2235,7 @@ pub mod toy_ies {
         }
     }
     impl<'a> NASPDU<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `NASPDU<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `NASPDU<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> NASPDU<'static> {
@@ -2341,7 +2345,7 @@ pub mod toy_ies {
         }
     }
     impl<'a> NodeName<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `NodeName<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `NodeName<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> NodeName<'static> {
@@ -2521,7 +2525,7 @@ pub mod toy_ies {
         choice_Extensions(ProtocolIEField<'static>),
     }
     impl<'a> ResetType<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `ResetType<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `ResetType<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> ResetType<'static> {
             match self {
@@ -2588,7 +2592,7 @@ pub mod toy_ies {
         pub ie_extensions: Option<ProtocolExtensionContainer<'static>>,
     }
     impl<'a> SecurityContext<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `SecurityContext<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `SecurityContext<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> SecurityContext<'static> {
             SecurityContext {
@@ -2659,7 +2663,7 @@ pub mod toy_ies {
         }
     }
     impl<'a> SecurityKey<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `SecurityKey<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `SecurityKey<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> SecurityKey<'static> {
@@ -2703,7 +2707,7 @@ pub mod toy_ies {
         pub protocol_ies: ProtocolIEContainer<'a>,
     }
     impl<'a> SetupTransfer<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `SetupTransfer<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `SetupTransfer<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> SetupTransfer<'static> {
             SetupTransfer {
@@ -2859,7 +2863,7 @@ pub mod toy_ies {
         target_Extension(ProtocolIEField<'static>),
     }
     impl<'a> Target<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `Target<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `Target<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> Target<'static> {
             match self {
@@ -2971,7 +2975,7 @@ pub mod toy_ies {
         pub ie_extensions: Option<ProtocolExtensionContainer<'static>>,
     }
     impl<'a> TransferItem<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `TransferItem<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `TransferItem<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> TransferItem<'static> {
             TransferItem {
@@ -3097,7 +3101,7 @@ pub mod toy_ies {
         }
     }
     impl<'a> TransferList<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `TransferList<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `TransferList<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> TransferList<'static> {
             TransferList(self.0.into_iter().map(|item| item.into_owned()).collect())
@@ -3142,7 +3146,7 @@ pub mod toy_ies {
         }
     }
     impl<'a> TransportLayerAddress<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `TransportLayerAddress<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `TransportLayerAddress<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> TransportLayerAddress<'static> {
@@ -3179,7 +3183,7 @@ pub mod toy_ies {
         choice_Extensions(ProtocolIEField<'static>),
     }
     impl<'a> Tunnel<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `Tunnel<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `Tunnel<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> Tunnel<'static> {
             match self {
@@ -3435,6 +3439,7 @@ pub mod toy_ies {
         }
     }
 }
+/// The messages.
 #[allow(
     non_camel_case_types,
     non_snake_case,
@@ -3464,7 +3469,7 @@ pub mod toy_pdu_contents {
         pub protocol_ies: ProtocolIEContainer<'a>,
     }
     impl<'a> ErrorIndication<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `ErrorIndication<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `ErrorIndication<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> ErrorIndication<'static> {
             ErrorIndication {
@@ -3513,7 +3518,7 @@ pub mod toy_pdu_contents {
         pub protocol_ies: ProtocolIEContainer<'a>,
     }
     impl<'a> Notification<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `Notification<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `Notification<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> Notification<'static> {
             Notification {
@@ -3556,7 +3561,7 @@ pub mod toy_pdu_contents {
         pub value: Octets<'a>,
     }
     impl<'a> AnonymousPrivateMessagePrivateIEs<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `AnonymousPrivateMessagePrivateIEs<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `AnonymousPrivateMessagePrivateIEs<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> AnonymousPrivateMessagePrivateIEs<'static> {
             AnonymousPrivateMessagePrivateIEs {
@@ -3601,7 +3606,7 @@ pub mod toy_pdu_contents {
         }
     }
     impl<'a> PrivateMessagePrivateIEs<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `PrivateMessagePrivateIEs<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `PrivateMessagePrivateIEs<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> PrivateMessagePrivateIEs<'static> {
             PrivateMessagePrivateIEs(self.0.into_iter().map(|item| item.into_owned()).collect())
@@ -3642,7 +3647,7 @@ pub mod toy_pdu_contents {
         pub private_ies: PrivateMessagePrivateIEs<'a>,
     }
     impl<'a> PrivateMessage<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `PrivateMessage<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `PrivateMessage<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> PrivateMessage<'static> {
             PrivateMessage {
@@ -3686,7 +3691,7 @@ pub mod toy_pdu_contents {
         pub protocol_ies: ProtocolIEContainer<'a>,
     }
     impl<'a> ReleaseRequest<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `ReleaseRequest<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `ReleaseRequest<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> ReleaseRequest<'static> {
             ReleaseRequest {
@@ -3732,7 +3737,7 @@ pub mod toy_pdu_contents {
         pub protocol_ies: ProtocolIEContainer<'a>,
     }
     impl<'a> ResetRequest<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `ResetRequest<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `ResetRequest<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> ResetRequest<'static> {
             ResetRequest {
@@ -3778,7 +3783,7 @@ pub mod toy_pdu_contents {
         pub protocol_ies: ProtocolIEContainer<'a>,
     }
     impl<'a> ResetResponse<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `ResetResponse<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `ResetResponse<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> ResetResponse<'static> {
             ResetResponse {
@@ -3825,7 +3830,7 @@ pub mod toy_pdu_contents {
         pub protocol_ies: ProtocolIEContainer<'a>,
     }
     impl<'a> SetupFailure<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `SetupFailure<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `SetupFailure<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> SetupFailure<'static> {
             SetupFailure {
@@ -3879,7 +3884,7 @@ pub mod toy_pdu_contents {
         pub protocol_ies: ProtocolIEContainer<'a>,
     }
     impl<'a> SetupRequest<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `SetupRequest<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `SetupRequest<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> SetupRequest<'static> {
             SetupRequest {
@@ -3927,7 +3932,7 @@ pub mod toy_pdu_contents {
         pub protocol_ies: ProtocolIEContainer<'a>,
     }
     impl<'a> SetupResponse<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `SetupResponse<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `SetupResponse<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> SetupResponse<'static> {
             SetupResponse {
@@ -3963,6 +3968,7 @@ pub mod toy_pdu_contents {
         }
     }
 }
+/// The PDU.
 #[allow(
     non_camel_case_types,
     non_snake_case,
@@ -4003,7 +4009,7 @@ pub mod toy_pdu_descriptions {
         pub value: Octets<'a>,
     }
     impl<'a> InitiatingMessage<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `InitiatingMessage<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `InitiatingMessage<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> InitiatingMessage<'static> {
@@ -4068,7 +4074,7 @@ pub mod toy_pdu_descriptions {
         pub value: Octets<'a>,
     }
     impl<'a> SuccessfulOutcome<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `SuccessfulOutcome<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `SuccessfulOutcome<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> SuccessfulOutcome<'static> {
@@ -4118,7 +4124,7 @@ pub mod toy_pdu_descriptions {
         unsuccessfulOutcome(UnsuccessfulOutcome<'a>),
     }
     impl<'a> TOYPDU<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `TOYPDU<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `TOYPDU<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> TOYPDU<'static> {
@@ -4201,7 +4207,7 @@ pub mod toy_pdu_descriptions {
         pub value: Octets<'a>,
     }
     impl<'a> UnsuccessfulOutcome<'a> {
-        /// The same value, which borrows nothing and is kept as long as it is needed: a `UnsuccessfulOutcome<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        /// Copies the octets that the value borrows, so that you can keep it: a `UnsuccessfulOutcome<'static>`.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> UnsuccessfulOutcome<'static> {

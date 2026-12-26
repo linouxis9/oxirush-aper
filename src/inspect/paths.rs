@@ -273,9 +273,15 @@ impl Protocol {
                 ),
             );
         }
+        if let Shape::Pdu(_) = shape {
+            let why = format!(
+                "expected a path that starts with /{}, found /{part}",
+                self.root
+            );
+            return fault(ErrorKind::Path, why);
+        }
         let of = match shape {
             Shape::Named(name) => name.to_string(),
-            Shape::Pdu(_) => "the tree of a PDU".to_string(),
             Shape::Bits => "a bit string".to_string(),
             Shape::Transfer(_) => "a transfer".to_string(),
             Shape::Ie(_) | Shape::Extension(..) => "an IE".to_string(),
@@ -818,7 +824,10 @@ impl Protocol {
             (None, None, _) => {
                 return Err(Error::new(
                     ErrorKind::Value,
-                    format!("{name} says its \"criticality\" here: the tables have none for it"),
+                    format!(
+                        "write the \"criticality\" of {name}: the specification has none for it \
+                         here"
+                    ),
                 ));
             }
         };

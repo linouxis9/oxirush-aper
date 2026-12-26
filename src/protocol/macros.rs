@@ -440,7 +440,7 @@ macro_rules! __ies {
         $($ie:ty $(, $contents:ty)? $(=> $own:ident)?)?
         $(where [$($extending:ty: $($extended:ident)+),+])?;
     )*) => {
-        /// The marker type of each IE, for `ie::<T>()` of a PDU and for the macros.
+        // The protocol crate has the page of the module, where it names it.
         #[allow(non_camel_case_types)]
         pub mod ie {
             $($($(
@@ -920,9 +920,9 @@ macro_rules! __extract_ies {
                     <$k::ie::$ie_name as $crate::protocol::Ie>::ID,
                     concat!(
                         stringify!($msg),
-                        " has no IE ",
+                        " cannot have the IE ",
                         stringify!($ie_name),
-                        ": to read it all the same, call `ie::<ie::",
+                        ". To read it anyway, call `ie::<ie::",
                         stringify!($ie_name),
                         ">()`"
                     ),
@@ -1170,23 +1170,21 @@ macro_rules! __build_ies {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __assigned_criticality {
-    ($k:tt, $bindings:ident, $msg:ident, $ie_name:ident) => {
-        {
-            const ASSIGNED: $crate::Criticality =
-                $crate::protocol::__assigned::<$k::$bindings::$msg<'static>>(
-                    <$k::ie::$ie_name as $crate::protocol::Ie>::ID,
-                    concat!(
-                        stringify!($msg),
-                        " has no IE ",
-                        stringify!($ie_name),
-                        ": to send it all the same, write its criticality, as `IGNORE ",
-                        stringify!($ie_name),
-                        "(..)`"
-                    ),
-                );
-            ASSIGNED
-        }
-    };
+    ($k:tt, $bindings:ident, $msg:ident, $ie_name:ident) => {{
+        const ASSIGNED: $crate::Criticality =
+            $crate::protocol::__assigned::<$k::$bindings::$msg<'static>>(
+                <$k::ie::$ie_name as $crate::protocol::Ie>::ID,
+                concat!(
+                    stringify!($msg),
+                    " cannot have the IE ",
+                    stringify!($ie_name),
+                    ". To send it anyway, write its criticality: `IGNORE ",
+                    stringify!($ie_name),
+                    "(..)`"
+                ),
+            );
+        ASSIGNED
+    }};
 }
 
 /// Finds the IE of a call of `__build!` that has a wrong syntax, and reports it.
@@ -1202,10 +1200,8 @@ macro_rules! __ie_syntax {
     };
     ($($other:tt)*) => {
         compile_error!(
-            "each IE is written `CRITICALITY Name(value)`, with REJECT, IGNORE or NOTIFY \
-             as its criticality, `Name(value)` for the one that its message assigns it, or \
-             `OPT Name(option)` for an IE that is written when the option has a value, and \
-             a comma after it"
+            "expected `Name(value),`, `OPT Name(option),` or, with a criticality, \
+             `IGNORE Name(value),`"
         )
     };
 }

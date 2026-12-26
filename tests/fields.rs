@@ -833,7 +833,7 @@ fn a_character_string_is_its_characters_in_eight_bits() {
         .unwrap_err();
     assert_eq!(
         error.to_string(),
-        "the value does not encode: '_' is no character of PrintableString"
+        "the value does not encode: expected the characters of a PrintableString, found '_'"
     );
     let error = Reader::new(&[0x00, 0x00, b'_'])
         .printable_string(1, 150, true)

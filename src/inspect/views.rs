@@ -612,8 +612,8 @@ pub fn tree_parts(protocol: &'static Protocol, tree: &Value) -> Result<Parts, Er
             return Err(Error::new(
                 ErrorKind::Value,
                 format!(
-                    "the {direction} of procedure {code} says its \"criticality\": the tables \
-                 have none for it"
+                    "write the \"criticality\" of the {direction} of procedure {code}: the \
+                     specification has none for it"
                 ),
             ));
         }

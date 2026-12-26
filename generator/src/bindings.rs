@@ -385,6 +385,22 @@ fn entries(items: &[Item]) -> Result<Vec<Entry>> {
     Ok(entries)
 }
 
+/// What each module of a protocol has, by the end of its name.
+const MODULES: [(&str, &str); 6] = [
+    (
+        "_common_data_types",
+        "The criticality, the presence and the types of the identifiers.",
+    ),
+    (
+        "_constants",
+        "The numbers of the procedures and of the IEs, and the sizes of the lists.",
+    ),
+    ("_containers", "The lists of IEs and of extensions."),
+    ("_ies", "The types of the IEs."),
+    ("_pdu_contents", "The messages."),
+    ("_pdu_descriptions", "The PDU."),
+];
+
 /// The type of the member of a SEQUENCE that holds its extensions. The ASN.1 of 3GPP has
 /// more than one name for the member.
 const EXTENSIONS_OF_A_SEQUENCE: &str = "ProtocolExtensionContainer";
@@ -955,6 +971,10 @@ impl Bindings {
         )?;
         writeln!(out, "#![allow(clippy::large_enum_variant)]\n")?;
         for module in modules {
+            let of = MODULES.iter().find(|(name, _)| module.name.ends_with(name));
+            if let Some((_, what)) = of {
+                writeln!(out, "/// {what}")?;
+            }
             writeln!(
                 out,
                 "#[allow(non_camel_case_types, non_snake_case, non_upper_case_globals, unused, \
@@ -1572,9 +1592,8 @@ impl Bindings {
     fn owned_doc(&self, out: &mut String, name: &str) -> Result<()> {
         writeln!(
             out,
-            "/// The same value, which borrows nothing and is kept as long as it is needed: \
-             a `{name}<'static>`, which is the type to write in a struct. What the value \
-             borrowed from the octets that it was decoded from is copied."
+            "/// Copies the octets that the value borrows, so that you can keep it: a \
+             `{name}<'static>`."
         )?;
         writeln!(out, "#[doc(alias(\"to_owned\", \"owned\", \"keep\"))]")?;
         Ok(())

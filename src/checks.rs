@@ -292,7 +292,7 @@ mod inspect {
         let refused = listed_ies(p, "no message", &tree!([{"Cause": &value}])).unwrap_err();
         assert_eq!(refused.kind(), crate::ErrorKind::Value);
         let text = refused.to_string();
-        assert!(text.contains("says its \"criticality\""), "{refused}");
+        assert!(text.contains("write the \"criticality\" of"), "{refused}");
         // One that did not decode has its octets, which are sent as they are.
         let mut undecoded = entry(true);
         undecoded["value"] = tree!("0000");

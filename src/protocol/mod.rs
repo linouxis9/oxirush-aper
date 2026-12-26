@@ -426,11 +426,10 @@ pub trait Field<'a>: Decode<'a> + Encode + InProtocol + Clone {
 
 /// A type that contains protocol IEs: a message or a transfer.
 #[diagnostic::on_unimplemented(
-    message = "`{Self}` is no container of protocol IEs",
-    label = "the type of a message, or of a transfer of protocol IEs, is expected here",
-    note = "the macros take the type of a message, as `UEContextReleaseRequest`, or of a \
-            transfer of protocol IEs; an IE of a list of single containers is built without \
-            the name of a type"
+    message = "`{Self}` is not a list of IEs",
+    label = "a message, or a transfer that is a list of IEs, is expected here",
+    note = "expected a message, such as `UEContextReleaseRequest`, or a transfer that is a \
+            list of IEs. For another transfer, use the fields of the struct"
 )]
 pub trait Container<'a>: Decode<'a> + Encode + AsnType + InProtocol {
     // False for a private message only.
@@ -448,8 +447,8 @@ pub trait Container<'a>: Decode<'a> + Encode + AsnType + InProtocol {
 ///
 /// [`AsnType::NAME`] is its name in ASN.1.
 #[diagnostic::on_unimplemented(
-    message = "`{Self}` is no message of the protocol",
-    label = "the type of a message is expected here",
+    message = "`{Self}` is not a message",
+    label = "a message is expected here",
     note = "expected a message, such as `UEContextReleaseRequest`"
 )]
 pub trait Message<'a>: Container<'a> {
@@ -466,10 +465,9 @@ pub trait Message<'a>: Container<'a> {
 ///
 /// [`check_transfer`] compares one with its specification.
 #[diagnostic::on_unimplemented(
-    message = "`{Self}` is no transfer of protocol IEs",
-    label = "the type of a transfer of protocol IEs is expected here",
-    note = "a transfer of protocol IEs is the type of octets that hold a container of protocol \
-            IEs, as `PDUSessionResourceSetupRequestTransfer` of NGAP"
+    message = "`{Self}` is not a transfer that is a list of IEs",
+    label = "a transfer that is a list of IEs is expected here",
+    note = "expected a transfer such as `PDUSessionResourceSetupRequestTransfer` of NGAP"
 )]
 pub trait Transfer<'a>: Container<'a> {}
 

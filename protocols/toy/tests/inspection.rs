@@ -451,7 +451,10 @@ fn a_message_is_shown_and_written_by_name_to_any_depth() {
     let index = tree!({"ExtensionIndex": 2});
     inspect::set(&mut extended, extensions, tree!([index])).unwrap();
     let error = written(&extended).unwrap_err().to_string();
-    assert!(error.contains("Index says its \"criticality\""), "{error}");
+    assert!(
+        error.contains("write the \"criticality\" of ExtensionIndex"),
+        "{error}"
+    );
     // An IE that a value holds alone has the criticality of its object set, and goes by
     // its name after the member that holds it.
     let failure = |cause: Value| tree!({"message": "SetupFailure", "ies": [{"Cause": {"choice-Extensions": cause}}]});
@@ -467,7 +470,7 @@ fn a_message_is_shown_and_written_by_name_to_any_depth() {
     let name = tree!({"NodeName": "node-1"});
     let error = written(&failure(name)).unwrap_err().to_string();
     assert!(
-        error.contains("NodeName says its \"criticality\""),
+        error.contains("write the \"criticality\" of NodeName"),
         "{error}"
     );
     let name = tree!({"NodeName": "node-1", "criticality": "ignore"});
@@ -1039,7 +1042,7 @@ fn a_path_that_names_nothing_is_refused_and_changes_nothing() {
         ),
         (
             "/misspelled",
-            "\"misspelled\" is not a member of the tree of a PDU, which has message",
+            "expected a path that starts with /toy, found /misspelled",
         ),
         ("/toy/+0", "\"+0\" is not an IE of TOY"),
         ("/toy/00", "\"00\" is not an IE of TOY"),

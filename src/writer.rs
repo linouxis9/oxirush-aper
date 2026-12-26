@@ -916,7 +916,7 @@ fn no_index(index: u64) -> Error {
 fn no_character(text: &str, at: usize, alphabet: Alphabet) -> Error {
     let other = text[at..].chars().next().unwrap_or_default();
     Error::encode(alloc::format!(
-        "{other:?} is no character of {}",
+        "expected the characters of a {}, found {other:?}",
         alphabet.name()
     ))
 }

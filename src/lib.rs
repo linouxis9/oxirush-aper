@@ -274,7 +274,7 @@ impl Encode for bool {
 /// # Errors
 ///
 /// [`ErrorKind::Decode`]: the octets do not hold a value of this type. The error
-/// names the type and the field.
+/// names the type.
 pub fn decode<'a, T: Decode<'a>>(octets: &'a [u8]) -> Result<T, Error> {
     if octets.is_empty() {
         return Err(Error::decode("there are no octets").decoding(T::NAME));
@@ -379,7 +379,7 @@ pub fn encode<T: Encode>(value: &T) -> Result<Vec<u8>, Error> {
 /// # Errors
 ///
 /// [`ErrorKind::Encode`]: a part of the value is outside its constraint. The error
-/// names the type and the field.
+/// names the type.
 pub fn encode_strict<T: Encode>(value: &T) -> Result<Vec<u8>, Error> {
     let mut octets = Vec::with_capacity(value.room());
     match value.encode(&mut Writer::strict(&mut octets)) {
