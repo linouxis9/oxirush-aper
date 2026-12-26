@@ -46,7 +46,10 @@ pub fn trees(protocol: &'static Protocol) -> Vec<(Value, String)> {
                 continue;
             }
             let tree = tree_of_ie(protocol, message, *id);
-            assert!(tree.to_string().contains(&MARK.repeat(4)), "{tree}");
+            assert!(
+                tree.to_string().contains(&MARK.repeat(4)),
+                "IE {id} had no sentinel"
+            );
             let name = protocol.ie_name_of(*id).unwrap_or_default();
             trees.push((tree, format!("/{}/{name}", message.0.name)));
         }
@@ -84,9 +87,9 @@ fn written() -> Vec<Value> {
 }
 
 // Panics if `error`, of the reading of `tree`, shows a key.
-fn shows_none(error: &Error, tree: &Value) {
+fn shows_none(error: &Error) {
     let text = format!("{error} {error:?} {}", error.reason());
-    assert!(!shows_a_key(&text), "{tree}: {error}");
+    assert!(!shows_a_key(&text), "an error disclosed the sentinel");
 }
 
 /// Panics if an error of `read` shows a key. `read` gets values that contain a key in
@@ -96,7 +99,7 @@ pub fn no_error_of_a_value(read: impl Fn(&Value) -> Result<(), Error>) {
     for value in written() {
         if let Err(error) = read(&value) {
             refused += 1;
-            shows_none(&error, &value);
+            shows_none(&error);
         }
     }
     assert!(refused > 10, "{refused}");
@@ -159,7 +162,7 @@ pub fn no_error_of_a_tree(tree: &Value, read: impl Fn(&Value) -> Result<(), Erro
             let ie = replaced(ie, at, value);
             let tree = tree!({"message": message.clone(), "ies": [ie]});
             if let Err(error) = read(&tree) {
-                shows_none(&error, &tree);
+                shows_none(&error);
             }
         }
         read(&tree!({"message": message.clone(), "octets": value.clone()}))
@@ -177,7 +180,10 @@ pub fn no_debug_of_a_pdu(octets: &[u8], print: impl Fn(&[u8]) -> String) {
         for code in 0..=255 {
             (octets[0], octets[1]) = (direction, code);
             let printed = print(&octets);
-            assert!(!shows_a_key(&printed), "{printed}");
+            assert!(
+                !shows_a_key(&printed),
+                "diagnostic output disclosed the sentinel"
+            );
         }
     }
 }

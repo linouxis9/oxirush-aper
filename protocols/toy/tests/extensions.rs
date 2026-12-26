@@ -371,3 +371,37 @@ fn a_known_single_extension_of_a_choice_must_decode() -> Result<(), Error> {
     )));
     Ok(())
 }
+
+#[cfg(feature = "inspect")]
+#[test]
+fn the_generated_message_check_distinguishes_nested_extension_headers_from_values()
+-> Result<(), Error> {
+    use oxirush_toy::aper::checks::generated::{difference, of_an_extension};
+    use oxirush_toy::tree;
+
+    let nested = |deviation| Deviation::InExtensions {
+        extended: "Item",
+        ie: (23, "Item", 0),
+        extension: Box::new(deviation),
+    };
+    let pdu = setup(vec![extension(UNKNOWN, Criticality::Notify)], vec![])?;
+    let unknown = checked(&pdu)?.pop().unwrap();
+    assert!(of_an_extension(&nested(unknown.clone())));
+    // An unexpected list item is not an extension header.
+    let item = Deviation::InList {
+        list: "Items",
+        ie: None,
+        item: Box::new(unknown.inner().clone()),
+    };
+    assert!(!of_an_extension(&nested(item)));
+
+    let mut bad = extension(EXTENSION_INDEX, Criticality::Ignore);
+    bad.extension_value = Octets::owned(vec![0x80]);
+    let invalid = checked(&setup(vec![], vec![bad])?)?.pop().unwrap();
+    assert!(!of_an_extension(&nested(invalid)));
+
+    let where_ = difference(&tree!({"field": "left"}), &tree!({"field": "right"}));
+    assert!(where_.starts_with("/field"));
+    assert!(!where_.contains("left") && !where_.contains("right"));
+    Ok(())
+}

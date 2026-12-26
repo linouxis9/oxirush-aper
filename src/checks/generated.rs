@@ -150,19 +150,20 @@ pub fn octets(seed: u64, count: usize) -> Vec<u8> {
         .collect()
 }
 
-/// Whether the deviation is of the identifier or of the criticality of an extension: a tree
-/// made here has any IE of one type as an extension, with any criticality, and may have it
-/// twice.
+/// Recognizes the deliberately varied extension headers of generated messages.
+///
+/// Inspect the direct container of the error. Invalid extension values and
+/// unexpected list items must still fail the test.
 pub fn of_an_extension<P: Diagnostics>(deviation: &Deviation<P>) -> bool {
     match deviation {
         Deviation::InList { item, .. } => of_an_extension(item),
-        Deviation::InExtensions { extension, .. } => matches!(
-            **extension,
+        Deviation::InExtensions { extension, .. } => match extension.as_ref() {
             Deviation::UnexpectedIe { .. }
-                | Deviation::RepeatedIe { .. }
-                | Deviation::OutOfOrder { .. }
-                | Deviation::IeCriticality { .. }
-        ),
+            | Deviation::RepeatedIe { .. }
+            | Deviation::OutOfOrder { .. }
+            | Deviation::IeCriticality { .. } => true,
+            inner => of_an_extension(inner),
+        },
         _ => false,
     }
 }
@@ -528,16 +529,22 @@ pub fn each_ie_by_its_type(protocol: &'static Protocol, ies: &[(u16, &[u8])], sh
         let Ok((value, exact, refused)) = decoded else {
             panic!("IE {id} does not read alone: {decoded:?}");
         };
-        assert!(exact && refused.is_none(), "IE {id} is not exact: {value}");
+        assert!(exact && refused.is_none(), "IE {id} is not exact");
         let again = (typed.encode)(&value);
-        assert_eq!(again.as_deref(), Ok(*octets), "IE {id} from {value}");
+        assert!(
+            again.as_deref() == Ok(*octets),
+            "IE {id} changed after encoding"
+        );
         if (protocol.ie_contents)(*id).is_some() || holds_ies(protocol, (typed.row)()) {
             continue;
         }
         let entry = entries.and_then(|entries| entries.get(nth));
         let view = entry.and_then(|entry| entry.as_object()?.iter().next().map(|(_, value)| value));
         if let Some(view) = view {
-            assert_eq!(view, &value, "IE {id}");
+            assert!(
+                view == &value,
+                "the typed and tree values differ for IE {id}"
+            );
         }
     }
 }
@@ -595,8 +602,7 @@ fn flat(kind: &Kind) -> bool {
     }
 }
 
-/// Where `read` is not `written` first, as a path of names and positions, with what each
-/// has there; empty where they are the same.
+/// Returns the first differing path without its values, or an empty string.
 pub fn difference(read: &Value, written: &Value) -> String {
     match (read, written) {
         (Value::Object(read), Value::Object(written)) => {
@@ -624,7 +630,7 @@ pub fn difference(read: &Value, written: &Value) -> String {
             String::new()
         }
         (read, written) if read == written => String::new(),
-        (read, written) => alloc::format!(": {read} where {written} is written"),
+        _ => ": different values".into(),
     }
 }
 

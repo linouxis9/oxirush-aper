@@ -452,46 +452,49 @@ macro_rules! __inspect_tests {
 macro_rules! __written {
     ($pdu:ty, $tables:expr, $tree:expr, $other:expr) => {{
         let (tree, other): (&$crate::json::Value, &$crate::json::Value) = ($tree, $other);
+        let name = tree
+            .get("message")
+            .and_then(|value| value.as_str())
+            .unwrap_or("message");
         let written = |tree: &$crate::json::Value| match <$pdu>::from_tree(tree) {
             Ok(pdu) => pdu,
-            Err(error) => panic!("a tree that the tables made is not written: {error}: {tree}"),
+            Err(error) => panic!("cannot build {name}: {error}"),
         };
         let pdu = written(tree);
         if other != tree {
             let printed = [&pdu, &written(other)]
                 .map(|pdu| ::std::format!("{pdu} {pdu:?} {:?}", pdu.protocol_ies()));
-            assert_eq!(printed[0], printed[1], "a key is printed");
+            assert!(
+                printed[0] == printed[1],
+                "{name} formatting depends on a key"
+            );
         }
         let octets = match pdu.encode() {
             Ok(octets) => octets,
-            Err(error) => panic!("a PDU that the tables made does not encode: {error}: {tree}"),
+            Err(error) => panic!("cannot encode {name}: {error}"),
         };
         let decoded = match <$pdu>::decode(&octets) {
             Ok(decoded) => decoded,
-            Err(error) => panic!("a PDU that the tables made does not decode: {error}: {tree}"),
+            Err(error) => panic!("cannot decode {name}: {error}"),
         };
-        assert_eq!(decoded, pdu, "{tree}");
+        assert!(decoded == pdu, "{name} changed after decoding");
         let read = decoded.to_tree();
         let difference = $crate::checks::generated::difference(&read, tree);
-        assert!(
-            difference.is_empty(),
-            "the tree read back differs at {difference}, of {tree}"
-        );
+        assert!(difference.is_empty(), "{name} differs at {difference}");
         match decoded.check() {
             Ok(deviations) => assert!(
                 deviations
                     .iter()
                     .all($crate::checks::generated::of_an_extension),
-                "{deviations:?}: {tree}"
+                "{name}: {deviations:?}"
             ),
-            Err(error) => panic!("a PDU that the tables made is not checked: {error}: {tree}"),
+            Err(error) => panic!("cannot validate {name}: {error}"),
         }
         // The message is written in one pass, without the view.
         let message = $crate::inspect::message_in_one_pass($tables, tree);
-        assert_eq!(
-            message.as_deref(),
-            Some($crate::protocol::Pdu::value(&decoded).as_ref()),
-            "the message is not written in one pass: {tree}"
+        assert!(
+            message.as_deref() == Some($crate::protocol::Pdu::value(&decoded).as_ref()),
+            "{name} did not encode identically in one pass"
         );
         // Each IE alone, by the walker of the table of its type.
         if let Ok(ies) = decoded.protocol_ies() {
@@ -557,7 +560,7 @@ macro_rules! __generated_tests {
                 // The octets that a tree writes, and the tree that they are read as.
                 let read = |tree: &$crate::json::Value| {
                     let pdu = <$pdu>::from_tree(tree)
-                        .unwrap_or_else(|error| panic!("{name} of {ty}: {error}: {tree}"));
+                        .unwrap_or_else(|error| panic!("{name} of {ty}: {error}"));
                     let octets = pdu.encode().unwrap();
                     let pdu = <$pdu>::decode(&octets).unwrap();
                     let mut read = pdu.to_tree();
