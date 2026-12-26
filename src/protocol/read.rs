@@ -140,6 +140,20 @@ pub(super) enum Value<'s> {
 }
 
 impl<'s> Value<'s> {
+    // Compare the replacement with the received value without joining fragments.
+    pub(super) fn matches(&self, replacement: &[u8]) -> Result<bool, Error> {
+        match self {
+            Self::Whole(bytes) => Ok(*bytes == replacement),
+            Self::Fragmented(wire) => {
+                let mut left = Some(replacement);
+                Reader::new(wire).visit_octets(|piece| {
+                    left = left.and_then(|bytes| bytes.strip_prefix(piece));
+                })?;
+                Ok(left == Some(&[]))
+            }
+        }
+    }
+
     // The octets of the value. Fragments are copied into one piece.
     pub(super) fn octets(&self) -> Result<Cow<'s, [u8]>, Error> {
         match self {

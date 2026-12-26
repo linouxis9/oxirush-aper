@@ -1095,16 +1095,26 @@ impl<'a> Reader<'a> {
 
     // Validate all fragments. A value in one piece can be borrowed.
     pub(crate) fn octets_in_one_piece(&mut self) -> Result<Option<&'a [u8]>, Error> {
+        let mut value = None;
+        let mut fragmented = false;
+        self.visit_octets(|part| {
+            fragmented |= value.is_some();
+            value = Some(part);
+        })?;
+        Ok(if fragmented { None } else { value })
+    }
+
+    // Visit each fragment of a length-prefixed octet string, including the final one.
+    #[inline]
+    pub(crate) fn visit_octets(&mut self, mut each: impl FnMut(&'a [u8])) -> Result<(), Error> {
         let (mut count, mut more) = self.length()?;
-        let first = self.octets(count)?;
-        if !more {
-            return Ok(Some(first));
-        }
-        while more {
+        loop {
+            each(self.octets(count)?);
+            if !more {
+                return Ok(());
+            }
             (count, more) = self.length_after(count)?;
-            self.octets(count)?;
         }
-        Ok(None)
     }
 
     /// Reads a BIT STRING of up to 64 bits.

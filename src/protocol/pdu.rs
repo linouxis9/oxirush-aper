@@ -151,7 +151,7 @@ pub fn put_ie<'p, X: Pdu<'p>, T: Ie<Protocol = X::Protocol>>(
         .and_then(|set| set.ies)
         .unwrap_or_default();
     let name = message_name.unwrap_or("the message of an unknown procedure");
-    let placement = super::build::placement::<T>(name, set);
+    let (before, assigned) = super::build::placement::<T>(set);
     let message = pdu.value().as_slice();
     let mut existing = None;
     let mut insert = 3;
@@ -159,7 +159,7 @@ pub fn put_ie<'p, X: Pdu<'p>, T: Ie<Protocol = X::Protocol>>(
         if existing.is_none() {
             if id == T::ID {
                 existing = Some((range, criticality, old));
-            } else if placement.as_ref().is_ok_and(|(before, _)| before(id)) {
+            } else if before(id) {
                 insert = range.end;
             }
         }
@@ -167,13 +167,17 @@ pub fn put_ie<'p, X: Pdu<'p>, T: Ie<Protocol = X::Protocol>>(
     .map_err(|error| error.of_message(message_name))?;
     let (span, criticality, old) = match existing {
         Some((span, criticality, old)) => (span, criticality, Some(old)),
-        None => (insert..insert, placement?.1, None),
+        None => (
+            insert..insert,
+            assigned.ok_or_else(|| super::build::unassigned::<T>(name))?,
+            None,
+        ),
     };
     let count = count + usize::from(old.is_none());
     Writer::check_size(count, 0, 65535).map_err(|error| error.of_protocol_ies(count))?;
     let encoded = crate::encode(value)?;
-    if let Some(super::read::Value::Whole(previous)) = old
-        && encoded == previous
+    if let Some(previous) = old
+        && previous.matches(&encoded)?
     {
         return Ok(());
     }

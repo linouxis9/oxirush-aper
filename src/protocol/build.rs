@@ -78,7 +78,8 @@ pub fn __put_ie<'a, T: Ie, F: Field<'a>>(
     if __set_ie::<T, F>(fields, value)? {
         return Ok(());
     }
-    let (before, assigned) = placement::<T>(name, set)?;
+    let (before, assigned) = placement::<T>(set);
+    let assigned = assigned.ok_or_else(|| unassigned::<T>(name))?;
     let at = fields
         .iter()
         .rposition(|field| before(field.id()))
@@ -89,18 +90,18 @@ pub fn __put_ie<'a, T: Ie, F: Field<'a>>(
 }
 
 // A new IE follows the last of the IEs that precede it in the object set.
-pub(super) fn placement<'a, T: Ie>(
-    name: &str,
-    set: &'a [(u16, Criticality, Presence)],
-) -> Result<(impl Fn(u16) -> bool + 'a, Criticality), Error> {
-    let Some(place) = set.iter().position(|(id, ..)| *id == T::ID) else {
-        return Err(Error::new(
-            ErrorKind::Argument,
-            format!("{name} has no IE {}", T::NAME),
-        ));
-    };
-    let before = move |id| set[..place].iter().any(|(known, ..)| *known == id);
-    Ok((before, set[place].1))
+pub(super) fn placement<T: Ie>(
+    set: &[(u16, Criticality, Presence)],
+) -> (impl Fn(u16) -> bool + '_, Option<Criticality>) {
+    let place = set.iter().position(|(id, ..)| *id == T::ID);
+    let earlier = &set[..place.unwrap_or(0)];
+    let before = move |id| earlier.iter().any(|(known, ..)| *known == id);
+    (before, place.map(|index| set[index].1))
+}
+
+#[cold]
+pub(super) fn unassigned<T: Ie>(name: &str) -> Error {
+    Error::new(ErrorKind::Argument, format!("{name} has no IE {}", T::NAME))
 }
 
 /// A message that is being written.
