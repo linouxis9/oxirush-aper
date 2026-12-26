@@ -234,7 +234,7 @@ pub fn holds_ie_of_key<P: Protocol>(octets: &[u8]) -> bool {
 /// | --- | --- |
 /// | `PduCriticality` | The PDU has another criticality than its procedure |
 /// | `UnexpectedIe` | The message cannot have this IE |
-/// | `RepeatedIe` | The message has the IE twice |
+/// | `RepeatedIe` | The IE is there more than once |
 /// | `OutOfOrder` | The IE comes after one that it must precede |
 /// | `IeCriticality` | The IE has another criticality than in the specification |
 /// | `MissingIe` | A mandatory IE is missing |
@@ -254,6 +254,7 @@ pub fn holds_ie_of_key<P: Protocol>(octets: &[u8]) -> bool {
 /// # What is not checked
 ///
 /// - Conditional IEs. Their conditions are in the text of the specification.
+/// - The value of an extension.
 /// - Octets inside a value, such as a transfer. Use [`check_transfer`] for a transfer.
 /// - The IEs of a private message and of an unknown procedure.
 ///
@@ -481,6 +482,8 @@ fn held_deviations<P: Protocol>(
     found: &mut Vec<Deviation<P>>,
 ) {
     let (mut wrong, mut lists) = (Vec::new(), __Lists::default());
+    // The first position of each extension of the set.
+    let mut extensions: Vec<(u16, usize)> = Vec::new();
     let (mut at, count) = match (count, octets.get(at..at + 2)) {
         (Some(count), _) => (at, count),
         // The number of the extensions, 1 to 65535.
@@ -512,6 +515,17 @@ fn held_deviations<P: Protocol>(
             });
             continue;
         };
+        if matches!(of, Of::Extended(..)) && count > 1 {
+            match extensions.iter().find(|(known, _)| *known == id) {
+                Some(&(_, first)) => wrong.push(Deviation::RepeatedIe {
+                    id,
+                    name,
+                    position,
+                    first,
+                }),
+                None => extensions.push((id, position)),
+            }
+        }
         if criticality != assigned {
             wrong.push(Deviation::IeCriticality {
                 id,

@@ -136,6 +136,7 @@ All notable changes to `oxirush-aper` are recorded here.
 
 ### Fixed
 
+- Report a repeated extension ID with its first position.
 - Resolve an extension container by its type, including aliases and indented definitions.
 - Check the values, padding and nested IEs in CHOICE extension additions.
 - `from_tree` accepts raw octets of a type from an unregistered protocol.

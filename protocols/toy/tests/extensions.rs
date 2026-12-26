@@ -131,6 +131,35 @@ fn an_extension_with_another_criticality_is_reported() -> Result<(), Error> {
     Ok(())
 }
 
+/// TS 38.413 and TS 36.413 clause 10.3.6: the receiver rejects the message.
+#[test]
+fn an_extension_that_is_there_again_is_reported() -> Result<(), Error> {
+    let known = extension(EXTENSION_INDEX, Criticality::Ignore);
+    let other = extension(EXTENSION_INDEX, Criticality::Reject);
+    let unknown = extension(UNKNOWN, Criticality::Ignore);
+    let pdu = setup(vec![], vec![known.clone(), unknown, known, other])?;
+    let deviations = checked(&pdu)?;
+    let at = "in the Items (IE 22), at position 1: in the extensions of Item (IE 23), at \
+              position 1: ";
+    let expected = [
+        "IE 999, at position 1, is not an IE of the extension set, nor of the protocol",
+        "ExtensionIndex (IE 40), at position 2, is also at position 0",
+        "ExtensionIndex (IE 40), at position 3, is also at position 0",
+        "the criticality of ExtensionIndex (IE 40), at position 3, is reject, and the extension \
+         set assigns it ignore",
+    ];
+    assert_eq!(
+        told(&deviations),
+        expected.map(|text| format!("{at}{text}"))
+    );
+    assert_eq!(
+        deviations[1].cause(),
+        Some(CauseProtocol::abstract_syntax_error_falsely_constructed_message)
+    );
+    assert!(deviations[1].rejects());
+    Ok(())
+}
+
 /// An extension of a CHOICE, which is an IE.
 fn single(id: u16, criticality: Criticality) -> ProtocolIEField<'static> {
     ProtocolIEField {

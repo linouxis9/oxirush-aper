@@ -251,7 +251,7 @@ fn every_deviation_of_a_message_is_reported_in_the_order_of_the_message() -> Res
             "the criticality of UE-Core-ID (IE 10), at position 1, is ignore, and the message \
              assigns it reject",
             "NodeName (IE 20), at position 2, is not an IE of the message",
-            "UE-RAN-ID (IE 11), at position 3, is in the message already, at position 0",
+            "UE-RAN-ID (IE 11), at position 3, is also at position 0",
             "Cause (IE 15) is mandatory, and the message does not have it",
         ]
     );

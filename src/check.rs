@@ -110,7 +110,7 @@ pub enum Deviation<P: Diagnostics> {
         /// The criticality of the IE in the message.
         criticality: Criticality,
     },
-    /// The message has an IE twice.
+    /// An IE is there more than once.
     RepeatedIe {
         /// The identifier of the IE.
         id: u16,
@@ -485,8 +485,7 @@ impl<P: Diagnostics> Deviation<P> {
                 first,
             } => write!(
                 formatter,
-                "{name} (IE {id}), at position {position}, is in the message already, at \
-                 position {first}"
+                "{name} (IE {id}), at position {position}, is also at position {first}"
             ),
             Self::OutOfOrder {
                 id,
