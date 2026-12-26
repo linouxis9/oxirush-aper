@@ -132,11 +132,10 @@ fn diagnostics(
     }
 }
 
-/// The cause of the first deviation of a request that has one, and the items of the
-/// Criticality Diagnostics of its IEs.
+/// The cause selected for a request and its reportable IEs.
 fn reported(pdu: &TOYPDU<'_>) -> Result<(Cause, Vec<CriticalityDiagnosticsIEItem>), Error> {
     let deviations = pdu.check()?;
-    let cause = deviations.iter().find_map(Deviation::cause);
+    let cause = aper::check::answer(&deviations).map(|(cause, _)| cause);
     let items = deviations.iter().filter_map(Deviation::diagnostics_item);
     let cause = Cause::protocol(cause.unwrap_or(CauseProtocol::unspecified));
     Ok((cause, items.collect()))
@@ -577,50 +576,35 @@ fn a_deviation_says_its_ie_its_item_and_its_cause() -> Result<(), Error> {
     Ok(())
 }
 
-/// Clause 10.3: the receiver of a message rejects it, and executes none of it, for an IE
-/// of the criticality `reject` that it does not comprehend (clause 10.3.4.2), whose value
-/// does not decode (clause 10.3.2) or that is missing (clause 10.3.5), for an IE twice or
-/// in a wrong order whatever its criticality (clause 10.3.6), and for a procedure of the
-/// criticality `reject` that it does not comprehend (clause 10.3.4.1). It ignores an IE of
-/// the criticality `ignore`, and goes on for one of `notify`, which it reports. Its cause is
-/// that of the deviation that rejects the message, even after one of `notify` (clause
-/// 10.5), or of the first that it reports.
+/// Clause 10.2 treats a malformed encoding separately from unknown values
+/// and missing IEs (clause 10.3).
 #[test]
-fn the_receiver_rejects_a_message_or_goes_on_by_the_criticality_of_each_deviation()
--> Result<(), Error> {
+fn transfer_syntax_errors_take_precedence_regardless_of_criticality() -> Result<(), Error> {
     use oxirush_toy::aper::Direction;
     use oxirush_toy::aper::check::answer;
     let rejects = |deviations: &[Deviation]| -> Vec<bool> {
         deviations.iter().map(Deviation::rejects).collect()
     };
 
-    // A value that does not decode, received as `ignore`: ignored.
-    let ignored = spoiled(Some(7))?.check()?;
-    assert_eq!(rejects(&ignored), [false]);
-    assert_eq!(answer(&ignored), None);
-    // The same IE received as `reject`: a transfer syntax error that rejects it.
-    let Deviation::UndecodableIe {
-        id,
-        name,
-        position,
-        error,
-        ..
-    } = ignored[0].clone()
-    else {
-        panic!("{ignored:?}");
-    };
-    let undecodable = Deviation::UndecodableIe {
-        id,
-        name,
-        position,
-        criticality: Criticality::Reject,
-        error,
-    };
-    assert!(undecodable.rejects());
-    assert_eq!(
-        answer(std::slice::from_ref(&undecodable)),
-        Some((CauseProtocol::transfer_syntax_error, true))
-    );
+    let expected = Some((CauseProtocol::transfer_syntax_error, true));
+    let mut broken = spoiled(Some(7))?.check()?.remove(0);
+    for received in [
+        Criticality::Ignore,
+        Criticality::Notify,
+        Criticality::Reject,
+    ] {
+        let Deviation::UndecodableIe { criticality, .. } = &mut broken else {
+            panic!()
+        };
+        *criticality = received;
+        assert!(broken.rejects());
+        assert_eq!(answer(std::slice::from_ref(&broken)), expected);
+        let mut mixed = without_areas()?.check()?;
+        mixed.push(broken.clone());
+        assert_eq!(answer(&mixed), expected);
+        mixed.reverse();
+        assert_eq!(answer(&mixed), expected);
+    }
 
     // A missing IE of the criticality `reject`.
     let missing = without_areas()?.check()?;
@@ -752,4 +736,48 @@ fn utf8_sizes_count_characters_without_changing_the_wire_format() -> Result<(), 
         }
     }
     Ok(())
+}
+
+#[test]
+fn bounded_diagnostics_keep_the_ie_that_terminates_the_procedure() {
+    let mut deviations: Vec<_> = (0..256)
+        .map(|position| Deviation::UnexpectedIe {
+            id: 1000 + position as u16,
+            name: None,
+            position,
+            criticality: Criticality::Notify,
+        })
+        .collect();
+    deviations.push(Deviation::MissingIe {
+        id: RAN,
+        name: "UE-RAN-ID",
+        criticality: Criticality::Reject,
+    });
+    let items = criticality_diagnostics_for_response(Criticality::Reject, &deviations)
+        .ies_criticality_diagnostics
+        .unwrap()
+        .0;
+    assert_eq!(items.len(), 256);
+    assert_eq!(items[254].ie_id.0, 1254);
+    assert_eq!(items[255].ie_id.0, RAN);
+    assert_eq!(items[255].type_of_error, TypeOfError::missing);
+    assert_eq!(aper::check::omitted_diagnostics_items(&deviations), 1);
+    deviations.swap(0, 256);
+    deviations.push(Deviation::UnexpectedIe {
+        id: 5000,
+        name: None,
+        position: 256,
+        criticality: Criticality::Ignore,
+    });
+    let items = criticality_diagnostics_for_response(Criticality::Reject, &deviations)
+        .ies_criticality_diagnostics
+        .unwrap()
+        .0;
+    assert_eq!(items[0].ie_id.0, RAN);
+    assert_eq!(items[255].ie_id.0, 1255);
+    assert_eq!(aper::check::omitted_diagnostics_items(&deviations), 1);
+    assert_eq!(
+        aper::check::omitted_diagnostics_items(&deviations[..256]),
+        0
+    );
 }

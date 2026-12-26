@@ -330,6 +330,15 @@ fn the_answer_to_a_message_has_the_items_of_its_lists() -> Result<(), Error> {
     let last = single(CONNECTION, Criticality::Reject, &[]);
     let pdu = reset(ConnectionListRes(vec![other, last]))?;
     let deviations = checked(&pdu);
+    assert!(matches!(
+        deviations[0].inner(),
+        Deviation::UnexpectedIe { id: 60_000, .. }
+    ));
+    assert!(matches!(
+        deviations[1].inner(),
+        Deviation::UndecodableIe { id: CONNECTION, .. }
+    ));
+    assert!(deviations[1].to_string().contains("ConnectionListRes"));
     let answer = oxirush_toy::aper::check::answer(&deviations);
     assert_eq!(answer, Some((CauseProtocol::transfer_syntax_error, true)));
     let diagnostics = pdu.criticality_diagnostics(&deviations);

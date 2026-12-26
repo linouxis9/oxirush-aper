@@ -252,7 +252,22 @@ pub enum Deviation<P: Diagnostics> {
 }
 
 impl<P: Diagnostics> Deviation<P> {
-    /// Returns the identifier of the IE and the criticality that a receiver acts on.
+    /// Returns the innermost deviation, unwrapping list and extension containers.
+    ///
+    /// Match this value to classify the error. Format the original deviation
+    /// to include the path to the item.
+    pub fn inner(&self) -> &Self {
+        let mut current = self;
+        loop {
+            current = match current {
+                Self::InList { item, .. } => item,
+                Self::InExtensions { extension, .. } => extension,
+                _ => return current,
+            };
+        }
+    }
+
+    /// Returns the IE identifier and criticality, if applicable.
     ///
     /// For a missing IE, this is the criticality of the specification. Otherwise, it is
     /// the one in the message.
@@ -260,7 +275,7 @@ impl<P: Diagnostics> Deviation<P> {
     /// Returns `None` if the deviation is not about one IE, and for an IE that is
     /// repeated or out of order. A receiver rejects these whatever their criticality.
     pub fn ie(&self) -> Option<(u16, Criticality)> {
-        match self {
+        match self.inner() {
             Self::PduCriticality { .. } => None,
             Self::UnexpectedIe {
                 id, criticality, ..
@@ -282,8 +297,7 @@ impl<P: Diagnostics> Deviation<P> {
             | Self::NotCanonical { .. }
             | Self::ExtensionAdditions { .. }
             | Self::UnknownProcedure { .. } => None,
-            Self::InList { item, .. } => item.ie(),
-            Self::InExtensions { extension, .. } => extension.ie(),
+            Self::InList { .. } | Self::InExtensions { .. } => unreachable!(),
             Self::__Protocol(never, _) => match *never {},
         }
     }
@@ -295,13 +309,11 @@ impl<P: Diagnostics> Deviation<P> {
     ///   a later version.
     /// - `None` for all other deviations.
     pub fn type_of_error(&self) -> Option<P::TypeOfError> {
-        match self {
+        match self.inner() {
             Self::UnexpectedIe { .. } | Self::UndecodableIe { .. } | Self::OutsideRoot { .. } => {
                 Some(P::type_of_error(false))
             }
             Self::MissingIe { .. } => Some(P::type_of_error(true)),
-            Self::InList { item, .. } => item.type_of_error(),
-            Self::InExtensions { extension, .. } => extension.type_of_error(),
             _ => None,
         }
     }
@@ -338,27 +350,12 @@ impl<P: Diagnostics> Deviation<P> {
         self.protocol_cause().map(P::cause)
     }
 
-    /// Returns whether the receiver rejects the message for this deviation.
+    /// Returns whether this deviation prevents processing the message.
     ///
-    /// It does so in these cases (clause 10.3 of TS 38.413 and of TS 36.413):
-    ///
-    /// - An IE of the criticality `reject` is missing or unknown, does not decode, or
-    ///   has a value of a later version.
-    /// - The procedure is unknown and the criticality of the PDU is `reject`.
-    /// - An IE is repeated or out of order, whatever its criticality.
+    /// This includes transfer syntax errors, repeated or out-of-order IEs,
+    /// and abstract syntax errors with criticality `reject`.
     pub fn rejects(&self) -> bool {
-        self.acted_on() == Some(Criticality::Reject)
-    }
-
-    // The criticality that the receiver acts on, or `None` if it does nothing.
-    fn acted_on(&self) -> Option<Criticality> {
-        self.protocol_cause()?;
-        Some(match self {
-            Self::UnknownProcedure { criticality, .. } => *criticality,
-            _ => self
-                .ie()
-                .map_or(Criticality::Reject, |(_, criticality)| criticality),
-        })
+        self.protocol_cause().is_some_and(ProtocolCause::rejects)
     }
 
     fn protocol_cause(&self) -> Option<ProtocolCause> {
@@ -367,7 +364,7 @@ impl<P: Diagnostics> Deviation<P> {
             Criticality::Notify => Some(ProtocolCause::AbstractSyntaxErrorIgnoreAndNotify),
             Criticality::Ignore => None,
         };
-        match self {
+        match self.inner() {
             Self::UndecodableIe { .. } => Some(ProtocolCause::TransferSyntaxError),
             Self::UnexpectedIe { criticality, .. }
             | Self::MissingIe { criticality, .. }
@@ -380,8 +377,7 @@ impl<P: Diagnostics> Deviation<P> {
             | Self::IeCriticality { .. }
             | Self::NotCanonical { .. }
             | Self::ExtensionAdditions { .. } => None,
-            Self::InList { item, .. } => item.protocol_cause(),
-            Self::InExtensions { extension, .. } => extension.protocol_cause(),
+            Self::InList { .. } | Self::InExtensions { .. } => unreachable!(),
             Self::__Protocol(never, _) => match *never {},
         }
     }
@@ -599,6 +595,8 @@ impl<P: Diagnostics> Deviation<P> {
 ///
 /// The first three arguments are those of the received message. The IE has the
 /// [item](Deviation::diagnostics_item) of each deviation, up to 256.
+/// A reportable terminating IE keeps a slot even if it comes later.
+/// See [`omitted_diagnostics_items`].
 ///
 /// In a response of the same procedure, use [`criticality_diagnostics_for_response`].
 pub fn criticality_diagnostics<P: Diagnostics>(
@@ -624,40 +622,77 @@ pub fn criticality_diagnostics_for_response<P: Diagnostics>(
     P::criticality_diagnostics(None, criticality, items(deviations))
 }
 
-/// Returns the cause to answer a message with, and whether to reject the message.
+/// Selects a protocol cause and whether to stop processing the message.
 ///
-/// Pass all deviations that `check()` returned. The rules are those of clause 10.3 of
-/// TS 38.413 and of TS 36.413:
+/// Pass all deviations from `check()`. A transfer syntax error takes
+/// precedence, followed by the first rejecting error, then the first
+/// notification (TS 38.413 and TS 36.413 §10).
 ///
-/// - `Some((cause, true))`: reject the message and execute none of it. The cause is that
-///   of the first deviation that [rejects](Deviation::rejects) it.
-/// - `Some((cause, false))`: execute the message, or ignore it if its procedure is
-///   unknown, and report the cause. An IE or a procedure of the criticality `notify` has
-///   this answer.
-/// - `None`: do not answer. This is the case for an IE of the criticality `ignore` that
-///   is unknown, missing or does not decode.
+/// - An unknown IE with `ignore` has no cause. Process the other IEs.
+/// - An unknown procedure with `ignore` also has no cause. Ignore the procedure.
+/// - With `notify`, report the unknown IE or procedure. Ignore that IE or procedure.
+/// - A transfer syntax error stops processing, regardless of the IE criticality.
 ///
-/// Never answer an ERROR INDICATION (clause 10.5). Do not reject a response or a failure
-/// message either: end the procedure. The cause is then for your own logs.
+/// The caller decides whether to reply. For example, a response with IEs
+/// out of order requires local error handling. Never answer ERROR INDICATION
+/// with another ERROR INDICATION (§10.5).
 pub fn answer<P: Diagnostics>(deviations: &[Deviation<P>]) -> Option<(P::Cause, bool)> {
-    if let Some(rejecting) = deviations.iter().find(|deviation| deviation.rejects()) {
-        return Some((rejecting.cause()?, true));
-    }
-    let reported = deviations
-        .iter()
-        .find(|deviation| deviation.acted_on() == Some(Criticality::Notify))?;
-    Some((reported.cause()?, false))
+    let (_, cause) = selected(deviations)?;
+    Some((P::cause(cause), cause.rejects()))
 }
 
-// None if no deviation has an item.
-fn items<P: Diagnostics>(deviations: &[Deviation<P>]) -> Option<Vec<P::Item>> {
-    // `maxnoofErrors` of both specifications.
-    const MOST: usize = 256;
-    let items: Vec<P::Item> = deviations
+impl ProtocolCause {
+    fn rejects(self) -> bool {
+        self != Self::AbstractSyntaxErrorIgnoreAndNotify
+    }
+}
+
+fn selected<P: Diagnostics>(deviations: &[Deviation<P>]) -> Option<(usize, ProtocolCause)> {
+    deviations
+        .iter()
+        .enumerate()
+        .filter_map(|(index, deviation)| Some((index, deviation.protocol_cause()?)))
+        .min_by_key(|(_, cause)| match cause {
+            ProtocolCause::TransferSyntaxError => 0,
+            ProtocolCause::AbstractSyntaxErrorReject
+            | ProtocolCause::AbstractSyntaxErrorFalselyConstructedMessage => 1,
+            ProtocolCause::AbstractSyntaxErrorIgnoreAndNotify => 2,
+        })
+}
+
+// maxnoofErrors in both protocols.
+const MAX_ERRORS: usize = 256;
+
+/// Returns how many reportable items exceed the limit of [`criticality_diagnostics`].
+///
+/// IEs with criticality `ignore` and deviations without an item do not count.
+pub fn omitted_diagnostics_items<P: Diagnostics>(deviations: &[Deviation<P>]) -> usize {
+    deviations
         .iter()
         .filter_map(Deviation::diagnostics_item)
-        .take(MOST)
-        .collect();
+        .count()
+        .saturating_sub(MAX_ERRORS)
+}
+
+fn items<P: Diagnostics>(deviations: &[Deviation<P>]) -> Option<Vec<P::Item>> {
+    let mut items = Vec::new();
+    for (index, deviation) in deviations.iter().enumerate() {
+        let Some(item) = deviation.diagnostics_item() else {
+            continue;
+        };
+        items.push(item);
+        if items.len() == MAX_ERRORS {
+            // Reserve the last slot for the terminating IE if it would be lost.
+            if let Some((at, cause)) = selected(deviations)
+                && at > index
+                && cause.rejects()
+                && let Some(item) = deviations[at].diagnostics_item()
+            {
+                items[MAX_ERRORS - 1] = item;
+            }
+            break;
+        }
+    }
     (!items.is_empty()).then_some(items)
 }
 
