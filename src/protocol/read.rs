@@ -706,16 +706,7 @@ impl<'s, P: Protocol> Source<'s, P> {
                 return Ok(());
             }
         };
-        let (extended, count) = head(octets).map_err(|error| error.of_message(Some(message)))?;
-        let mut at = 3;
-        for position in 0..count {
-            let (id, criticality, value, next) = match field(octets, at) {
-                Ok(field) => field,
-                Err(error) => {
-                    return Err(error.in_field("protocol_ies").of_message(Some(message)));
-                }
-            };
-            at = next;
+        visit(octets, |position, id, criticality, value, _| {
             each(__Entry {
                 position,
                 id,
@@ -723,9 +714,29 @@ impl<'s, P: Protocol> Source<'s, P> {
                 value,
                 protocol: PhantomData,
             });
-        }
-        tail(octets, at, extended).map_err(|error| error.of_message(Some(message)))
+        })
+        .map(|_| ())
+        .map_err(|error| error.of_message(Some(message)))
     }
+}
+
+// Walk the encoded IEs and validate any additions before returning the count
+// and offset of the additions. Each range includes the complete IE envelope.
+#[inline]
+pub(super) fn visit<'a>(
+    octets: &'a [u8],
+    mut each: impl FnMut(usize, u16, Criticality, Value<'a>, core::ops::Range<usize>),
+) -> Result<(usize, Option<usize>), Error> {
+    let (extended, count) = head(octets)?;
+    let mut at = 3;
+    for position in 0..count {
+        let (id, criticality, value, next) =
+            field(octets, at).map_err(|error| error.in_field("protocol_ies"))?;
+        each(position, id, criticality, value, at..next);
+        at = next;
+    }
+    tail(octets, at, extended)?;
+    Ok((count, extended.then_some(at)))
 }
 
 // The extension bit of a message and the number of its IEs (X.691 §11.9.4.1, §11.5.7.3).

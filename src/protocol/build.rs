@@ -78,15 +78,29 @@ pub fn __put_ie<'a, T: Ie, F: Field<'a>>(
     if __set_ie::<T, F>(fields, value)? {
         return Ok(());
     }
-    let Some(place) = set.iter().position(|(id, ..)| *id == T::ID) else {
-        let why = format!("{name} has no IE {}", T::NAME);
-        return Err(Error::new(ErrorKind::Argument, why));
-    };
-    let before = |field: &F| set[..place].iter().any(|(id, ..)| *id == field.id());
-    let at = fields.iter().rposition(before).map_or(0, |last| last + 1);
+    let (before, assigned) = placement::<T>(name, set)?;
+    let at = fields
+        .iter()
+        .rposition(|field| before(field.id()))
+        .map_or(0, |last| last + 1);
     let octets = crate::encode(value).map(Octets::owned)?;
-    fields.insert(at, F::__new(T::ID, set[place].1, octets));
+    fields.insert(at, F::__new(T::ID, assigned, octets));
     Ok(())
+}
+
+// A new IE follows the last of the IEs that precede it in the object set.
+pub(super) fn placement<'a, T: Ie>(
+    name: &str,
+    set: &'a [(u16, Criticality, Presence)],
+) -> Result<(impl Fn(u16) -> bool + 'a, Criticality), Error> {
+    let Some(place) = set.iter().position(|(id, ..)| *id == T::ID) else {
+        return Err(Error::new(
+            ErrorKind::Argument,
+            format!("{name} has no IE {}", T::NAME),
+        ));
+    };
+    let before = move |id| set[..place].iter().any(|(known, ..)| *known == id);
+    Ok((before, set[place].1))
 }
 
 /// A message that is being written.

@@ -632,3 +632,45 @@ fn an_ie_that_the_message_cannot_have_is_not_put() -> Result<(), Error> {
     assert_eq!(error.kind(), ErrorKind::WrongMessage);
     Ok(())
 }
+
+#[test]
+fn put_ie_preserves_other_envelopes_repeats_and_additions() -> Result<(), Error> {
+    let mut pdu = release_request();
+    let mut message = vec![
+        0x81, 0, 3, // Extensions and nonzero padding.
+        0xea, 0x60, 0x81, 0x80, 1, 0xaa, // Unknown IE with a long length.
+        0, 11, 0, 2, 0, 7, 0, 11, 0x42, 0x80, 2, 0, 8, // Repeated IE with nonzero padding.
+        1, 1, 0xaa, 0xbb, // One addition and a trailing octet.
+    ];
+    pdu.__set_value(Octets::owned(message.clone()));
+    pdu.put_ie::<ie::UE_RAN_ID>(9u32)?;
+    message[14] = 9;
+    assert_eq!(pdu.value().as_slice(), message);
+    let ids = pdu.ies::<ie::UE_RAN_ID>().collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(ids, [UERANID(9), UERANID(8)]);
+    pdu.put_ie::<ie::UE_Core_ID>(42u64)?;
+    message[2] += 1;
+    message.splice(3..3, [0, 10, 0, 2, 0, 42]);
+    assert_eq!(pdu.value().as_slice(), message);
+
+    // Reject a truncated addition even after the edited IE was found.
+    message.truncate(message.len() - 2);
+    pdu.__set_value(Octets::owned(message.clone()));
+    assert_eq!(
+        pdu.put_ie::<ie::UE_RAN_ID>(10u32).unwrap_err().kind(),
+        ErrorKind::Decode
+    );
+    assert_eq!(pdu.value().as_slice(), message);
+    Ok(())
+}
+
+#[test]
+fn insertion_into_a_full_container_leaves_it_unchanged() {
+    let mut pdu = release_request();
+    let mut message = vec![0, 0xff, 0xff];
+    message.extend([0xea, 0x60, 0, 1, 0].repeat(65535));
+    pdu.__set_value(Octets::owned(message.clone()));
+    let error = pdu.put_ie::<ie::UE_RAN_ID>(7u32).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Encode);
+    assert_eq!(pdu.value().as_slice(), message);
+}

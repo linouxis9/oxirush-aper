@@ -137,23 +137,16 @@ pub fn set_protocol_ies<'p, 'f, X: Pdu<'p>>(
     ies: &[<X::Protocol as Protocol>::Field<'f>],
 ) -> Result<(), Error> {
     message_of_protocol_ies(pdu)?;
-    let octets = message_with(pdu, ies)?;
-    pdu.__set_value(octets);
-    Ok(())
-}
-
-// The octets of the message of `pdu` with these IEs.
-fn message_with<'p, 'f, X: Pdu<'p>>(
-    pdu: &X,
-    ies: &[<X::Protocol as Protocol>::Field<'f>],
-) -> Result<Octets<'static>, Error> {
     let message = pdu.value().as_slice();
-    let read = message_ies::<X::Protocol>(message, false).ok();
-    let additions = read.and_then(|read| message.get(read.additions?..));
-    let octets = written(ies, additions);
-    octets
-        .map(Octets::owned)
-        .map_err(|error| error.of_protocol_ies(ies.len()))
+    let additions = if message.first().is_some_and(|first| first & 0x80 != 0) {
+        let read = super::read::visit(message, |_, _, _, _, _| ()).ok();
+        read.and_then(|(_, at)| message.get(at?..))
+    } else {
+        None
+    };
+    let octets = written(ies, additions).map_err(|error| error.of_protocol_ies(ies.len()))?;
+    pdu.__set_value(Octets::owned(octets));
+    Ok(())
 }
 
 /// Changes the value of the IE `T` in the message of `pdu`, or adds the IE.
@@ -169,16 +162,47 @@ pub fn put_ie<'p, X: Pdu<'p>, T: Ie<Protocol = X::Protocol>>(
     pdu: &mut X,
     value: &T::Value<'_>,
 ) -> Result<(), Error> {
-    let mut ies = protocol_ies(pdu)?;
-    let (name, set) = match object_set::<X::Protocol>(pdu.direction(), pdu.procedure_code()) {
-        Some(set) => (set.name, set.ies.unwrap_or_default()),
-        None => ("the message of an unknown procedure", &[][..]),
+    let message_name = message_of_protocol_ies(pdu)?;
+    let set = object_set::<X::Protocol>(pdu.direction(), pdu.procedure_code())
+        .and_then(|set| set.ies)
+        .unwrap_or_default();
+    let name = message_name.unwrap_or("the message of an unknown procedure");
+    let placement = super::build::placement::<T>(name, set);
+    let message = pdu.value().as_slice();
+    let mut existing = None;
+    let mut insert = 3;
+    let (count, _) = super::read::visit(message, |_, id, criticality, old, range| {
+        if existing.is_none() {
+            if id == T::ID {
+                existing = Some((range, criticality, old));
+            } else if placement.as_ref().is_ok_and(|(before, _)| before(id)) {
+                insert = range.end;
+            }
+        }
+    })
+    .map_err(|error| error.of_message(message_name))?;
+    let (span, criticality, old) = match existing {
+        Some((span, criticality, old)) => (span, criticality, Some(old)),
+        None => (insert..insert, placement?.1, None),
     };
-    super::__put_ie::<T, _>(name, set, &mut ies, value)?;
-    let octets = message_with(pdu, &ies)?;
-    // The IEs borrow from the message that they replace.
-    drop(ies);
-    pdu.__set_value(octets);
+    let count = count + usize::from(old.is_none());
+    Writer::check_size(count, 0, 65535).map_err(|error| error.of_protocol_ies(count))?;
+    let encoded = crate::encode(value)?;
+    if let Some(super::read::Value::Whole(previous)) = old
+        && encoded == previous
+    {
+        return Ok(());
+    }
+    let field = <X::Protocol as Protocol>::Field::__new(T::ID, criticality, Octets::owned(encoded));
+    // Reserve room for the ID, criticality and lengths, including one per 64 KiB.
+    // The writer stores eight octets at a time.
+    let len = field.value().len();
+    let mut changed = Vec::with_capacity(message.len() - span.len() + len + len / 65536 + 6 + 8);
+    changed.extend_from_slice(&message[..span.start]);
+    changed[1..3].copy_from_slice(&(count as u16).to_be_bytes());
+    field.encode(&mut Writer::new(&mut changed))?;
+    changed.extend_from_slice(&message[span.end..]);
+    pdu.__set_value(Octets::owned(changed));
     Ok(())
 }
 

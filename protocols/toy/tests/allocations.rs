@@ -48,3 +48,23 @@ fn an_unselected_fragmented_ie_is_not_reassembled() -> Result<(), Error> {
     }
     Ok(())
 }
+
+#[test]
+fn editing_a_small_ie_does_not_collect_or_reassemble_its_neighbours() -> Result<(), Error> {
+    use oxirush_toy::aper::protocol::Pdu;
+
+    for size in [127, 128, 16_383, 16_384, 65_535, 65_536] {
+        let data = vec![0x42; size];
+        let mut pdu = build_toy!(ReleaseRequest, NAS_PDU(data.clone()), UE_RAN_ID(7u32))?;
+        let (count, bytes, edited) = allocations(|| pdu.put_ie::<ie::UE_RAN_ID>(8u32));
+        edited?;
+        assert!(count <= 2, "{size} octets, {count} allocations");
+        assert!(
+            bytes <= pdu.value().len() + 80,
+            "{size} octets, {bytes} bytes allocated"
+        );
+        assert_eq!(pdu.ie::<ie::UE_RAN_ID>().unwrap()?.0, 8);
+        assert_eq!(pdu.ie::<ie::NAS_PDU>().unwrap()?.0, data);
+    }
+    Ok(())
+}
