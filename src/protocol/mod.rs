@@ -510,8 +510,8 @@ pub trait Ie: Copy + core::fmt::Debug + 'static {
     /// Creates an IE of the message or transfer `M`, with the criticality of the
     /// specification.
     ///
-    /// If `M` cannot have this IE, the call does not compile. [`field`](Self::field)
-    /// creates such an IE.
+    /// If `M` cannot have this IE, `cargo build` refuses the call. `cargo check` does not.
+    /// [`field`](Self::field) creates such an IE.
     ///
     /// # Errors
     ///

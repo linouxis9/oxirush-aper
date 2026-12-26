@@ -912,9 +912,10 @@ macro_rules! __extract_ies {
     ) => {
         // The name is the type of what the IEs are read from, which has protocol IEs.
         $crate::protocol::__message_of_protocol_ies::<$k::$bindings::$msg<'_>>();
-        // The object set of the message has each IE.
+        // The object set of the message has each IE. An item, and not a `const` block, which
+        // `cargo check` does not evaluate.
         $(
-            const {
+            const _: () = {
                 $crate::protocol::__assigned::<$k::$bindings::$msg<'static>>(
                     <$k::ie::$ie_name as $crate::protocol::Ie>::ID,
                     concat!(
@@ -926,7 +927,7 @@ macro_rules! __extract_ies {
                         ">()`"
                     ),
                 );
-            }
+            };
         )+
         // The first occurrence of each IE, in one pass over the container, which decodes
         // none.
@@ -1164,23 +1165,26 @@ macro_rules! __build_ies {
 }
 
 /// The criticality of an IE in the object set of a message, as a constant. An IE that
-/// the message cannot have does not compile.
+/// the message cannot have does not compile, nor does it pass `cargo check`, which does not
+/// evaluate a `const` block.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __assigned_criticality {
     ($k:tt, $bindings:ident, $msg:ident, $ie_name:ident) => {
-        const {
-            $crate::protocol::__assigned::<$k::$bindings::$msg<'static>>(
-                <$k::ie::$ie_name as $crate::protocol::Ie>::ID,
-                concat!(
-                    stringify!($msg),
-                    " has no IE ",
-                    stringify!($ie_name),
-                    ": to send it all the same, write its criticality, as `IGNORE ",
-                    stringify!($ie_name),
-                    "(..)`"
-                ),
-            )
+        {
+            const ASSIGNED: $crate::Criticality =
+                $crate::protocol::__assigned::<$k::$bindings::$msg<'static>>(
+                    <$k::ie::$ie_name as $crate::protocol::Ie>::ID,
+                    concat!(
+                        stringify!($msg),
+                        " has no IE ",
+                        stringify!($ie_name),
+                        ": to send it all the same, write its criticality, as `IGNORE ",
+                        stringify!($ie_name),
+                        "(..)`"
+                    ),
+                );
+            ASSIGNED
         }
     };
 }

@@ -142,20 +142,6 @@ macro_rules! readers {
                 black_box(pdu.ie::<codec::ie::$first>().unwrap().unwrap());
             }
 
-            /// The walk of every IE of the message of a PDU by the macro, which decodes none:
-            /// an IE that no message of the four has.
-            #[cfg(feature = "readers")]
-            fn macro_walk(pdu: &Pdu) {
-                #[allow(clippy::needless_lifetimes)]
-                fn read<'a>(pdu: &'a Pdu) -> Result<Option<types::CriticalityDiagnostics>, Error> {
-                    extract_ies!(pdu, $message,
-                        lax absent: types::CriticalityDiagnostics = CriticalityDiagnostics(value) => value,
-                    );
-                    Ok(absent)
-                }
-                black_box(read(pdu).unwrap());
-            }
-
             /// That the readers read what the macro on the message reads.
             #[cfg(feature = "readers")]
             pub fn same(pdu: &Pdu) {
@@ -190,8 +176,6 @@ macro_rules! readers {
                 ("decode_value, then a loop: every IE", loop_all),
                 #[cfg(feature = "readers")]
                 ("the macro on the PDU: every IE", pdu_all),
-                #[cfg(feature = "readers")]
-                ("the macro on the PDU: walk every IE, decode none", macro_walk),
             ];
         }
     };
