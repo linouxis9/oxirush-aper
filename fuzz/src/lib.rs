@@ -32,6 +32,9 @@ enum Field {
     Align,
     Unsigned(u64, u64, u64, bool),
     Signed(i64, i64, i64, bool),
+    UnsignedFrom(u64, u64, bool),
+    SignedFrom(i64, i64, bool),
+    SignedUnbounded(i64),
     Small(u64),
     Size(usize, usize, usize),
     Index(u64, u64, u64, bool),
@@ -96,7 +99,7 @@ fn read(reader: &mut Reader<'_>, [code, a, b]: [u8; 3]) -> Option<Field> {
     let (low, high) = signed_bounds(a, b);
     let (least, most) = size_bounds(a, b);
     let extensible = a & 0x80 != 0;
-    Some(match code % 20 {
+    Some(match code % 23 {
         0 => Field::Bit(reader.bit().ok()?),
         1 => {
             let count = usize::from(a) % 65;
@@ -159,6 +162,15 @@ fn read(reader: &mut Reader<'_>, [code, a, b]: [u8; 3]) -> Option<Field> {
         }
         17 => Field::Utf8(reader.utf8_string().ok()?.into_owned()),
         18 => Field::Object(reader.object_identifier().ok()?),
+        19 => {
+            let value = reader.unsigned_from(lower, extensible).ok()?;
+            Field::UnsignedFrom(value, lower, extensible)
+        }
+        20 => {
+            let value = reader.signed_from(low, extensible).ok()?;
+            Field::SignedFrom(value, low, extensible)
+        }
+        21 => Field::SignedUnbounded(reader.signed_unbounded().ok()?),
         _ => {
             // The additions of a SEQUENCE are skipped, and nothing is written back
             // of what was not read.
@@ -181,6 +193,13 @@ fn write(writer: &mut Writer<'_>, field: &Field) {
         Field::Signed(value, lower, upper, extensible) => {
             writer.signed(*value, *lower, *upper, *extensible).unwrap()
         }
+        Field::UnsignedFrom(value, lower, extensible) => {
+            writer.unsigned_from(*value, *lower, *extensible).unwrap()
+        }
+        Field::SignedFrom(value, lower, extensible) => {
+            writer.signed_from(*value, *lower, *extensible).unwrap()
+        }
+        Field::SignedUnbounded(value) => writer.signed_unbounded(*value),
         Field::Small(value) => writer.small(*value),
         Field::Size(size, lower, upper) => writer.size(*size, *lower, *upper).unwrap(),
         Field::Index(index, root, _, extensible) => writer.index(*index, *root, *extensible),

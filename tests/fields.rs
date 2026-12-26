@@ -301,6 +301,153 @@ fn a_whole_number_without_an_upper_bound_has_its_length_before_it() {
     assert_eq!(Reader::new(&eight).index(3, 2, true).unwrap(), 4);
 }
 
+/// The octets are those of pycrate 0.8.1.
+#[test]
+fn an_integer_without_an_upper_bound_is_its_distance_from_the_lower_one() {
+    // INTEGER (0..MAX) and INTEGER (1..MAX): a semi-constrained whole number (§11.7).
+    let zero = [0, 5, 127, 255, 256, 65535, 65536, 1 << 63, u64::MAX];
+    let zero_octets = [
+        &[0x01, 0x00][..],
+        &[0x01, 0x05],
+        &[0x01, 0x7f],
+        &[0x01, 0xff],
+        &[0x02, 0x01, 0x00],
+        &[0x02, 0xff, 0xff],
+        &[0x03, 0x01, 0x00, 0x00],
+        &[0x08, 0x80, 0, 0, 0, 0, 0, 0, 0],
+        &[0x08, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
+    ];
+    for (value, octets) in zero.into_iter().zip(zero_octets) {
+        assert_eq!(
+            written(|w| w.unsigned_from(value, 0, false).unwrap()),
+            octets
+        );
+        assert_eq!(
+            Reader::new(octets).unsigned_from(0, false).unwrap(),
+            value,
+            "{octets:?}"
+        );
+    }
+    // INTEGER (-5..MAX)
+    for (value, octets) in [
+        (-5, &[0x01, 0x00][..]),
+        (0, &[0x01, 0x05]),
+        (250, &[0x01, 0xff]),
+        (251, &[0x02, 0x01, 0x00]),
+        (i64::MAX, &[0x08, 0x80, 0, 0, 0, 0, 0, 0, 0x04]),
+    ] {
+        assert_eq!(
+            written(|w| w.signed_from(value, -5, false).unwrap()),
+            octets
+        );
+        assert_eq!(Reader::new(octets).signed_from(-5, false).unwrap(), value);
+    }
+    // The widest distance.
+    let widest = [0x08, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff];
+    assert_eq!(
+        written(|w| w.signed_from(i64::MAX, i64::MIN, false).unwrap()),
+        widest
+    );
+    assert_eq!(
+        Reader::new(&widest).signed_from(i64::MIN, false).unwrap(),
+        i64::MAX
+    );
+
+    // INTEGER (10..MAX, ...): a value below 10 has the extension bit.
+    for (value, octets) in [
+        (10, &[0x00, 0x01, 0x00][..]),
+        (266, &[0x00, 0x02, 0x01, 0x00]),
+        (9, &[0x80, 0x01, 0x09]),
+    ] {
+        assert_eq!(
+            written(|w| w.unsigned_from(value, 10, true).unwrap()),
+            octets
+        );
+        assert_eq!(Reader::new(octets).unsigned_from(10, true).unwrap(), value);
+    }
+    // INTEGER (-5..MAX, ...)
+    for (value, octets) in [(-5, [0x00, 0x01, 0x00]), (-6, [0x80, 0x01, 0xfa])] {
+        assert_eq!(written(|w| w.signed_from(value, -5, true).unwrap()), octets);
+        assert_eq!(Reader::new(&octets).signed_from(-5, true).unwrap(), value);
+    }
+
+    // Outside the constraint, and outside the root for a strict writer.
+    let mut octets = Vec::new();
+    let outside = [
+        Writer::new(&mut octets).unsigned_from(9, 10, false),
+        Writer::new(&mut octets).signed_from(-6, -5, false),
+        Writer::strict(&mut octets).unsigned_from(9, 10, true),
+        Writer::strict(&mut octets).signed_from(-6, -5, true),
+    ];
+    assert_eq!(
+        outside.map(|written| written.unwrap_err().to_string()),
+        [
+            "the value does not encode: 9 is outside its constraint (10..MAX)",
+            "the value does not encode: -6 is outside its constraint (-5..MAX)",
+            "the value does not encode: 9 is outside the root of its constraint (10..MAX, ...)",
+            "the value does not encode: -6 is outside the root of its constraint (-5..MAX, ...)",
+        ]
+    );
+    assert!(octets.is_empty());
+    // A number that the type of the method cannot hold.
+    let largest = &[0x08, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff][..];
+    for error in [
+        Reader::new(largest).unsigned_from(1, false).unwrap_err(),
+        Reader::new(largest).signed_from(0, false).unwrap_err(),
+    ] {
+        assert_eq!(
+            error.to_string(),
+            "the octets do not decode: the number does not fit in 64 bits"
+        );
+    }
+}
+
+/// The octets are those of pycrate 0.8.1.
+#[test]
+fn an_integer_without_a_lower_bound_is_its_octets_in_twos_complement() {
+    // INTEGER, and INTEGER (MIN..10), whose upper bound is not encoded (§11.8).
+    for (value, octets) in [
+        (0, &[0x01, 0x00][..]),
+        (127, &[0x01, 0x7f]),
+        (128, &[0x02, 0x00, 0x80]),
+        (255, &[0x02, 0x00, 0xff]),
+        (32767, &[0x02, 0x7f, 0xff]),
+        (32768, &[0x03, 0x00, 0x80, 0x00]),
+        (-1, &[0x01, 0xff]),
+        (-128, &[0x01, 0x80]),
+        (-129, &[0x02, 0xff, 0x7f]),
+        (-32768, &[0x02, 0x80, 0x00]),
+        (-32769, &[0x03, 0xff, 0x7f, 0xff]),
+        (
+            i64::MAX,
+            &[0x08, 0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff],
+        ),
+        (i64::MIN, &[0x08, 0x80, 0, 0, 0, 0, 0, 0, 0]),
+    ] {
+        assert_eq!(written(|w| w.signed_unbounded(value)), octets, "{value}");
+        assert_eq!(Reader::new(octets).signed_unbounded().unwrap(), value);
+    }
+    // SEQUENCE { b BOOLEAN, n INTEGER, c BOOLEAN, m INTEGER (1..MAX) }: the length is
+    // aligned, and the next field follows the last octet.
+    let sequence = [0x80, 0x02, 0xff, 0x7f, 0x80, 0x01, 0xff];
+    let octets = written(|w| {
+        w.bit(true);
+        w.signed_unbounded(-129);
+        w.bit(true);
+        w.unsigned_from(256, 1, false).unwrap();
+    });
+    assert_eq!(octets, sequence);
+    let mut reader = Reader::new(&sequence);
+    assert!(reader.bit().unwrap());
+    assert_eq!(reader.signed_unbounded().unwrap(), -129);
+    assert!(reader.bit().unwrap());
+    assert_eq!(reader.unsigned_from(1, false).unwrap(), 256);
+    // No octet, and 2^63.
+    assert!(Reader::new(&[0x00]).signed_unbounded().is_err());
+    let above = [0x09, 0x00, 0x80, 0, 0, 0, 0, 0, 0, 0];
+    assert!(Reader::new(&above).signed_unbounded().is_err());
+}
+
 #[test]
 fn a_length_determinant_has_the_forms_of_11_9() {
     // The notes of §11.9.3.6 and §11.9.3.7: 4 is 0 0000100, and 130 is 10 000000

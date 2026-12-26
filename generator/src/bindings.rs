@@ -1147,7 +1147,7 @@ impl Bindings {
             Kind::Null => "F::Null".into(),
             Kind::Integer { range, .. } => {
                 let (Some(lower), Some(upper)) = (range.lower, range.upper) else {
-                    bail!("an INTEGER without an upper bound, which oxirush-aper does not read");
+                    bail!("an INTEGER without a lower or an upper bound has no bindings");
                 };
                 let form = if lower < 0 { "Signed" } else { "Unsigned" };
                 format!("F::{form}({lower}, {upper}, {})", range.extensible)
@@ -1929,7 +1929,7 @@ impl Bindings {
             Kind::Null => "()".into(),
             Kind::Integer { native, range } => {
                 let (Some(lower), Some(upper)) = (range.lower, range.upper) else {
-                    bail!("an INTEGER without an upper bound, which oxirush-aper does not read");
+                    bail!("an INTEGER without a lower or an upper bound has no bindings");
                 };
                 let form = if lower < 0 { "signed" } else { "unsigned" };
                 let read = format!("reader.{form}({lower}, {upper}, {})", range.extensible);
@@ -2033,7 +2033,7 @@ impl Bindings {
                     _ => format!("i64::from({copied})"),
                 };
                 let (Some(lower), Some(upper)) = (range.lower, range.upper) else {
-                    bail!("an INTEGER without an upper bound, which oxirush-aper does not write");
+                    bail!("an INTEGER without a lower or an upper bound has no bindings");
                 };
                 let form = if lower < 0 { "signed" } else { "unsigned" };
                 let extensible = range.extensible;

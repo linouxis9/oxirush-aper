@@ -185,7 +185,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | --- | --- |
 | `BOOLEAN`, `NULL` | `bool`, `()` |
 | `INTEGER` with a constraint | The native number that holds its range, as `u16` for `(0..65535)` |
-| `INTEGER` with an extension marker, or without a constraint | `u64`, or `i64` when its root goes below zero |
+| `INTEGER` with an extension marker, or without one of its bounds | `u64`, or `i64` if its root has negative values |
 | `OCTET STRING (SIZE (n))` | `[u8; n]` |
 | Another `OCTET STRING`, an open type | `Octets<'a>` |
 | `BIT STRING` of 64 bits at most, without an extension marker | `Bits` |

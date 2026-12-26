@@ -20,35 +20,6 @@ fn octets(hexadecimal: &str) -> Vec<u8> {
         .collect()
 }
 
-/// An unconstrained whole number (X.691 §11.8), which the crate writes only after the
-/// extension bit of an INTEGER: the number of its octets, aligned, then its octets in
-/// two's complement, as few as hold it.
-fn write_unconstrained(value: i64, w: &mut Writer<'_>) {
-    let octets = value.to_be_bytes();
-    let sign = |octet: u8| octet & 0x80 != 0;
-    let skip = (0..7)
-        .take_while(|&at| match octets[at] {
-            0x00 => !sign(octets[at + 1]),
-            0xff => sign(octets[at + 1]),
-            _ => false,
-        })
-        .count();
-    w.align();
-    w.octet((8 - skip) as u8);
-    w.octets(&octets[skip..]);
-}
-
-/// The unconstrained whole number that [`write_unconstrained`] writes.
-fn read_unconstrained(r: &mut Reader<'_>) -> Result<i64, Error> {
-    r.align();
-    let length = usize::from(r.octet()?);
-    let octets = r.octets(length)?;
-    let start = if octets[0] & 0x80 != 0 { -1 } else { 0 };
-    Ok(octets
-        .iter()
-        .fold(start, |number, octet| number << 8 | i64::from(*octet)))
-}
-
 #[derive(Debug, Clone, PartialEq)]
 struct Name {
     given_name: String,
@@ -135,7 +106,7 @@ mod a1 {
         // `children` has a default value: one bit says whether it is there.
         w.bit(record.children.is_some());
         write_name(&record.name, w)?;
-        write_unconstrained(record.number, w);
+        w.signed_unbounded(record.number);
         w.visible_string(&record.title, 0, UNBOUNDED, false)?;
         w.visible_string(&record.date_of_hire, 0, UNBOUNDED, false)?;
         write_name(&record.name_of_spouse, w)?;
@@ -153,7 +124,7 @@ mod a1 {
     pub fn read(r: &mut Reader<'_>) -> Result<PersonnelRecord, Error> {
         let has_children = r.bit()?;
         let name = read_name(r)?;
-        let number = read_unconstrained(r)?;
+        let number = r.signed_unbounded()?;
         let title = r.visible_string(0, UNBOUNDED, false)?.into_owned();
         let date_of_hire = r.visible_string(0, UNBOUNDED, false)?.into_owned();
         let name_of_spouse = read_name(r)?;
@@ -330,7 +301,7 @@ mod constrained {
         match extensible {
             // `INTEGER (0..9999, ...)`.
             true => w.unsigned(record.number as u64, 0, 9999, true)?,
-            false => write_unconstrained(record.number, w),
+            false => w.signed_unbounded(record.number),
         }
         w.visible_string(&record.title, 0, UNBOUNDED, false)?;
         if extensible {
@@ -362,7 +333,7 @@ mod constrained {
         let name = read_name(extensible, r)?;
         let number = match extensible {
             true => r.unsigned(0, 9999, true)? as i64,
-            false => read_unconstrained(r)?,
+            false => r.signed_unbounded()?,
         };
         let title = r.visible_string(0, UNBOUNDED, false)?.into_owned();
         if extensible {

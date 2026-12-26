@@ -177,6 +177,9 @@ impl<'a> Writer<'a> {
 
     /// Writes an INTEGER without negative values.
     ///
+    /// `upper` is a bound, `u64::MAX` too. For an INTEGER without an upper bound,
+    /// use [`unsigned_from`](Self::unsigned_from).
+    ///
     /// # Errors
     ///
     /// `value` is outside its constraint. See [the errors of a
@@ -192,7 +195,7 @@ impl<'a> Writer<'a> {
         debug_assert!(lower <= upper);
         let outside = value < lower || value > upper;
         self.root(outside, extensible, || {
-            (value.into(), lower.into(), upper.into())
+            (value.into(), lower.into(), Some(upper.into()))
         })?;
         match outside {
             false => self.offset(value - lower, upper - lower),
@@ -202,6 +205,10 @@ impl<'a> Writer<'a> {
     }
 
     /// Writes an INTEGER that may be negative.
+    ///
+    /// `lower` and `upper` are bounds, `i64::MIN` and `i64::MAX` too. For an
+    /// INTEGER without one of them, use [`signed_from`](Self::signed_from) or
+    /// [`signed_unbounded`](Self::signed_unbounded).
     ///
     /// # Errors
     ///
@@ -217,7 +224,7 @@ impl<'a> Writer<'a> {
         debug_assert!(lower <= upper);
         let outside = value < lower || value > upper;
         self.root(outside, extensible, || {
-            (value.into(), lower.into(), upper.into())
+            (value.into(), lower.into(), Some(upper.into()))
         })?;
         match outside {
             false => {
@@ -229,12 +236,67 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
+    /// Writes an INTEGER with a lower bound only, such as `INTEGER (0..MAX)`.
+    ///
+    /// ```
+    /// use oxirush_aper::Writer;
+    ///
+    /// // INTEGER (1..MAX): a length, then the distance from 1
+    /// let mut octets = Vec::new();
+    /// Writer::new(&mut octets).unsigned_from(5, 1, false)?;
+    /// assert_eq!(octets, [0x01, 0x04]);
+    /// # Ok::<(), oxirush_aper::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// `value` is below `lower`. See [the errors of a writer](Self#errors).
+    pub fn unsigned_from(&mut self, value: u64, lower: u64, extensible: bool) -> Result<(), Error> {
+        self.number_from(value.into(), lower.into(), extensible)
+    }
+
+    /// Writes an INTEGER with a negative lower bound only, such as
+    /// `INTEGER (-1..MAX)`.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`unsigned_from`](Self::unsigned_from).
+    pub fn signed_from(&mut self, value: i64, lower: i64, extensible: bool) -> Result<(), Error> {
+        self.number_from(value.into(), lower.into(), extensible)
+    }
+
+    /// Writes an INTEGER without a lower bound, such as `INTEGER`.
+    ///
+    /// The encoding of `INTEGER (MIN..10)` is the same. Its upper bound is not
+    /// checked.
+    ///
+    /// ```
+    /// use oxirush_aper::Writer;
+    ///
+    /// let mut octets = Vec::new();
+    /// Writer::new(&mut octets).signed_unbounded(-129);
+    /// assert_eq!(octets, [0x02, 0xff, 0x7f]);
+    /// ```
+    pub fn signed_unbounded(&mut self, value: i64) {
+        self.whole_number(value.into(), true);
+    }
+
+    fn number_from(&mut self, value: i128, lower: i128, extensible: bool) -> Result<(), Error> {
+        let outside = value < lower;
+        self.root(outside, extensible, || (value, lower, None))?;
+        match outside {
+            false => self.whole_number(value - lower, false),
+            true => self.whole_number(value, true),
+        }
+        Ok(())
+    }
+
     #[inline]
     fn root(
         &mut self,
         outside: bool,
         extensible: bool,
-        bounds: impl FnOnce() -> (i128, i128, i128),
+        bounds: impl FnOnce() -> (i128, i128, Option<i128>),
     ) -> Result<(), Error> {
         if outside && !extensible {
             let (value, lower, upper) = bounds();

@@ -304,16 +304,21 @@ impl Error {
 
     #[cold]
     pub(crate) fn number_read_outside(value: i128, lower: i128, upper: i128) -> Self {
-        Self::decode(outside(value, lower, upper))
+        Self::decode(outside(value, lower, Some(upper)))
     }
 
     #[cold]
-    pub(crate) fn number_written_outside(value: i128, lower: i128, upper: i128) -> Self {
+    pub(crate) fn number_written_outside(value: i128, lower: i128, upper: Option<i128>) -> Self {
         Self::encode(outside(value, lower, upper))
     }
 
     #[cold]
-    pub(crate) fn number_written_outside_root(value: i128, lower: i128, upper: i128) -> Self {
+    pub(crate) fn number_written_outside_root(
+        value: i128,
+        lower: i128,
+        upper: Option<i128>,
+    ) -> Self {
+        let upper = highest(upper);
         Self::encode(format!(
             "{value} is outside the root of its constraint ({lower}..{upper}, ...)"
         ))
@@ -484,8 +489,13 @@ impl Error {
     }
 }
 
-fn outside(value: i128, lower: i128, upper: i128) -> String {
+fn outside(value: i128, lower: i128, upper: Option<i128>) -> String {
+    let upper = highest(upper);
     format!("{value} is outside its constraint ({lower}..{upper})")
+}
+
+fn highest(upper: Option<i128>) -> String {
+    upper.map_or_else(|| "MAX".into(), |upper| format!("{upper}"))
 }
 
 fn size_outside(size: usize, lower: usize, upper: Option<usize>) -> String {
@@ -597,7 +607,7 @@ mod tests {
             "4096 is outside its constraint (0..4095)"
         );
         assert_eq!(
-            Error::number_written_outside(-9, -8, 7).to_string(),
+            Error::number_written_outside(-9, -8, Some(7)).to_string(),
             "the value does not encode: -9 is outside its constraint (-8..7)"
         );
         assert_eq!(

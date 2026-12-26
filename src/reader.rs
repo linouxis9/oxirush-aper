@@ -417,6 +417,9 @@ impl<'a> Reader<'a> {
 
     /// Reads an INTEGER without negative values.
     ///
+    /// `upper` is a bound, `u64::MAX` too. For an INTEGER without an upper bound,
+    /// use [`unsigned_from`](Self::unsigned_from).
+    ///
     /// # Errors
     ///
     /// - The number is outside its constraint.
@@ -438,6 +441,10 @@ impl<'a> Reader<'a> {
 
     /// Reads an INTEGER that may be negative.
     ///
+    /// `lower` and `upper` are bounds, `i64::MIN` and `i64::MAX` too. For an
+    /// INTEGER without one of them, use [`signed_from`](Self::signed_from) or
+    /// [`signed_unbounded`](Self::signed_unbounded).
+    ///
     /// # Errors
     ///
     /// Same as [`unsigned`](Self::unsigned), for the range of an `i64`.
@@ -453,6 +460,61 @@ impl<'a> Reader<'a> {
             return Err(outside(lower.into(), upper.into(), offset));
         }
         Ok((lower as u64).wrapping_add(offset) as i64)
+    }
+
+    /// Reads an INTEGER with a lower bound only, such as `INTEGER (0..MAX)`.
+    ///
+    /// ```
+    /// use oxirush_aper::Reader;
+    ///
+    /// // INTEGER (1..MAX): a length, then the distance from 1
+    /// assert_eq!(Reader::new(&[0x01, 0x04]).unsigned_from(1, false)?, 5);
+    /// # Ok::<(), oxirush_aper::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// The number does not fit in a `u64`.
+    pub fn unsigned_from(&mut self, lower: u64, extensible: bool) -> Result<u64, Error> {
+        if extensible && self.bit()? {
+            return self.unsigned_extension(lower, u64::MAX);
+        }
+        let number = i128::from(lower) + self.whole_number(false)?;
+        u64::try_from(number).map_err(|_| Error::does_not_fit(64))
+    }
+
+    /// Reads an INTEGER with a negative lower bound only, such as
+    /// `INTEGER (-1..MAX)`.
+    ///
+    /// # Errors
+    ///
+    /// The number does not fit in an `i64`.
+    pub fn signed_from(&mut self, lower: i64, extensible: bool) -> Result<i64, Error> {
+        if extensible && self.bit()? {
+            return self.signed_extension(lower, i64::MAX);
+        }
+        let number = i128::from(lower) + self.whole_number(false)?;
+        i64::try_from(number).map_err(|_| Error::does_not_fit(64))
+    }
+
+    /// Reads an INTEGER without a lower bound, such as `INTEGER`.
+    ///
+    /// The encoding of `INTEGER (MIN..10)` is the same. Its upper bound is not
+    /// checked.
+    ///
+    /// ```
+    /// use oxirush_aper::Reader;
+    ///
+    /// assert_eq!(Reader::new(&[0x02, 0xff, 0x7f]).signed_unbounded()?, -129);
+    /// # Ok::<(), oxirush_aper::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// The number does not fit in an `i64`.
+    pub fn signed_unbounded(&mut self) -> Result<i64, Error> {
+        let number = self.whole_number(true)?;
+        i64::try_from(number).map_err(|_| Error::does_not_fit(64))
     }
 
     // Notes that a value uses an extension of its type, for `check`, and returns
@@ -511,7 +573,7 @@ impl<'a> Reader<'a> {
         Ok(number(octets))
     }
 
-    // A length and a number (X.691 §11.3.6, §11.4.6). Extra leading octets are
+    // A length and a number (X.691 §11.7, §11.8). Extra leading octets are
     // accepted up to the size of a 64-bit number, plus one for a sign.
     fn whole_number(&mut self, signed: bool) -> Result<i128, Error> {
         let octets = self.open_type()?;

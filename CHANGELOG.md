@@ -36,6 +36,9 @@ All notable changes to `oxirush-aper` are recorded here.
   specification assigns them. It reports an item with another criticality, of another IE or
   that does not decode, and names the list and the position of the item. The caller wrote
   the criticality of each item, and `check()` did not say when it was wrong.
+- `unsigned_from()`, `signed_from()` and `signed_unbounded()` of `Reader` and `Writer`: an
+  `INTEGER` without an upper bound, or without a lower one. `unsigned(0, u64::MAX, false)`
+  has another encoding.
 - `ErrorKind::UnexpectedIe`, and `ErrorIe::list` with the list that holds the IE of an
   error.
 - `From<Ipv4Addr>`, `From<Ipv6Addr>`, `From<IpAddr>` and `From<(Ipv4Addr, Ipv6Addr)>` of a
