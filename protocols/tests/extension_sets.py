@@ -77,7 +77,7 @@ DIRECTIONS = {"INITIATING MESSAGE": "InitiatingMessage", "SUCCESSFUL OUTCOME": "
 
 def assigned(text, ids):
     objects = re.findall(rf"\{{\s*ID\s+({NAME})\s+CRITICALITY\s+(\w+)\b[^{{}}]*?\bPRESENCE\s+(\w+)", text)
-    if len(objects) != text.count("PRESENCE"):
+    if len(objects) != text.count("PRESENCE") or len(objects) != text.count("CRITICALITY"):
         raise ValueError("unreadable object in ASN.1 set")
     return [(int(ids[name]), criticality, presence) for name, criticality, presence in objects]
 
@@ -120,26 +120,38 @@ def message_tables(asn):
 def table(text):
     if text is None:
         return None
-    entries = [(int(id), criticality, presence)
-               for id, criticality, presence in re.findall(r"(\d+) (\w+) (\w+)", text)]
-    if text and len(entries) != text.count(",") + 1:
-        raise ValueError("unreadable generated object set")
+    entries = []
+    for row in text.split(", ") if text else ():
+        match = re.fullmatch(r"(\d+) (\w+) (\w+)", row)
+        if not match:
+            raise ValueError("unreadable generated object set")
+        entries.append((int(match[1]), match[2], match[3]))
     return entries
 
 
 def generated_tables(registry, inspection, names):
+    def binding(rust, asn):
+        if names.get(rust) != asn:
+            raise ValueError(f"{rust} does not name {asn}")
+
+    def insert(rows, key, value):
+        if key in rows:
+            raise ValueError(f"duplicate generated {key}")
+        rows[key] = value
+
     messages = {}
     for code, criticality, body in re.findall(r"(?m)^\s*(\d+) \w+ (\w+) \{ ([^{}]*) \}", registry):
-        for row in re.finditer(r'(\w+) \w+ "([^"]+)"(?: \[([^\]]*)\])?;', body):
-            key = int(code), row[1]
-            if key in messages:
-                raise ValueError(f"duplicate generated {key}")
-            messages[key] = row[2], criticality, table(row[3])
-    transfers = {name: table(fields) for name, fields in
-                 re.findall(r'(?m)^\s*"([^"]+)" \w+ \[([^\]]*)\];', registry)}
+        for row in re.finditer(r'(\w+) (\w+) "([^"]+)"(?: \[([^\]]*)\])?;', body):
+            binding(row[2], row[3])
+            insert(messages, (int(code), row[1]), (row[3], criticality, table(row[4])))
+    transfers = {}
+    for asn, rust, fields in re.findall(r'(?m)^\s*"([^"]+)" (\w+) \[([^\]]*)\];', registry):
+        binding(rust, asn)
+        insert(transfers, asn, table(fields))
     block = inspection.split("__extension_sets! {", 1)[1].split("}", 1)[0]
-    extensions = {names[name]: table(fields) for name, fields in
-                  re.findall(r'(?m)^\s*"([^"]+)" \[([^\]]*)\];', block)}
+    extensions = {}
+    for rust, fields in re.findall(r'(?m)^\s*"([^"]+)" \[([^\]]*)\];', block):
+        insert(extensions, names[rust], table(fields))
     return messages, transfers, extensions
 
 
