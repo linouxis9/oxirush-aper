@@ -1423,6 +1423,8 @@ fn a_list_reserves_4_kib_at_most() {
     let octets = vec![0; 1 << 20];
     let reader = Reader::new(&octets);
     assert_eq!(reader.list::<u64>(1 << 30).capacity(), 4096 / 8);
+    assert_eq!(reader.list::<[u8; 4096]>(2).capacity(), 1);
+    assert_eq!(reader.list::<[u8; 4097]>(2).capacity(), 0);
 }
 
 /// Octets and bit strings compare, hash and convert by their contents.

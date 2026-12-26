@@ -65,6 +65,7 @@ Regenerate the protocol bindings when updating the generator.
 
 ### Fixed
 
+- `Reader::list` respects its 4 KiB limit on initial reservations even if one element exceeds that size.
 - Fixed octet arrays of 65,536 octets or more use length determinants and fragmentation, as required by X.691 §17.8.
 - `answer` prioritizes transfer syntax errors regardless of IE criticality.
   Unknown additions still use the IE's criticality.

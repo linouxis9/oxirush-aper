@@ -1331,7 +1331,7 @@ impl<'a> Reader<'a> {
     #[inline]
     pub fn list<T>(&self, count: usize) -> Vec<T> {
         let most = RESERVED / size_of::<T>().max(1);
-        Vec::with_capacity(count.min(most.max(1)).min(self.remaining() + 1))
+        Vec::with_capacity(count.min(most).min(self.remaining() + 1))
     }
 }
 
