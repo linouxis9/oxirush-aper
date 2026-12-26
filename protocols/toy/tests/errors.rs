@@ -799,8 +799,8 @@ mod inspect_errors {
         );
         assert_eq!(
             octets.to_string(),
-            "invalid ReleaseRequest: expected octets of two hexadecimal digits each, found \"zz\" \
-             at /protocolIEs/0/value"
+            "invalid ReleaseRequest: expected octets of two hexadecimal digits each, found a \
+             string of 2 characters at /protocolIEs/0/value"
         );
 
         // A value of a member, by the names that ASN.1 gives the members on the way:

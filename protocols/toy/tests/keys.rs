@@ -226,3 +226,24 @@ fn a_refusal_of_a_key_shows_nothing_of_what_is_written() {
         assert!(error.contains(why), "{error}");
     }
 }
+
+/// The octets of another message, or of a container, can have a key in them.
+#[cfg(feature = "inspect")]
+#[test]
+fn a_refusal_of_octets_shows_nothing_of_what_is_written() {
+    use oxirush_toy::tree;
+
+    let octets = tree::Value::from(format!("{}zz", "5a".repeat(32)));
+    for ie in [
+        tree!({"NAS-PDU": &octets}),
+        tree!({"NAS-PDU": {"octets": &octets}}),
+        tree!({"Container": &octets, "criticality": "ignore"}),
+        tree!({"Cause": {"octets": &octets}}),
+        tree!({"60000": {"octets": &octets}, "criticality": "ignore"}),
+    ] {
+        let tree = tree!({"message": "ReleaseRequest", "ies": [ie.clone()]});
+        let error = TOYPDU::from_tree(&tree).unwrap_err().to_string();
+        assert!(has_no_key(&error), "{ie}: {error}");
+        assert!(error.contains("of 66 characters"), "{ie}: {error}");
+    }
+}

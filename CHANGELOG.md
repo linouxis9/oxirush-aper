@@ -6,6 +6,7 @@ All notable changes to `oxirush-aper` are recorded here.
 
 ### Security
 
+- Report the length of invalid open type and unbounded OCTET STRING text in tree errors.
 - No error and no `Debug` prints a key. In 0.1.0 to 0.4.0, `Debug` of a PDU prints a key in a
   message that should not have one, and the error of a tree prints the start of a key with a
   wrong digit. `Debug` of a `Reader` or a `Writer` prints its octets. If one of these versions

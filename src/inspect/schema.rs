@@ -481,6 +481,22 @@ pub fn write(types: &'static [Type], ty: usize, value: &Value) -> Result<Vec<u8>
     Ok(octets)
 }
 
+/// The octets that `value` writes, of an open type or of an OCTET STRING without a size: a
+/// value, another message or a container. It can have a key in it, so an error shows the length
+/// of the text alone.
+fn contained(value: &Value, reading: &mut Reading) -> Result<Vec<u8>, Refused> {
+    let Some(text) = value.as_str() else {
+        return Err(reading.mismatch("octets of two hexadecimal digits each", value));
+    };
+    json::unhex(text).ok_or_else(|| {
+        let why = alloc::format!(
+            "expected octets of two hexadecimal digits each, found a string of {} characters",
+            text.chars().count()
+        );
+        reading.refuse(utils::ErrorKind::Value, why)
+    })
+}
+
 /// Whether a value of the type `ty` of `types` may hold a key.
 fn holds_key(types: &[Type], ty: usize) -> bool {
     fn field(types: &[Type], of: &Field, seen: &mut Vec<usize>) -> bool {
@@ -707,12 +723,15 @@ impl Walk<'_, '_> {
                 self.octets(&octets);
             }
             Field::Octets(lower, upper, extensible) => {
-                let octets = reading.octets(value)?;
+                let octets = match upper {
+                    UNBOUNDED => contained(value, reading)?,
+                    _ => reading.octets(value)?,
+                };
                 let written = self.writer.octet_string(&octets, lower, upper, extensible);
                 self.wrote(written);
             }
             Field::Open => {
-                let octets = reading.octets(value)?;
+                let octets = contained(value, reading)?;
                 self.writer.open_type(&octets);
             }
             Field::Bits(lower, upper) => {
