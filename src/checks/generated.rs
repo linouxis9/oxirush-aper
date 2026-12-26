@@ -208,9 +208,9 @@ pub fn tree_of_ie(protocol: &'static Protocol, message: &Message, id: u16) -> Va
 }
 
 /// A tree while it is made.
-struct Made<'m, 'o> {
-    protocol: &'static Protocol,
-    choices: &'m mut Choices<'o>,
+pub(super) struct Made<'m, 'o> {
+    pub(super) protocol: &'static Protocol,
+    pub(super) choices: &'m mut Choices<'o>,
 }
 
 impl Made<'_, '_> {
@@ -230,24 +230,19 @@ impl Made<'_, '_> {
     }
 
     /// An IE that a value holds alone, or one of an extension container of the type
-    /// `extended`: an extension that the type gives a type, or any IE of one type. The
-    /// criticality is written where no table assigns it.
+    /// `extended`: an extension of its set, or any IE of one type. The criticality is
+    /// written where no table assigns it, or if it is another one.
     fn single(&mut self, extended: Option<&str>, depth: usize) -> Value {
         let protocol = self.protocol;
-        let extensions: Vec<u16> = match extended {
-            Some(extended) => (protocol.extension_types.iter())
-                .filter(|(_, of, _)| *of == extended)
-                .map(|(id, ..)| *id)
-                .collect(),
-            None => Vec::new(),
-        };
+        let set = extended.and_then(|extended| protocol.extension_set(extended));
+        let set = set.unwrap_or_default();
         // Below the depth, an IE whose value holds no other value.
         let one_type = |id: &u16| match (protocol.ie_typed)(*id) {
             Ok(typed) => depth <= DEPTH || flat(&protocol.schema[(typed.row)()].kind),
             Err(_) => false,
         };
-        let id = match (extensions.is_empty() || depth > DEPTH, self.choices.bit()) {
-            (false, true) => extensions[self.choices.below(extensions.len() as u64) as usize],
+        let id = match (set.is_empty() || depth > DEPTH, self.choices.bit()) {
+            (false, true) => set[self.choices.below(set.len() as u64) as usize].0,
             _ => {
                 let ids: Vec<u16> = (protocol.ie_types.iter())
                     .map(|(id, ..)| *id)
@@ -256,24 +251,29 @@ impl Made<'_, '_> {
                 ids[self.choices.below(ids.len() as u64) as usize]
             }
         };
-        let typed = match extensions.contains(&id) {
-            true => extended.and_then(|extended| (protocol.extension_typed)(id, extended)),
-            false => None,
+        let value = self.extension(id, extended.unwrap_or_default(), depth);
+        let of_set = set.iter().find(|(known, ..)| *known == id);
+        let assigned = match extended {
+            Some(_) => of_set.map(|(_, criticality, _)| *criticality),
+            None => self.assigned(id),
         };
-        let value = match typed {
-            Some(typed) => self.row((typed.row)(), depth),
-            None => self.ie(id, depth).unwrap_or(Value::Null),
-        };
-        let assigned = self.assigned(id).is_some();
-        let criticality = match extended.is_none() && assigned {
-            true => None,
-            false => Some(self.criticality()),
+        let criticality = match (extended, assigned) {
+            (None, Some(_)) => None,
+            _ => Some(self.criticality()).filter(|criticality| Some(*criticality) != assigned),
         };
         entry(self.name(id), value, criticality)
     }
 
+    /// The value of the IE `id` where it extends the type `extended`.
+    pub(super) fn extension(&mut self, id: u16, extended: &str, depth: usize) -> Value {
+        match (self.protocol.extension_typed)(id, extended) {
+            Some(typed) => self.row((typed.row)(), depth),
+            None => self.ie(id, depth).unwrap_or(Value::Null),
+        }
+    }
+
     /// The criticality that a tree gives the IE `id` in a single container.
-    fn assigned(&self, id: u16) -> Option<Criticality> {
+    pub(super) fn assigned(&self, id: u16) -> Option<Criticality> {
         let mut items = self.protocol.item_criticalities.iter();
         let (_, assigned) = items.find(|(item, _)| *item == id)?;
         Some(*assigned)
@@ -300,7 +300,7 @@ impl Made<'_, '_> {
     /// The value of the IE `id`, or what its octets contain for an IE of octets that
     /// contain a type; `None` for an IE of several types. Octets that may carry a type
     /// are octets, as a tree shows them.
-    fn ie(&mut self, id: u16, depth: usize) -> Option<Value> {
+    pub(super) fn ie(&mut self, id: u16, depth: usize) -> Option<Value> {
         let protocol = self.protocol;
         let row = match (protocol.ie_contents)(id) {
             Some(contents) => (contents.row)(),
@@ -310,7 +310,7 @@ impl Made<'_, '_> {
     }
 
     /// The name of the IE `id`.
-    fn name(&self, id: u16) -> &'static str {
+    pub(super) fn name(&self, id: u16) -> &'static str {
         let index = self.protocol.ie_index[usize::from(id)];
         self.protocol.ie_names[usize::from(index)].1
     }
@@ -325,7 +325,7 @@ impl Made<'_, '_> {
     }
 
     /// A value of the type of `row`.
-    fn row(&mut self, row: usize, depth: usize) -> Value {
+    pub(super) fn row(&mut self, row: usize, depth: usize) -> Value {
         let protocol = self.protocol;
         let ty = &protocol.schema[row];
         if let Some((_, set)) = protocol.lists.iter().find(|(name, _)| *name == ty.rust) {
@@ -426,7 +426,7 @@ impl Made<'_, '_> {
     }
 
     /// A value of `field`.
-    fn field(&mut self, field: &Field, depth: usize) -> Value {
+    pub(super) fn field(&mut self, field: &Field, depth: usize) -> Value {
         let protocol = self.protocol;
         let containers = protocol.containers;
         match *field {
@@ -628,7 +628,7 @@ pub fn difference(read: &Value, written: &Value) -> String {
 }
 
 /// An entry of a container: the value of an IE by its name, with its criticality.
-fn entry(name: &'static str, value: Value, criticality: Option<Criticality>) -> Value {
+pub(super) fn entry(name: &'static str, value: Value, criticality: Option<Criticality>) -> Value {
     let mut entry = Map::new();
     entry.push(name, value);
     if let Some(criticality) = criticality {

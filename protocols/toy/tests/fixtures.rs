@@ -97,13 +97,13 @@ fn vectors() -> Vec<(&'static str, Value)> {
                 {"NodeID": {"macro-NodeID": "123450"}},
                 {"Items": [
                     {"Item": {"item-ID": 1, "cause": {"nas": "deregister"}}},
-                    {"Item": {"item-ID": 2, "iE-Extensions": [{"ExtensionIndex": 8, "criticality": "ignore"}]}},
+                    {"Item": {"item-ID": 2, "iE-Extensions": [{"ExtensionIndex": 8}]}},
                 ]},
                 {"TransferList": [{
                     "transfer-ID": 1,
                     "setupTransfer": {"protocolIEs": [{"Tunnel": &tunnel}, {"TransferKind": "ipv4v6"}]},
                     "failureTransfer": {"cause": {"misc": "unspecified"}},
-                    "iE-Extensions": [{"ExtensionIndex": 2, "criticality": "ignore"}],
+                    "iE-Extensions": [{"ExtensionIndex": 2}],
                 }]},
                 {"Container": {"ContainerBlob": {
                     "tAC": 1,

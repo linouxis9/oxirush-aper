@@ -1246,9 +1246,12 @@ impl Written {
         let written = walk.writer.size(entries.len(), lower, upper);
         walk.wrote(written);
         let row = usize::from(*field);
-        // The IEs of the object set after the last one that the message had.
+        // The IEs of the object set after the last one that the container had.
         let mut after = match within {
             Within::Ies(Some(sent)) => sent.ies,
+            Within::Extensions(extended) => {
+                self.protocol.extension_set(extended).unwrap_or_default()
+            }
             _ => &[],
         };
         reading.list(value, |entry, reading| {

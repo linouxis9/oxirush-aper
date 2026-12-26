@@ -62,6 +62,9 @@ pub fn every_ie_of_an_object_set_has_a_name_and_is_there_once<P: Protocol>() {
 pub use self::inspect::*;
 
 #[cfg(feature = "inspect")]
+pub mod extensions;
+
+#[cfg(feature = "inspect")]
 pub mod generated;
 
 #[cfg(feature = "inspect")]
@@ -535,6 +538,64 @@ macro_rules! __generated_tests {
                 }
             }
             assert!(with_a_key > 0, "no tree has a key");
+        }
+
+        /// The criticality of an extension is that of the extension set. A tree has another
+        /// one.
+        #[test]
+        fn a_tree_has_no_criticality_that_an_extension_set_assigns() {
+            use $crate::Criticality::{Ignore, Notify, Reject};
+            let tables = $tables;
+            let each = $crate::checks::extensions::each(tables);
+            let sets = tables.extension_sets.iter();
+            let known: usize = sets.map(|(_, set)| set.len()).sum();
+            let made = each.iter().filter(|extended| extended.assigned.is_some());
+            assert_eq!(made.count(), known);
+            assert!(known > 0 && each.len() > known);
+            for extended in &each {
+                let (ty, name) = extended.of;
+                // The octets that a tree writes, and the tree that they are read as.
+                let read = |tree: &$crate::json::Value| {
+                    let pdu = <$pdu>::from_tree(tree)
+                        .unwrap_or_else(|error| panic!("{name} of {ty}: {error}: {tree}"));
+                    let octets = pdu.encode().unwrap();
+                    let pdu = <$pdu>::decode(&octets).unwrap();
+                    let mut read = pdu.to_tree();
+                    if let Some(path) = &extended.opens {
+                        $crate::inspect::open(tables, &mut read, path).unwrap();
+                    }
+                    (octets, read)
+                };
+                let octets = match extended.assigned {
+                    Some(assigned) => {
+                        let (octets, tree) = read(&extended.tree);
+                        assert_eq!(tree, extended.tree, "{name} of {ty}");
+                        let written = read(&extended.with(assigned));
+                        assert_eq!(written, (octets.clone(), tree), "{name} of {ty}");
+                        Some(octets)
+                    }
+                    None => {
+                        let error = <$pdu>::from_tree(&extended.tree).unwrap_err().to_string();
+                        let why = ::std::format!("has no extension {name}: write its");
+                        assert!(error.contains(&why), "{name} of {ty}: {error}");
+                        None
+                    }
+                };
+                for other in [Reject, Ignore, Notify] {
+                    if Some(other) == extended.assigned {
+                        continue;
+                    }
+                    let written = extended.with(other);
+                    let (others, tree) = read(&written);
+                    assert_eq!(tree, written, "{name} of {ty}");
+                    // Only the octet of the criticality differs.
+                    if let Some(octets) = &octets {
+                        assert_eq!(others.len(), octets.len(), "{name} of {ty}");
+                        let differ = others.iter().zip(octets).filter(|(a, b)| a != b);
+                        assert_eq!(differ.count(), 1, "{name} of {ty}");
+                    }
+                }
+            }
         }
 
         #[test]

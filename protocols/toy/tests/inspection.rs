@@ -429,8 +429,8 @@ fn a_message_is_shown_and_written_by_name_to_any_depth() {
     assert_eq!(pdu.to_tree(), unassigned);
     assert_ne!(pdu.encode().unwrap(), wire);
     assert_eq!(select(&pdu.to_tree(), &kind), [tree!("ignore")]);
-    // An IE that the object set of the transfer does not have says its criticality, and
-    // one of an extension container too: `to_tree` shows both.
+    // An IE that the object set of the transfer does not have says its criticality, which
+    // `to_tree` shows.
     let mut unexpected = request.clone();
     let cause = tree!({"Cause": {"misc": "unspecified"}});
     inspect::insert(&mut unexpected, &format!("{TRANSFER}/-"), cause).unwrap();
@@ -440,7 +440,8 @@ fn a_message_is_shown_and_written_by_name_to_any_depth() {
         "SetupTransfer has no IE Cause: write its \"criticality\" to send it"
     );
     let mut extended = request.clone();
-    let index = tree!({"ExtensionIndex": 2, "criticality": "ignore"});
+    // An extension has the criticality of the extension set, and shows another one.
+    let index = tree!({"ExtensionIndex": 2});
     let extensions = "/toy/TransferList/0/iE-Extensions";
     inspect::set(&mut extended, extensions, tree!([index])).unwrap();
     let pdu = TOYPDU::from_tree(&extended).unwrap();
@@ -448,12 +449,21 @@ fn a_message_is_shown_and_written_by_name_to_any_depth() {
     let value = select(&tree, &format!("{extensions}/ExtensionIndex"));
     assert_eq!(value, [tree!(2)]);
     assert_eq!(tree, extended);
-    let index = tree!({"ExtensionIndex": 2});
-    inspect::set(&mut extended, extensions, tree!([index])).unwrap();
-    let error = written(&extended).unwrap_err().to_string();
-    assert!(
-        error.contains("write the \"criticality\" of ExtensionIndex"),
-        "{error}"
+    for (criticality, shown) in [("ignore", None), ("reject", Some("reject"))] {
+        let mut other = extended.clone();
+        let of_index = format!("{extensions}/0/criticality");
+        inspect::set(&mut other, &of_index, tree!(criticality)).unwrap();
+        let tree = TOYPDU::from_tree(&other).unwrap().to_tree();
+        let shown: Vec<Value> = shown.into_iter().map(Value::from).collect();
+        assert_eq!(select(&tree, &of_index), shown);
+    }
+    // One that the extension set does not have says its own.
+    let name = tree!({"NodeName": "node-1"});
+    inspect::set(&mut extended, extensions, tree!([name])).unwrap();
+    assert_eq!(
+        written(&extended).unwrap_err().to_string(),
+        "TransferItem has no extension NodeName: write its \
+         \"criticality\" to send it"
     );
     // An IE that a value holds alone has the criticality of its object set, and goes by
     // its name after the member that holds it.
@@ -1783,12 +1793,12 @@ fn an_ie_of_an_extension_has_the_type_of_what_it_extends() {
             {"Areas": areas()},
             {"Items": [{"Item": {
                 "item-ID": 1,
-                "iE-Extensions": [{"ExtensionIndex": item, "criticality": "ignore"}],
+                "iE-Extensions": [{"ExtensionIndex": item}],
             }}]},
             {"TransferList": [{
                 "transfer-ID": 1,
                 "setupTransfer": {"protocolIEs": [{"Tunnel": tunnel()}]},
-                "iE-Extensions": [{"ExtensionIndex": transfer, "criticality": "ignore"}],
+                "iE-Extensions": [{"ExtensionIndex": transfer}],
             }]},
         ]})
     };

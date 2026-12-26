@@ -59,6 +59,7 @@ All notable changes to `oxirush-aper` are recorded here.
 
 ### Changed
 
+- Trees omit assigned extension criticalities and preserve explicit overrides.
 - Encoding and decoding are faster. The number of instructions for values of NGAP,
   counted on x86-64:
 

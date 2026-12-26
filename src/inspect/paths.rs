@@ -308,8 +308,7 @@ impl Protocol {
         Some(Sent { name: asn, ty, ies })
     }
 
-    // The criticality that the specification assigns to the IE `id` in a container of
-    // `shape`. The tables have none for an extension.
+    // The criticality that the specification assigns to the IE `id` in a `container`.
     pub(super) fn assigned(&self, container: Shape, id: u16) -> Option<Criticality> {
         match container {
             Shape::Ies(Some(message)) => {
@@ -321,6 +320,11 @@ impl Protocol {
                 items
                     .find(|(known, _)| *known == id)
                     .map(|(_, criticality)| *criticality)
+            }
+            Shape::Extensions(extended) | Shape::Extension(_, extended) => {
+                let mut set = self.extension_set(extended)?.iter();
+                set.find(|(known, ..)| *known == id)
+                    .map(|(_, criticality, _)| *criticality)
             }
             _ => None,
         }
@@ -821,12 +825,24 @@ impl Protocol {
                     ),
                 ));
             }
+            (None, None, _) if !extended(container).is_empty() => {
+                let extended = extended(container);
+                let mut types = self.schema.iter();
+                let ty = types.find(|ty| ty.rust == extended);
+                let extended = ty.map_or(extended, |ty| ty.name);
+                return Err(Error::new(
+                    ErrorKind::Value,
+                    format!(
+                        "{extended} has no extension {name}: write its \"criticality\" to send it"
+                    ),
+                ));
+            }
             (None, None, _) => {
                 return Err(Error::new(
                     ErrorKind::Value,
                     format!(
-                        "write the \"criticality\" of {name}: the specification has none for it \
-                         here"
+                        "write the \"criticality\" of {name}: the specification has none, or \
+                         more than one"
                     ),
                 ));
             }
