@@ -59,6 +59,7 @@ All notable changes to `oxirush-aper` are recorded here.
 
 ### Changed
 
+- **Breaking** Both `utf8_string` methods take size bounds and an extension flag. Use `0, UNBOUNDED, false` for unconstrained strings. The writer returns a `Result`.
 - Trees omit assigned extension criticalities and preserve explicit overrides.
 - Encoding and decoding are faster. The number of instructions for values of NGAP,
   counted on x86-64:

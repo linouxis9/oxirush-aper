@@ -2002,10 +2002,6 @@ impl Bindings {
                 bounds(range),
                 range.extensible
             )),
-            // A size constraint on a UTF8String is not PER-visible (X.691 §10.3.7).
-            Kind::Text {
-                of: "utf8_string", ..
-            } => unwrap("reader.utf8_string()"),
             Kind::Text { of, range } => unwrap(&format!(
                 "reader.{of}({}, {})",
                 bounds(range),
@@ -2110,9 +2106,6 @@ impl Bindings {
                 bounds(range),
                 range.extensible
             )?,
-            Kind::Text {
-                of: "utf8_string", ..
-            } => writeln!(out, "writer.utf8_string({referred});")?,
             Kind::Text { of, range } => writeln!(
                 out,
                 "writer.{of}({referred}, {}, {}){tail};",

@@ -16,6 +16,7 @@
 "NAS-PDU"
 "NodeID"
 "NodeName"
+"NodeNameUtf8"
 "Notification"
 "PrivateMessage"
 "ReleaseRequest"

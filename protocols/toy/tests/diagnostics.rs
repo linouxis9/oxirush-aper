@@ -716,3 +716,40 @@ fn the_receiver_rejects_a_message_or_goes_on_by_the_criticality_of_each_deviatio
     assert_eq!(answer::<Toy>(&[]), None);
     Ok(())
 }
+
+#[test]
+fn utf8_sizes_count_characters_without_changing_the_wire_format() -> Result<(), Error> {
+    for count in [0, 1, 150, 151] {
+        let text = "é".repeat(count);
+        let value = NodeNameUtf8(text.as_str().into());
+        let octets = aper::encode(&value)?;
+        let mut expected = match count {
+            0 => vec![0],
+            1 => vec![2],
+            150 => vec![0x81, 0x2c],
+            151 => vec![0x81, 0x2e],
+            _ => unreachable!(),
+        };
+        expected.extend_from_slice(text.as_bytes());
+        assert_eq!(octets, expected);
+        assert_eq!(aper::decode_strict::<NodeNameUtf8>(&octets)?, value);
+        let in_root = (1..=150).contains(&count);
+        assert_eq!(aper::encode_strict(&value).is_ok(), in_root, "{count}");
+        let pdu = build_toy!(SetupResponse, NodeNameUtf8(value))?;
+        let deviations = pdu.check()?;
+        if in_root {
+            assert_eq!(deviations, []);
+        } else {
+            assert!(matches!(
+                deviations[..],
+                [Deviation::OutsideRoot {
+                    id: 48,
+                    criticality: Criticality::Ignore,
+                    ..
+                }]
+            ));
+            assert_eq!(deviations[0].cause(), None);
+        }
+    }
+    Ok(())
+}

@@ -594,7 +594,7 @@ pub fn __deviating<'a, T: Decode<'a> + Encode>(
 ) -> Result<(Option<Error>, Faults), Error> {
     let reader = Reader::noting_lists(octets, lists);
     let (value, faults, later) = crate::decode_noting::<T>(octets, reader)?;
-    // Only a value that was read in the extension form is outside a root.
+    // A UTF8String can exceed its root without an extension bit.
     let outside = match later {
         true => crate::encode_strict(&value).err(),
         false => None,

@@ -23,6 +23,7 @@ IMPORTS
 	NAS-PDU,
 	NodeID,
 	NodeName,
+	NodeNameUtf8,
 	ResetType,
 	SecurityContext,
 	SecurityKey,
@@ -55,6 +56,7 @@ FROM TOY-Containers
 	id-NAS-PDU,
 	id-NodeID,
 	id-NodeName,
+	id-NodeNameUtf8,
 	id-ResetType,
 	id-SecurityContext,
 	id-SecurityKey,
@@ -96,7 +98,8 @@ SetupResponseIEs TOY-PROTOCOL-IES ::= {
 	{ ID id-NodeName			CRITICALITY ignore	TYPE NodeName				PRESENCE optional	}|
 	{ ID id-SecurityContext		CRITICALITY reject	TYPE SecurityContext		PRESENCE conditional	}|
 	{ ID id-SetupTransfer		CRITICALITY ignore	TYPE OCTET STRING (CONTAINING SetupTransfer)	PRESENCE optional	}|
-	{ ID id-CriticalityDiagnostics	CRITICALITY ignore	TYPE CriticalityDiagnostics	PRESENCE optional	},
+	{ ID id-CriticalityDiagnostics	CRITICALITY ignore	TYPE CriticalityDiagnostics	PRESENCE optional	}|
+	{ ID id-NodeNameUtf8		CRITICALITY ignore	TYPE NodeNameUtf8				PRESENCE optional	},
 	...
 }
 

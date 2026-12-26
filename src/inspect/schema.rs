@@ -392,8 +392,7 @@ pub(crate) fn read_field(
             let text = match of {
                 Text::Printable => reader.printable_string(lower, upper, extensible)?,
                 Text::Visible => reader.visible_string(lower, upper, extensible)?,
-                // A size constraint on a UTF8String is not PER-visible (X.691 §10.3.7).
-                Text::Utf8 => reader.utf8_string()?,
+                Text::Utf8 => reader.utf8_string(lower, upper, extensible)?,
             };
             utils::text(text.into_owned())
         }
@@ -754,10 +753,7 @@ impl Walk<'_, '_> {
                 let written = match of {
                     Text::Printable => self.writer.printable_string(text, lower, upper, extensible),
                     Text::Visible => self.writer.visible_string(text, lower, upper, extensible),
-                    Text::Utf8 => {
-                        self.writer.utf8_string(text);
-                        Ok(())
-                    }
+                    Text::Utf8 => self.writer.utf8_string(text, lower, upper, extensible),
                 };
                 self.wrote(written);
             }

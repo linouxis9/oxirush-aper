@@ -873,10 +873,19 @@ fn a_character_string_is_its_characters_in_eight_bits() {
 
     // §30.6: a UTF8String is its octets after their length, whatever its size
     // constraint.
-    let octets = written(|w| w.utf8_string("né"));
+    let octets = written(|w| w.utf8_string("né", 0, UNBOUNDED, false).unwrap());
     assert_eq!(octets, [3, b'n', 0xc3, 0xa9]);
-    assert_eq!(Reader::new(&octets).utf8_string().unwrap(), "né");
-    assert!(Reader::new(&[1, 0xc3]).utf8_string().is_err());
+    assert_eq!(
+        Reader::new(&octets)
+            .utf8_string(0, UNBOUNDED, false)
+            .unwrap(),
+        "né"
+    );
+    assert!(
+        Reader::new(&[1, 0xc3])
+            .utf8_string(0, UNBOUNDED, false)
+            .is_err()
+    );
 }
 
 #[test]
@@ -1058,7 +1067,11 @@ fn a_reader_stops_at_the_end_of_the_octets() {
             .printable_string(1, 150, true)
             .is_err()
     );
-    assert!(Reader::new(&[5, 1]).utf8_string().is_err());
+    assert!(
+        Reader::new(&[5, 1])
+            .utf8_string(0, UNBOUNDED, false)
+            .is_err()
+    );
     assert!(Reader::new(&[0b0000_0011]).skip_additions().is_err());
 
     // Bits near the end, and across it: every count from every position of a few
@@ -1614,4 +1627,35 @@ fn an_argument_that_is_not_possible_is_an_error() {
         "the value does not encode: the type has no index 9"
     );
     assert!(octets.is_empty());
+}
+
+#[test]
+fn utf8_bounds_use_character_counts_for_fixed_and_extensible_sizes() {
+    let utf8 = "é🎲";
+    let mut octets = Vec::new();
+    Writer::new(&mut octets)
+        .utf8_string(utf8, 2, 2, false)
+        .unwrap();
+    assert_eq!(octets[0], 6);
+    assert_eq!(Reader::new(&octets).utf8_string(2, 2, false).unwrap(), utf8);
+    assert!(Reader::new(&octets).utf8_string(1, 1, false).is_err());
+    let mut rejected = Vec::new();
+    assert!(
+        Writer::new(&mut rejected)
+            .utf8_string(utf8, 1, 1, false)
+            .is_err()
+    );
+    assert!(
+        Writer::strict(&mut rejected)
+            .utf8_string(utf8, 1, 1, true)
+            .is_err()
+    );
+    assert!(rejected.is_empty());
+    assert_eq!(
+        Reader::new(&octets)
+            .utf8_string(3, 1, true)
+            .unwrap_err()
+            .kind(),
+        oxirush_aper::ErrorKind::Argument
+    );
 }

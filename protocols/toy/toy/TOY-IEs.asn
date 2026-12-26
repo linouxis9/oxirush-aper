@@ -293,6 +293,8 @@ NodeID-ExtIEs TOY-PROTOCOL-IES ::= {
 
 NodeName ::= PrintableString (SIZE(1..150, ...))
 
+NodeNameUtf8 ::= UTF8String (SIZE(1..150, ...))
+
 PLMNIdentity ::= OCTET STRING (SIZE(3))
 
 -- A number of one octet, in its readable form.

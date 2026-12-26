@@ -58,5 +58,6 @@ id-ResetType								ProtocolIE-ID ::= 44
 id-ConnectionListResAck						ProtocolIE-ID ::= 45
 id-ConnectionItem							ProtocolIE-ID ::= 46
 id-Target									ProtocolIE-ID ::= 47
+id-NodeNameUtf8								ProtocolIE-ID ::= 48
 
 END

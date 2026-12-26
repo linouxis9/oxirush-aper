@@ -225,6 +225,7 @@ pub mod toy_constants {
     pub const ID_NAS_PDU: ProtocolIEID = ProtocolIEID(30);
     pub const ID_NODE_ID: ProtocolIEID = ProtocolIEID(32);
     pub const ID_NODE_NAME: ProtocolIEID = ProtocolIEID(20);
+    pub const ID_NODE_NAME_UTF8: ProtocolIEID = ProtocolIEID(48);
     pub const ID_NOTIFICATION: ProcedureCode = ProcedureCode(5);
     pub const ID_PRIVATE_MESSAGE: ProcedureCode = ProcedureCode(4);
     pub const ID_RELEASE: ProcedureCode = ProcedureCode(2);
@@ -2383,6 +2384,54 @@ pub mod toy_ies {
             Ok(())
         }
     }
+    /// `NodeNameUtf8 ::= UTF8String (SIZE (1..150, ...))`.
+    #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+    pub struct NodeNameUtf8<'a>(pub Cow<'a, str>);
+    impl<'a> From<NodeNameUtf8<'a>> for Cow<'a, str> {
+        #[inline]
+        fn from(value: NodeNameUtf8<'a>) -> Self {
+            value.0
+        }
+    }
+    impl<'a> NodeNameUtf8<'a> {
+        /// Copies the octets that the value borrows, so that you can keep it: a `NodeNameUtf8<'static>`.
+        #[doc(alias("to_owned", "owned", "keep"))]
+        #[inline]
+        pub fn into_owned(self) -> NodeNameUtf8<'static> {
+            NodeNameUtf8(Cow::Owned(self.0.into_owned()))
+        }
+    }
+    impl<'a> From<Cow<'a, str>> for NodeNameUtf8<'a> {
+        fn from(value: Cow<'a, str>) -> Self {
+            Self(value)
+        }
+    }
+    impl<'a> From<&'a str> for NodeNameUtf8<'a> {
+        fn from(value: &'a str) -> Self {
+            Self(Cow::Borrowed(value))
+        }
+    }
+    impl<'a> From<alloc::string::String> for NodeNameUtf8<'a> {
+        fn from(value: alloc::string::String) -> Self {
+            Self(Cow::Owned(value))
+        }
+    }
+    impl AsnType for NodeNameUtf8<'_> {
+        const NAME: &'static str = "NodeNameUtf8";
+    }
+    impl<'a> Decode<'a> for NodeNameUtf8<'a> {
+        #[inline]
+        fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
+            Ok(Self(reader.utf8_string(1, 150, true)?))
+        }
+    }
+    impl Encode for NodeNameUtf8<'_> {
+        #[inline]
+        fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
+            writer.utf8_string(&self.0, 1, 150, true)?;
+            Ok(())
+        }
+    }
     /// The MCC and the MNC, as `208-93`. Octets that are no PLMN identity print in hexadecimal.
     impl core::fmt::Display for PLMNIdentity {
         fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
@@ -3927,6 +3976,7 @@ pub mod toy_pdu_contents {
     /// | [`SecurityContext`](crate::ie::SecurityContext) | [`SecurityContext`] | conditional | reject |
     /// | [`SetupTransfer`](crate::ie::SetupTransfer) | [`SetupTransfer`], in octets | optional | ignore |
     /// | [`CriticalityDiagnostics`](crate::ie::CriticalityDiagnostics) | [`CriticalityDiagnostics`] | optional | ignore |
+    /// | [`NodeNameUtf8`](crate::ie::NodeNameUtf8) | [`NodeNameUtf8`] | optional | ignore |
     #[derive(Debug, Clone, PartialEq, Eq, Hash)]
     pub struct SetupResponse<'a> {
         pub protocol_ies: ProtocolIEContainer<'a>,

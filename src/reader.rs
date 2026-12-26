@@ -1187,14 +1187,29 @@ impl<'a> Reader<'a> {
         self.known_multiplier(lower, upper, extensible, Alphabet::Visible)
     }
 
-    /// Reads a UTF8String.
+    /// Reads a UTF8String with bounds in characters.
     ///
-    /// It takes no size, because PER does not encode the size constraint of a
-    /// UTF8String.
-    pub fn utf8_string(&mut self) -> Result<Cow<'a, str>, Error> {
+    /// The encoded length counts octets. An extensible constraint has no
+    /// extension bit for this type (X.691 §10.3.7).
+    ///
+    /// # Errors
+    ///
+    /// The octets are invalid UTF-8 or the size violates a fixed constraint.
+    pub fn utf8_string(
+        &mut self,
+        lower: usize,
+        upper: usize,
+        extensible: bool,
+    ) -> Result<Cow<'a, str>, Error> {
+        check_bounds(lower, upper)?;
         let octets = self.octets_in_fragments()?;
-        // `text` checks UTF-8 for every type.
-        text(octets, |_| true, "UTF8String")
+        let value = text(octets, |_| true, "UTF8String")?;
+        if !extensible {
+            check_size(value.chars().count(), lower, upper)?;
+        } else if self.notes.is_some() && !(lower..=upper).contains(&value.chars().count()) {
+            self.note_later();
+        }
+        Ok(value)
     }
 
     fn known_multiplier(

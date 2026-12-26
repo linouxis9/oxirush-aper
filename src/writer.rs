@@ -841,12 +841,33 @@ impl<'a> Writer<'a> {
         self.known_multiplier(text, lower, upper, extensible, Alphabet::Visible)
     }
 
-    /// Writes a UTF8String.
+    /// Writes a UTF8String with bounds in characters.
     ///
-    /// It takes no size, because PER does not encode the size constraint of a
-    /// UTF8String.
-    pub fn utf8_string(&mut self, text: &str) {
+    /// The encoded length counts octets. An extensible constraint has no
+    /// extension bit for this type (X.691 §10.3.7).
+    ///
+    /// # Errors
+    ///
+    /// The size violates a fixed constraint or lies outside the root for a
+    /// [strict writer](Self::strict).
+    pub fn utf8_string(
+        &mut self,
+        text: &str,
+        lower: usize,
+        upper: usize,
+        extensible: bool,
+    ) -> Result<(), Error> {
+        check_bounds(lower, upper)?;
+        if !extensible {
+            check_size(text.chars().count(), lower, upper)?;
+        } else if self.strict {
+            let count = text.chars().count();
+            if !(lower..=upper).contains(&count) {
+                return Err(Error::size_written_outside_root(count, lower, upper));
+            }
+        }
         self.octets_in_fragments(text.as_bytes());
+        Ok(())
     }
 
     fn known_multiplier(

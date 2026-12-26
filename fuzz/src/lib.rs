@@ -45,7 +45,7 @@ enum Field {
     BitsSized(Bits, usize, usize),
     BitString(BitString<'static>, usize, usize, bool),
     Text(bool, bool, String, usize, usize),
-    Utf8(String),
+    Utf8(String, usize, usize, bool),
     Object(ObjectIdentifier),
 }
 
@@ -160,7 +160,10 @@ fn read(reader: &mut Reader<'_>, [code, a, b]: [u8; 3]) -> Option<Field> {
             };
             Field::Text(visible, extensible, text.ok()?.into_owned(), least, most)
         }
-        17 => Field::Utf8(reader.utf8_string().ok()?.into_owned()),
+        17 => {
+            let text = reader.utf8_string(least, most, extensible).ok()?;
+            Field::Utf8(text.into_owned(), least, most, extensible)
+        }
         18 => Field::Object(reader.object_identifier().ok()?),
         19 => {
             let value = reader.unsigned_from(lower, extensible).ok()?;
@@ -220,7 +223,9 @@ fn write(writer: &mut Writer<'_>, field: &Field) {
             true => writer.visible_string(text, *lower, *upper, *extensible),
         }
         .unwrap(),
-        Field::Utf8(text) => writer.utf8_string(text),
+        Field::Utf8(text, lower, upper, extensible) => writer
+            .utf8_string(text, *lower, *upper, *extensible)
+            .unwrap(),
         Field::Object(identifier) => writer.object_identifier(identifier),
     }
 }
