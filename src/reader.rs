@@ -1015,25 +1015,41 @@ impl<'a> Reader<'a> {
 
     #[inline]
     fn octets_in_fragments(&mut self) -> Result<Octets<'a>, Error> {
+        self.read_octets(|_, _| ())
+    }
+
+    #[inline]
+    fn read_octets(
+        &mut self,
+        mut inspect: impl FnMut(&mut Self, &[u8]),
+    ) -> Result<Octets<'a>, Error> {
         let (count, more) = self.length()?;
         let first = self.octets(count)?;
+        inspect(self, first);
         if !more {
             return Ok(Octets::borrowed(first));
         }
-        self.more_fragments(first).map(Octets::owned)
+        self.more_fragments(first, inspect).map(Octets::owned)
     }
 
     #[cold]
-    fn more_fragments(&mut self, first: &[u8]) -> Result<Vec<u8>, Error> {
+    fn more_fragments(
+        &mut self,
+        first: &[u8],
+        mut inspect: impl FnMut(&mut Self, &[u8]),
+    ) -> Result<Vec<u8>, Error> {
         // Validate the second fragment before reserving room for both.
         let (mut fragment, mut more) = self.length_after(first.len())?;
         let second = self.octets(fragment)?;
+        inspect(self, second);
         let mut gathered = Vec::with_capacity(first.len() + second.len());
         gathered.extend_from_slice(first);
         gathered.extend_from_slice(second);
         while more {
             (fragment, more) = self.length_after(fragment)?;
-            gathered.extend_from_slice(self.octets(fragment)?);
+            let chunk = self.octets(fragment)?;
+            inspect(self, chunk);
+            gathered.extend_from_slice(chunk);
         }
         Ok(gathered)
     }
@@ -1310,18 +1326,22 @@ impl<'a> Reader<'a> {
 
     /// Reads an OBJECT IDENTIFIER.
     pub fn object_identifier(&mut self) -> Result<ObjectIdentifier, Error> {
-        let octets = self.octets_in_fragments()?;
-        if self.notes.is_some() {
-            // Finds arcs with a useless first octet.
-            let start = self.position() - octets.len() * 8;
+        let octets = if self.notes.is_none() {
+            self.octets_in_fragments()?
+        } else {
+            // An arc may span fragments. The bit position includes the length
+            // determinants of earlier fragments, never the lengths that follow.
             let mut first = true;
-            for (at, octet) in octets.iter().enumerate() {
-                if first && *octet == 0x80 {
-                    self.note(Fault::LongArc, start + at * 8);
+            self.read_octets(|reader, part| {
+                let start = reader.position() - part.len() * 8;
+                for (at, octet) in part.iter().enumerate() {
+                    if first && *octet == 0x80 {
+                        reader.note(Fault::LongArc, start + at * 8);
+                    }
+                    first = octet & 0x80 == 0;
                 }
-                first = octet & 0x80 == 0;
-            }
-        }
+            })?
+        };
         ObjectIdentifier::from_contents(&octets)
     }
 

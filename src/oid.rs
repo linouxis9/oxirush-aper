@@ -72,13 +72,16 @@ impl ObjectIdentifier {
     }
 
     pub(crate) fn from_contents(contents: &[u8]) -> Result<Self, Error> {
+        if contents.last().is_none_or(|last| last & 0x80 != 0) {
+            return Err(Error::decode(
+                "the octets of an object identifier end before its last arc does",
+            ));
+        }
         // The first octets hold two arcs, and every other arc has one octet at
         // least.
         let mut arcs = Vec::with_capacity(contents.len() + 1);
         let mut number: u64 = 0;
-        let mut started = false;
         for octet in contents {
-            started = true;
             number = number << 7 | u64::from(octet & 0x7f);
             // The first subidentifier combines arcs 0 and 1 (X.690 §8.19).
             let maximum = u64::from(u32::MAX) + if arcs.is_empty() { 80 } else { 0 };
@@ -97,13 +100,8 @@ impl ObjectIdentifier {
                     }
                     false => arcs.push(number as u32),
                 }
-                (number, started) = (0, false);
+                number = 0;
             }
-        }
-        if started || arcs.is_empty() {
-            return Err(Error::decode(
-                "the octets of an object identifier end before its last arc does",
-            ));
         }
         Ok(Self(arcs))
     }
@@ -185,7 +183,12 @@ mod tests {
         assert_eq!(padded.arcs(), [1, 2, 1]);
         let large = ObjectIdentifier::from_contents(&[0x2a, 0x90, 0x80, 0x80, 0x80, 0x00]);
         assert_eq!(large.unwrap_err().kind(), ErrorKind::Limit);
-        for contents in [&[][..], &[0x81]] {
+        for contents in [
+            &[][..],
+            &[0x81],
+            // A wide arc is also incomplete. Truncation is a wire error.
+            &[0x2a, 0x90, 0x80, 0x80, 0x80, 0x80],
+        ] {
             let error = ObjectIdentifier::from_contents(contents).unwrap_err();
             assert_eq!(error.kind(), ErrorKind::Decode, "{contents:02x?}");
         }
