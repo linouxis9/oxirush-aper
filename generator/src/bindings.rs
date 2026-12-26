@@ -1813,27 +1813,20 @@ impl Bindings {
                 writeln!(out, "{pattern} => Self::{name}({value}),")?;
                 continue;
             }
-            // An addition is in an open type (X.691 §23.8), whose octets are borrowed
-            // unless they came in fragments.
+            // An addition is in an open type (X.691 §23.8). One in fragments is read from a
+            // copy of its octets, and owns what it borrows from it.
             let value = self.decode(&member.kind, &|result| format!("{result}?"))?;
-            writeln!(out, "{pattern} => {{ let octets = reader.open_type()?;")?;
-            match self.borrows(&member.kind) {
-                false => writeln!(
-                    out,
-                    "let reader = &mut Reader::new(&octets); Self::{name}({value}) }}"
-                )?,
+            let owned = match self.borrows(&member.kind) {
+                false => format!("Ok(Self::{name}({value}))"),
                 true => {
                     let owned = self.owned(&member.kind, "value");
-                    writeln!(
-                        out,
-                        "match octets.as_borrowed() {{ \
-                         Some(octets) => {{ let reader = &mut Reader::new(octets); \
-                         Self::{name}({value}) }} \
-                         None => {{ let reader = &mut Reader::new(&octets); \
-                         let value = {value}; Self::{name}({owned}) }} }} }}"
-                    )?;
+                    format!("{{ let value = {value}; Ok(Self::{name}({owned})) }}")
                 }
-            }
+            };
+            writeln!(
+                out,
+                "{pattern} => reader.addition(|reader| Ok(Self::{name}({value})), |reader| {owned})?,"
+            )?;
         }
         writeln!(out, "}})")?;
         writeln!(out, "}} }}")?;

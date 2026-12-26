@@ -28,6 +28,7 @@ IMPORTS
 	SecurityKey,
 	SetupTransfer,
 	Tagged,
+	Target,
 	TransferList,
 	Tunnel,
 	UE-Core-ID,
@@ -59,6 +60,7 @@ FROM TOY-Containers
 	id-SecurityKey,
 	id-SetupTransfer,
 	id-Tagged,
+	id-Target,
 	id-TransferList,
 	id-Tunnel,
 	id-UE-Core-ID,
@@ -145,7 +147,8 @@ NotificationIEs TOY-PROTOCOL-IES ::= {
 	{ ID id-UE-IDs				CRITICALITY reject	TYPE UE-IDs					PRESENCE mandatory	}|
 	{ ID id-Cause				CRITICALITY ignore	TYPE Cause					PRESENCE optional	}|
 	{ ID id-Tagged				CRITICALITY ignore	TYPE Tagged					PRESENCE optional	}|
-	{ ID id-Connections			CRITICALITY ignore	TYPE Connections			PRESENCE optional	},
+	{ ID id-Connections			CRITICALITY ignore	TYPE Connections			PRESENCE optional	}|
+	{ ID id-Target				CRITICALITY reject	TYPE Target					PRESENCE optional	},
 	...
 }
 

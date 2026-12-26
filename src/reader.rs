@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use crate::error::check_bounds;
-use crate::protocol::__ItemSet;
+use crate::protocol::{__ItemSet, __Lists};
 use crate::{BitString, Bits, Error, Fault, Faults, ObjectIdentifier, Octets, UNBOUNDED};
 
 // The items of one fragment unit (X.691 §11.9.3.8).
@@ -69,7 +69,7 @@ struct Notes<'a> {
     // Whether a value was read that may be outside its extension root.
     later: bool,
     // Where the lists of IEs inside the value are, for a check of these IEs.
-    lists: Option<&'a mut Vec<Held>>,
+    lists: Option<&'a mut __Lists>,
 }
 
 // IEs inside a value, from the octet `at`.
@@ -77,6 +77,8 @@ struct Notes<'a> {
 pub(crate) struct Held {
     pub(crate) of: Of,
     pub(crate) at: usize,
+    // `at` is in this one of `__Lists::gathered`, or in the octets of the value.
+    pub(crate) gathered: Option<usize>,
     // How many, or `None` for a container whose number of IEs is at `at`.
     pub(crate) count: Option<usize>,
 }
@@ -152,7 +154,7 @@ impl<'a> Reader<'a> {
 
     // A reader that records the faults, and adds to `lists` where the lists of IEs are.
     #[inline]
-    pub(crate) fn noting_lists(octets: &'a [u8], lists: &'a mut Vec<Held>) -> Self {
+    pub(crate) fn noting_lists(octets: &'a [u8], lists: &'a mut __Lists) -> Self {
         let mut reader = Self::new(octets);
         reader.notes = Some(Notes {
             faults: Faults::new(),
@@ -178,7 +180,12 @@ impl<'a> Reader<'a> {
         let at = self.position().div_ceil(8);
         let lists = self.notes.as_mut().and_then(|notes| notes.lists.as_mut());
         if let Some(lists) = lists {
-            lists.push(Held { of, at, count });
+            lists.held.push(Held {
+                of,
+                at,
+                gathered: None,
+                count,
+            });
         }
     }
 
@@ -316,12 +323,18 @@ impl<'a> Reader<'a> {
     /// ```
     #[inline]
     pub fn finish(&mut self) {
+        self.end(0);
+    }
+
+    // Ends the value that started at the bit `start`.
+    #[inline]
+    fn end(&mut self, start: usize) {
         // A value without bits is encoded as one zero octet.
-        if self.position() == 0
+        if self.position() == start
             && let Some((octet, rest)) = self.rest.split_first()
         {
             if *octet != 0 {
-                self.note(Fault::Padding, 0);
+                self.note(Fault::Padding, start);
             }
             self.rest = rest;
         }
@@ -980,6 +993,64 @@ impl<'a> Reader<'a> {
         }
     }
 
+    // For the bindings: an extension addition of a CHOICE, in its open type (X.691 §23.8).
+    // `read` reads it from this reader, so the positions and the notes are those of the
+    // whole value. `gather` reads an addition in fragments, from a copy of its octets.
+    #[doc(hidden)]
+    pub fn addition<T>(
+        &mut self,
+        read: impl FnOnce(&mut Self) -> Result<T, Error>,
+        gather: impl FnOnce(&mut Reader<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let start = self.position().next_multiple_of(8);
+        let octets = self.open_type()?;
+        if octets.is_empty() {
+            self.note(Fault::EmptyOpenType, start);
+        }
+        let Some(octets) = octets.as_borrowed() else {
+            return self.gathered(start, &octets, gather);
+        };
+        // Until the addition ends, its end is the end of the reader.
+        let (length, beyond, rest) = (self.length, self.beyond, self.rest);
+        self.length -= rest.len();
+        (self.beyond, self.rest) = (0, octets);
+        let first = self.position();
+        let value = read(self);
+        self.end(first);
+        (self.length, self.beyond, self.rest) = (length, beyond, rest);
+        value
+    }
+
+    // An addition in fragments, which starts at the bit `start`. Its faults are noted
+    // there, and the lists of IEs with the octets that they are in.
+    #[cold]
+    fn gathered<T>(
+        &mut self,
+        start: usize,
+        octets: &[u8],
+        read: impl FnOnce(&mut Reader<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let mut reader = Reader::new(octets);
+        let Some(notes) = &mut self.notes else {
+            return read(&mut reader);
+        };
+        let held = notes.lists.as_ref().map_or(0, |lists| lists.held.len());
+        reader.notes = Some(Notes {
+            faults: Faults::new(),
+            later: false,
+            lists: notes.lists.as_deref_mut(),
+        });
+        let value = read(&mut reader)?;
+        reader.finish();
+        let (faults, later) = (*reader.faults(), reader.later());
+        notes.later |= later;
+        notes.faults.add_at(&faults, start);
+        if let Some(lists) = &mut notes.lists {
+            lists.gathered(held, octets);
+        }
+        Ok(value)
+    }
+
     fn skip_open_type(&mut self) -> Result<(), Error> {
         let start = self.position().next_multiple_of(8);
         let mut octets = 0;
@@ -1316,6 +1387,7 @@ fn check_size(size: usize, lower: usize, upper: usize) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::Reader;
+    use crate::Fault;
 
     /// `reader`, which notes faults too.
     fn noting(reader: Reader<'_>) -> Reader<'_> {
@@ -1338,10 +1410,34 @@ mod tests {
             .faults()
             .first()
             .map(|noted| (noted.fault, noted.bit));
-        assert_eq!(noted, Some((crate::Fault::TrailingOctets, 8)));
+        assert_eq!(noted, Some((Fault::TrailingOctets, 8)));
         let mut reader = noting(Reader::taking(&octets[..1], 1));
         assert_eq!(reader.unsigned(0, 255, false).unwrap(), 5);
         reader.finish();
         assert!(reader.faults().is_empty());
+    }
+
+    /// The reader goes on after an addition, whatever `read` does.
+    #[test]
+    fn an_addition_ends_where_its_open_type_ends() {
+        let bits = |reader: &mut Reader<'_>, count| reader.bits(count);
+        // Two octets, of which three bits are read, then one octet
+        let mut reader = Reader::noting(&[0x02, 0xa0, 0x00, 0x05]);
+        let read = reader.addition(|reader| bits(reader, 3), |reader| bits(reader, 3));
+        assert_eq!(read.unwrap(), 5);
+        let noted = reader.faults()[0];
+        assert_eq!((noted.fault, noted.bit), (Fault::TrailingOctets, 16));
+        assert_eq!(reader.position(), 24);
+        assert_eq!(reader.bits(8).unwrap(), 5);
+        // One octet, which is too few
+        let mut reader = Reader::new(&[0x01, 0xa0, 0x05]);
+        let read = reader.addition(|reader| bits(reader, 9), |reader| bits(reader, 9));
+        assert!(read.is_err());
+        assert_eq!(reader.bits(8).unwrap(), 5);
+        // None, for a value without bits
+        let mut reader = Reader::noting(&[0x00, 0x05]);
+        reader.addition(|_| Ok(()), |_| Ok(())).unwrap();
+        assert_eq!(reader.faults()[0].fault, Fault::EmptyOpenType);
+        assert_eq!(reader.bits(8).unwrap(), 5);
     }
 }

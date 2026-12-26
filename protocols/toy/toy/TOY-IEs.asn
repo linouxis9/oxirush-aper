@@ -4,8 +4,8 @@
 -- extends gives it, a value that holds a key, a list of up to 65536 items, a count
 -- that two octets do not hold, a number of an extensible range, an ENUMERATED whose
 -- order its numbers and its addition give, a type that is another ENUMERATED,
--- alternatives of the type NULL, one in a CHOICE of long bit strings, the well-known
--- types and the identifiers of a UE.
+-- alternatives of the type NULL, one in a CHOICE of long bit strings, alternatives after
+-- the extension marker of a CHOICE, the well-known types and the identifiers of a UE.
 
 TOY-IEs {
 iso (1) identified-organization (3) dod (6) internet (1) private (4) enterprise (1)
@@ -348,6 +348,21 @@ Tagged ::= SEQUENCE {
 	octet		BIT STRING (SIZE(8)),
 	maybe		BIT STRING (SIZE(8))			OPTIONAL,
 	some		BIT STRING (SIZE(1..16))
+}
+
+-- A CHOICE with types that a later version added, one of them a named single container.
+Target ::= CHOICE {
+	node				NodeID,
+	...,
+	uE-ID-pair			UE-ID-pair,
+	tunnel				Tunnel,
+	target-Extension	Target-Extension
+}
+
+Target-Extension ::= ProtocolIE-SingleContainer { {Target-ExtensionIE} }
+
+Target-ExtensionIE TOY-PROTOCOL-IES ::= {
+	{ ID id-ExtendedCause	CRITICALITY ignore	TYPE ExtendedCause	PRESENCE mandatory }
 }
 
 TransferItem ::= SEQUENCE {

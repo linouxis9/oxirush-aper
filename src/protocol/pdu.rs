@@ -460,12 +460,14 @@ fn value_checked<P: Protocol>(
                 fault: noted.fault,
                 bit: noted.bit,
             }));
-            for list in core::mem::take(&mut lists.0) {
+            let __Lists { held, gathered } = core::mem::take(lists);
+            for list in held {
+                let octets = list.gathered.map_or(octets, |index| &gathered[index]);
                 held_deviations(octets, list, (id, position), found);
             }
         }
         Some(Err(error)) => {
-            lists.0.clear();
+            *lists = __Lists::default();
             found.push(Deviation::of_undecodable(ie, named(), undecodable(error)));
         }
     }
@@ -474,7 +476,7 @@ fn value_checked<P: Protocol>(
 // Adds to `found` the deviations of the lists and extensions inside a value.
 fn held_deviations<P: Protocol>(
     octets: &[u8],
-    Held { of, at, count }: Held,
+    Held { of, at, count, .. }: Held,
     ie: (u16, usize),
     found: &mut Vec<Deviation<P>>,
 ) {
@@ -548,8 +550,26 @@ fn held_deviations<P: Protocol>(
 // The lists of single containers and the extension containers that a reader found in a
 // value.
 #[doc(hidden)]
-#[derive(Default)]
-pub struct __Lists(pub(crate) Vec<Held>);
+#[derive(Debug, Default)]
+pub struct __Lists {
+    pub(crate) held: Vec<Held>,
+    // The octets of the extension additions in fragments that hold some of them.
+    gathered: Vec<Vec<u8>>,
+}
+
+impl __Lists {
+    // The entries from the index `first` are in `octets`, an addition in fragments, unless
+    // they are in one inside it.
+    pub(crate) fn gathered(&mut self, first: usize, octets: &[u8]) {
+        let index = self.gathered.len();
+        let own = self.held.iter_mut().skip(first);
+        let mut own = own.filter(|held| held.gathered.is_none()).peekable();
+        if own.peek().is_some() {
+            own.for_each(|held| held.gathered = Some(index));
+            self.gathered.push(octets.to_vec());
+        }
+    }
+}
 
 /// Decodes `octets` as a `T`, and returns the error for a value outside the root of a
 /// constraint and the faults of the encoding.
@@ -558,7 +578,7 @@ pub fn __deviating<'a, T: Decode<'a> + Encode>(
     octets: &'a [u8],
     lists: &'a mut __Lists,
 ) -> Result<(Option<Error>, Faults), Error> {
-    let reader = Reader::noting_lists(octets, &mut lists.0);
+    let reader = Reader::noting_lists(octets, lists);
     let (value, faults, later) = crate::decode_noting::<T>(octets, reader)?;
     // Only a value that was read in the extension form is outside a root.
     let outside = match later {

@@ -177,6 +177,15 @@ impl Faults {
         self.count = self.count.saturating_add(1);
     }
 
+    // Adds the faults of a part that has octets of its own, all at `bit`.
+    pub(crate) fn add_at(&mut self, faults: &Self, bit: usize) {
+        for noted in faults.as_slice() {
+            self.push(noted.fault, bit);
+        }
+        let not_kept = faults.count - faults.as_slice().len();
+        self.count = self.count.saturating_add(not_kept);
+    }
+
     /// Returns the number of faults, including those that are not kept.
     pub const fn count(&self) -> usize {
         self.count

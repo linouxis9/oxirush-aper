@@ -233,6 +233,7 @@ pub mod toy_constants {
     pub const ID_SETUP: ProcedureCode = ProcedureCode(1);
     pub const ID_SETUP_TRANSFER: ProtocolIEID = ProtocolIEID(35);
     pub const ID_TAGGED: ProtocolIEID = ProtocolIEID(42);
+    pub const ID_TARGET: ProtocolIEID = ProtocolIEID(47);
     pub const ID_TRANSFER_KIND: ProtocolIEID = ProtocolIEID(31);
     pub const ID_TRANSFER_LIST: ProtocolIEID = ProtocolIEID(24);
     pub const ID_TUNNEL: ProtocolIEID = ProtocolIEID(29);
@@ -2192,11 +2193,10 @@ pub mod toy_ies {
             Ok(match reader.index(2, 1, true)? {
                 0 => Self::first(reader.unsigned(0, 7, false)? as u8),
                 1 => Self::second(()),
-                _ => {
-                    let octets = reader.open_type()?;
-                    let reader = &mut Reader::new(&octets);
-                    Self::third(reader.bit()?)
-                }
+                _ => reader.addition(
+                    |reader| Ok(Self::third(reader.bit()?)),
+                    |reader| Ok(Self::third(reader.bit()?)),
+                )?,
             })
         }
     }
@@ -2848,6 +2848,105 @@ pub mod toy_ies {
             Ok(())
         }
     }
+    /// `Target ::= CHOICE`, with an extension marker.
+    #[doc = " A CHOICE with types that a later version added, one of them a named single container."]
+    #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+    #[non_exhaustive]
+    pub enum Target<'a> {
+        node(NodeID),
+        uE_ID_pair(UEIDPair),
+        tunnel(Tunnel<'a>),
+        target_Extension(ProtocolIEField<'a>),
+    }
+    impl<'a> Target<'a> {
+        /// The same value, which borrows nothing and is kept as long as it is needed: a `Target<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
+        #[doc(alias("to_owned", "owned", "keep"))]
+        pub fn into_owned(self) -> Target<'static> {
+            match self {
+                Self::node(value) => Target::node(value),
+                Self::uE_ID_pair(value) => Target::uE_ID_pair(value),
+                Self::tunnel(value) => Target::tunnel(value.into_owned()),
+                Self::target_Extension(value) => Target::target_Extension(value.into_owned()),
+            }
+        }
+    }
+    impl<'a> From<NodeID> for Target<'a> {
+        fn from(value: NodeID) -> Self {
+            Self::node(value)
+        }
+    }
+    impl<'a> From<UEIDPair> for Target<'a> {
+        fn from(value: UEIDPair) -> Self {
+            Self::uE_ID_pair(value)
+        }
+    }
+    impl<'a> From<Tunnel<'a>> for Target<'a> {
+        fn from(value: Tunnel<'a>) -> Self {
+            Self::tunnel(value)
+        }
+    }
+    impl<'a> From<ProtocolIEField<'a>> for Target<'a> {
+        fn from(value: ProtocolIEField<'a>) -> Self {
+            Self::target_Extension(value)
+        }
+    }
+    impl AsnType for Target<'_> {
+        const NAME: &'static str = "Target";
+    }
+    impl<'a> Decode<'a> for Target<'a> {
+        fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
+            Ok(match reader.index(1, 3, true)? {
+                0 => Self::node(NodeID::decode(reader)?),
+                1 => reader.addition(
+                    |reader| Ok(Self::uE_ID_pair(UEIDPair::decode(reader)?)),
+                    |reader| Ok(Self::uE_ID_pair(UEIDPair::decode(reader)?)),
+                )?,
+                2 => reader.addition(
+                    |reader| Ok(Self::tunnel(Tunnel::decode(reader)?)),
+                    |reader| {
+                        let value = Tunnel::decode(reader)?;
+                        Ok(Self::tunnel(value.into_owned()))
+                    },
+                )?,
+                _ => reader.addition(
+                    |reader| Ok(Self::target_Extension(ProtocolIEField::decode(reader)?)),
+                    |reader| {
+                        let value = ProtocolIEField::decode(reader)?;
+                        Ok(Self::target_Extension(value.into_owned()))
+                    },
+                )?,
+            })
+        }
+    }
+    impl Encode for Target<'_> {
+        fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
+            match self {
+                Self::node(value) => {
+                    writer.index(0, 1, true)?;
+                    value.encode(writer)?;
+                }
+                Self::uE_ID_pair(value) => {
+                    writer.index(1, 1, true)?;
+                    let start = writer.begin_open_type();
+                    value.encode(writer)?;
+                    writer.end_open_type(start);
+                }
+                Self::tunnel(value) => {
+                    writer.index(2, 1, true)?;
+                    let start = writer.begin_open_type();
+                    value.encode(writer)?;
+                    writer.end_open_type(start);
+                }
+                Self::target_Extension(value) => {
+                    writer.index(3, 1, true)?;
+                    let start = writer.begin_open_type();
+                    value.encode(writer)?;
+                    writer.end_open_type(start);
+                }
+            }
+            Ok(())
+        }
+    }
     /// `TransferItem ::= SEQUENCE`, with an extension marker.
     #[derive(Debug, Clone, PartialEq, Eq, Hash)]
     pub struct TransferItem<'a> {
@@ -3395,6 +3494,7 @@ pub mod toy_pdu_contents {
     /// | [`Cause`](crate::ie::Cause) | [`Cause`] | optional | ignore |
     /// | [`Tagged`](crate::ie::Tagged) | [`Tagged`] | optional | ignore |
     /// | [`Connections`](crate::ie::Connections) | [`Connections`] | optional | ignore |
+    /// | [`Target`](crate::ie::Target) | [`Target`] | optional | reject |
     #[derive(Debug, Clone, PartialEq, Eq, Hash)]
     pub struct Notification<'a> {
         pub protocol_ies: ProtocolIEContainer<'a>,

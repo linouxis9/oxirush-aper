@@ -136,6 +136,7 @@ All notable changes to `oxirush-aper` are recorded here.
 
 ### Fixed
 
+- Check the values, padding and nested IEs in CHOICE extension additions.
 - `from_tree` accepts raw octets of a type from an unregistered protocol.
   Use a hex string or `{"octets": "…"}`.
 - An ENUMERATED or a CHOICE of a later version is `Deviation::OutsideRoot`, and its cause is
