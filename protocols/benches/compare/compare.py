@@ -50,7 +50,6 @@ import os
 import pathlib
 import re
 import shutil
-import statistics
 import subprocess
 import sys
 
@@ -58,6 +57,9 @@ import sys
 # directory that the script is run from, with its PDUs and, for NGAP, the program of
 # free5GC.
 HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from counters import counts, record, summary
+
 ROOT = pathlib.Path.cwd()
 OWN = ROOT / "benches" / "compare"
 OPEN5GS = "v2.8.0"
@@ -188,12 +190,7 @@ def measure(codec, operation, octets, core, perf, iterations=None):
             raise RuntimeError(f"{codec.name} {operation}: {done.stderr.strip()[-400:]}")
         stdout, stderr = done.stdout, done.stderr
         figures = json.loads(stdout.strip().splitlines()[-1])
-        counts = {}
-        for line in stderr.splitlines():
-            fields = line.split(",")
-            if len(fields) > 2 and fields[2] in ("cycles", "instructions"):
-                counts[fields[2]] = float(fields[0]) if fields[0][:1].isdigit() else None
-        return figures, counts
+        return figures, counts(stderr)
 
     # About a fifth of a second for each of the four times that a program runs the call.
     if iterations is None:
@@ -201,29 +198,8 @@ def measure(codec, operation, octets, core, perf, iterations=None):
         return max(100, int(2e8 / max(probe["ns"], 1.0)))
     result, _ = once(iterations, False)
     if perf:
-        try:
-            _, first = once(iterations, True)
-            _, second = once(2 * iterations, True)
-            # The second run makes four times the iterations more calls.
-            for name in ("cycles", "instructions"):
-                if first.get(name) is not None and second.get(name) is not None:
-                    result[name] = (second[name] - first[name]) / (4 * iterations)
-        except (RuntimeError, OSError) as error:
-            print(f"perf: {error}", file=sys.stderr)
+        record(result, iterations, lambda n: once(n, True)[1])
     return result
-
-
-def summary(runs):
-    """The median of each figure of the rounds, and the lowest and highest time."""
-    figures = {}
-    for name in runs[0]:
-        values = [run[name] for run in runs if name in run]
-        if len(set(values)) == 1:
-            figures[name] = values[0]
-        elif len(values) == len(runs) and all(isinstance(v, (int, float)) for v in values):
-            figures[name] = statistics.median(values)
-    figures["low"], figures["high"] = min(r["ns"] for r in runs), max(r["ns"] for r in runs)
-    return figures
 
 
 def apart(theirs, ours):
@@ -302,7 +278,7 @@ def tables(pdus, results, codecs):
             for key, what in (("cycles", "cycles"), ("instructions", "instructions"),
                               ("allocations", "allocations"), ("bytes", "octets allocated")):
                 rows.append([f"{operation} {what}", *(f"{figures[key]:,.0f}" if figures.get(key)
-                                                      is not None else "" for figures in of)])
+                                                      is not None else "unavailable" for figures in of)])
         rows.append(["most memory held, KiB",
                      *(f"{results[name][codec]['decode'].get('held', 0):,.0f}" for codec in ["ours", *others])])
         lines += table(["", *(NAMES[codec] for codec in ["ours", *others])], rows)
@@ -378,4 +354,5 @@ def main():
     print(text)
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -104,6 +104,7 @@ jobs:
       - run: cargo bench --manifest-path benches/Cargo.toml --no-run
       # The examples of the tools that the protocol crates run from protocols/
       - run: python3 -m doctest protocols/benches/build_cost.py
+      - run: python3 -m unittest discover -s protocols/benches
       - run: python3 -m unittest discover -s protocols/tests/wireshark
 
   # TOY, a protocol that the generator writes from the ASN.1 of protocols/toy/toy as it

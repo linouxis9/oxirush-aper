@@ -32,11 +32,13 @@ import json
 import os
 import pathlib
 import shutil
-import statistics
 import subprocess
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "protocols" / "benches"))
+from counters import counts, record, summary
+
 RASN = "rasn 0.30"
 
 
@@ -50,12 +52,7 @@ def once(program, codec, operation, value, iterations, core, perf):
                     "--clear-groups", *argv]
         argv = [*perf, "stat", "-x,", "-e", "cycles,instructions", "--", *argv]
     done = subprocess.run(argv, text=True, capture_output=True, check=True)
-    counts = {}
-    for line in done.stderr.splitlines():
-        fields = line.split(",")
-        if len(fields) > 2 and fields[2] in ("cycles", "instructions"):
-            counts[fields[2]] = float(fields[0]) if fields[0][:1].isdigit() else None
-    return json.loads(done.stdout.strip().splitlines()[-1]), counts
+    return json.loads(done.stdout.strip().splitlines()[-1]), counts(done.stderr)
 
 
 def iterations_of(program, codec, operation, value, core):
@@ -67,27 +64,7 @@ def iterations_of(program, codec, operation, value, core):
 def measure(program, codec, operation, value, iterations, core, perf):
     figures, _ = once(program, codec, operation, value, iterations, core, [])
     if perf:
-        _, first = once(program, codec, operation, value, iterations, core, perf)
-        _, second = once(program, codec, operation, value, 2 * iterations, core, perf)
-        # The second run makes four times the iterations more calls.
-        for name in ("cycles", "instructions"):
-            if first.get(name) is not None and second.get(name) is not None:
-                figures[name] = (second[name] - first[name]) / (4 * iterations)
-    return figures
-
-
-def summary(runs):
-    """The median of each figure of the rounds, and the lowest and highest time."""
-    figures = {}
-    for name in runs[0]:
-        values = [run[name] for run in runs if name in run]
-        if len(set(values)) == 1:
-            figures[name] = values[0]
-        elif len(values) == len(runs) and all(isinstance(v, (int, float)) for v in values):
-            figures[name] = statistics.median(values)
-        else:
-            figures[name] = runs[0][name]
-    figures["low"], figures["high"] = min(r["ns"] for r in runs), max(r["ns"] for r in runs)
+        record(figures, iterations, lambda n: once(program, codec, operation, value, n, core, perf)[1])
     return figures
 
 
@@ -141,7 +118,7 @@ def tables(results):
 
     def counted(figures):
         count = figures["allocations"]
-        return [*(f"{figures[key]:,.0f}" if key in figures else "" for key in ("cycles", "instructions")),
+        return [*(f"{figures[key]:,.0f}" if key in figures else "unavailable" for key in ("cycles", "instructions")),
                 f"{count} ({figures['bytes']:,} octets)" if count else "0"]
 
     lines = table(["Value (octets)", "Decoding", RASN, "Encoding", RASN],
@@ -174,6 +151,8 @@ def main():
         subprocess.run(["cargo", "build", "--release", "--manifest-path",
                         str(HERE / "Cargo.toml"), "--bin", "compare"], check=True,
                        env=dict(os.environ, CARGO_TARGET_DIR=target))
+    if not arguments.rounds:
+        return
     program = pathlib.Path(target) / "release" / "compare"
     listed = subprocess.run([str(program), "list"], text=True, capture_output=True,
                             check=True).stdout
@@ -204,4 +183,5 @@ def main():
           f"{min(loads, key=float)} to {max(loads, key=float)}.")
 
 
-main()
+if __name__ == "__main__":
+    main()
