@@ -370,7 +370,7 @@ impl Registry {
         // that it extends so.
         writeln!(
             out,
-            "oxirush_aper::__ies! {{\n    protocol {marker} {name:?};"
+            "oxirush_aper::__ies! {{\n    protocol {marker} {name:?}, bindings {module};"
         )?;
         for (id, ie) in &self.ies {
             write!(out, "    {id}")?;

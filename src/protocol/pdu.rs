@@ -249,7 +249,7 @@ pub fn holds_key<P: Protocol>(direction: Direction, code: u8) -> bool {
 ///
 /// `Decode`: the list of IEs cannot be read, for example because the octets end too
 /// early.
-/// `Limit`: a value exceeds the local decoder's range. No peer cause is inferred.
+/// `Limit`: a value exceeds the decoder's range or a container nests more than 32 levels deep.
 pub fn check<'p, X: Pdu<'p>>(pdu: &X) -> Result<Vec<Deviation<X::Protocol>>, Error> {
     checked(pdu, true)
 }
@@ -316,7 +316,7 @@ fn checked<'p, X: Pdu<'p>>(pdu: &X, values: bool) -> Result<Vec<Deviation<X::Pro
 ///
 /// `Decode`: the list of IEs cannot be read, for example because the octets end too
 /// early.
-/// `Limit`: a value exceeds the local decoder's range. No peer cause is inferred.
+/// `Limit`: a value exceeds the decoder's range or a container nests more than 32 levels deep.
 pub fn check_transfer<'a, T: Transfer<'a>>(
     octets: &[u8],
 ) -> Result<Vec<Deviation<T::Protocol>>, Error> {
@@ -413,9 +413,15 @@ fn value_deviations<P: Protocol>(
             continue;
         }
         let about = (id, criticality, position);
-        value_checked(about, ie.value(), &mut lists, compared.found, |error| {
-            __undecodable_ie::<P>(error, name, id, criticality, position)
-        })?;
+        value_checked(
+            about,
+            None,
+            0,
+            ie.value(),
+            &mut lists,
+            compared.found,
+            |error| __undecodable_ie::<P>(error, name, id, criticality, position),
+        )?;
     }
     compared.end();
     Ok(additions)
@@ -426,6 +432,8 @@ fn value_deviations<P: Protocol>(
 // decode. `lists` is empty before and after.
 fn value_checked<P: Protocol>(
     ie: (u16, Criticality, usize),
+    extended: Option<&str>,
+    depth: usize,
     octets: &[u8],
     lists: &mut __Lists,
     found: &mut Vec<Deviation<P>>,
@@ -433,8 +441,19 @@ fn value_checked<P: Protocol>(
 ) -> Result<(), Error> {
     let (id, criticality, position) = ie;
     let named = || super::name::<P>(id).unwrap_or_default();
-    match P::__decodes(id, octets, lists) {
-        None => {}
+    if depth > 32 {
+        return Err(undecodable(Error::new(
+            ErrorKind::Limit,
+            "more than 32 nested IE containers",
+        )));
+    }
+    match P::__decodes(id, extended, octets, lists) {
+        None => {
+            return Err(undecodable(Error::new(
+                ErrorKind::Limit,
+                "no decoder for this IE",
+            )));
+        }
         Some(Ok((outside, faults))) => {
             if let Some(error) = outside {
                 found.push(Deviation::OutsideRoot {
@@ -453,7 +472,7 @@ fn value_checked<P: Protocol>(
             let __Lists { held, gathered } = core::mem::take(lists);
             for list in held {
                 let octets = list.gathered.map_or(octets, |index| &gathered[index]);
-                held_deviations(octets, list, (id, position), found)?;
+                held_deviations(octets, list, (id, position), depth + 1, found)?;
             }
         }
         Some(Err(error)) => {
@@ -473,6 +492,7 @@ fn held_deviations<P: Protocol>(
     octets: &[u8],
     Held { of, at, count, .. }: Held,
     ie: (u16, usize),
+    depth: usize,
     found: &mut Vec<Deviation<P>>,
 ) -> Result<(), Error> {
     let (mut wrong, mut lists) = (Vec::new(), __Lists::default());
@@ -544,13 +564,26 @@ fn held_deviations<P: Protocol>(
                 assigned,
             });
         }
-        // The value of an extension stays octets.
-        let Of::List(list) = of else { continue };
         let value = value.octets::<P>()?;
         let item = (id, criticality, position);
-        value_checked(item, &value, &mut lists, &mut wrong, |error| {
-            item_error::<P>(list.list, Some(ie), item, Some(error))
-        })?;
+        let extended = match of {
+            Of::List(_) => None,
+            Of::Extended(owner, _) => Some(owner),
+        };
+        value_checked(
+            item,
+            extended,
+            depth,
+            &value,
+            &mut lists,
+            &mut wrong,
+            |error| match of {
+                Of::List(list) => item_error::<P>(list.list, Some(ie), item, Some(error)),
+                Of::Extended(owner, _) => {
+                    __undecodable_ie::<P>(error, owner, id, criticality, position)
+                }
+            },
+        )?;
     }
     let (id, position) = ie;
     let ie = (id, super::name::<P>(id).unwrap_or_default(), position);

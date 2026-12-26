@@ -10,7 +10,7 @@ oxirush_aper::__procedures! {
     6 Reset reject { InitiatingMessage ResetRequest "ResetRequest" [15 ignore mandatory, 44 reject mandatory]; SuccessfulOutcome ResetResponse "ResetResponse" [45 ignore optional, 16 ignore optional]; }
 }
 oxirush_aper::__ies! {
-    protocol Toy "TOY";
+    protocol Toy "TOY", bindings toy;
     10 "UE-Core-ID" crate::toy::UECoreID => UE_Core_ID;
     11 "UE-RAN-ID" crate::toy::UERANID => UE_RAN_ID;
     12 "UE-IDs" crate::toy::UEIDs => UE_IDs;

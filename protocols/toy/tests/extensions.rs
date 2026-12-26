@@ -272,3 +272,102 @@ fn extension_order_uses_only_the_first_occurrence_of_each_known_id() -> Result<(
     );
     Ok(())
 }
+
+#[test]
+fn the_extension_type_depends_on_the_enclosing_asn_type() -> Result<(), Error> {
+    let mut index = extension(EXTENSION_INDEX, Criticality::Ignore);
+    // 0x70 encodes 8 in IndexOfItem, but has a spare padding bit in IndexOfTransfer.
+    index.extension_value = Octets::owned(vec![0x70]);
+    let mut pdu = setup(vec![], vec![index.clone()])?;
+    assert_eq!(checked(&pdu)?, []);
+    let transfers = TransferList(vec![TransferItem {
+        transfer_id: 1,
+        setup_transfer: Octets::EMPTY,
+        failure_transfer: None,
+        ie_extensions: Some(ProtocolExtensionContainer(vec![index])),
+    }]);
+    pdu.put_ie::<oxirush_toy::ie::TransferList>(transfers)?;
+    let deviations = checked(&pdu)?;
+    assert_eq!(deviations.len(), 1);
+    assert!(matches!(
+        deviations[0].inner(),
+        Deviation::NotCanonical {
+            ie: Some((EXTENSION_INDEX, "ExtensionIndex", 0)),
+            fault: oxirush_toy::Fault::Padding,
+            ..
+        }
+    ));
+    assert!(deviations[0].to_string().contains("TransferItem"));
+    Ok(())
+}
+
+#[test]
+fn an_unreadable_extension_is_distinct_from_an_unknown_id_or_an_extended_value() -> Result<(), Error>
+{
+    let mut bad = extension(EXTENSION_INDEX, Criticality::Ignore);
+    bad.extension_value = Octets::owned(vec![0x80]);
+    let later = extension(48, Criticality::Ignore); // Empty UTF8String.
+    let pdu = setup(
+        vec![],
+        vec![bad, extension(UNKNOWN, Criticality::Ignore), later],
+    )?;
+    let deviations = checked(&pdu)?;
+    assert_eq!(deviations.len(), 3);
+    assert!(matches!(
+        deviations[0].inner(),
+        Deviation::UndecodableIe {
+            id: EXTENSION_INDEX,
+            position: 0,
+            ..
+        }
+    ));
+    assert!(matches!(
+        deviations[1].inner(),
+        Deviation::UnexpectedIe {
+            id: UNKNOWN,
+            position: 1,
+            ..
+        }
+    ));
+    assert!(matches!(
+        deviations[2].inner(),
+        Deviation::OutsideRoot {
+            id: 48,
+            position: 2,
+            ..
+        }
+    ));
+    assert_eq!(
+        oxirush_toy::aper::check::answer(&deviations),
+        Some((CauseProtocol::transfer_syntax_error, true)),
+    );
+    let shown = deviations[0].to_string();
+    for part in [
+        "Items",
+        "Item",
+        "ExtensionIndex",
+        "position 1",
+        "position 0",
+    ] {
+        assert!(shown.contains(part), "{shown}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_known_single_extension_of_a_choice_must_decode() -> Result<(), Error> {
+    let mut broken = single(41, Criticality::Ignore);
+    broken.value = Octets::EMPTY;
+    let cause = Cause::choice_Extensions(broken);
+    let pdu = build_toy!(ErrorIndication, Cause(cause))?;
+    let deviations = checked(&pdu)?;
+    assert!(deviations.iter().any(|deviation| matches!(
+        deviation.inner(),
+        Deviation::UndecodableIe {
+            id: 41,
+            position: 0,
+            ..
+        }
+    )));
+    Ok(())
+}

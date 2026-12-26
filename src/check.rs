@@ -216,7 +216,7 @@ pub enum Deviation<P: Diagnostics> {
         item: Box<Self>,
     },
     /// An extension of a value deviates. An extension is an IE in the `iE-Extensions` of
-    /// a SEQUENCE or in the `choice-Extensions` of a CHOICE. Its value is not decoded.
+    /// a SEQUENCE or in the `choice-Extensions` of a CHOICE. Known extensions are decoded.
     InExtensions {
         /// The name of the extended type in ASN.1.
         extended: &'static str,

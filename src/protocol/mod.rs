@@ -276,12 +276,13 @@ pub trait Protocol: Diagnostics + Copy + core::fmt::Debug + 'static {
     /// - the error of an encoding that refuses a value outside the root of a constraint
     /// - the faults of the encoding
     ///
-    /// The lists of IEs in the value are added to `lists`. Returns `None` if the IE has
-    /// no single type, and an error if the octets do not decode.
+    /// For an extension, `extended` names the type that assigns the IE its type.
+    /// Returns `None` if the registry has no matching type.
     #[doc(hidden)]
     #[allow(clippy::type_complexity)]
     fn __decodes<'a>(
         id: u16,
+        extended: Option<&str>,
         octets: &'a [u8],
         lists: &'a mut __Lists,
     ) -> Option<Result<(Option<Error>, Faults), Error>>;

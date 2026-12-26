@@ -435,7 +435,7 @@ macro_rules! __set_of {
 // The registry of a protocol calls it in its crate, whose items `crate::` names.
 #[allow(clippy::crate_in_macro_def)]
 macro_rules! __ies {
-    (protocol $protocol:ident $protocol_name:literal;
+    (protocol $protocol:ident $protocol_name:literal, bindings $bindings:ident;
     $($id:literal $($item:ident)? $name:literal $(@ $key:ident)?
         $($ie:ty $(, $contents:ty)? $(=> $own:ident)?)?
         $(where [$($extending:ty: $($extended:ident)+),+])?;
@@ -472,13 +472,19 @@ macro_rules! __ies {
         #[allow(clippy::type_complexity)]
         pub(crate) fn decodes<'a>(
             id: u16,
+            extended: Option<&str>,
             octets: &'a [u8],
             lists: &'a mut $crate::protocol::__Lists,
         ) -> Option<Result<(Option<$crate::Error>, $crate::Faults), $crate::Error>> {
-            match id {
+            match (id, extended) {
                 $($(
-                    $id => Some($crate::protocol::__deviating::<$ie>(octets, lists)),
+                    ($id, _) => Some($crate::protocol::__deviating::<$ie>(octets, lists)),
                 )?)*
+                $($($($(
+                    ($id, Some(owner)) if owner == <crate::$bindings::$extended as $crate::AsnType>::NAME => {
+                        Some($crate::protocol::__deviating::<$extending>(octets, lists))
+                    }
+                )+)+)?)*
                 _ => None,
             }
         }
@@ -693,10 +699,11 @@ macro_rules! __protocol {
             #[inline]
             fn __decodes<'a>(
                 id: u16,
+                extended: Option<&str>,
                 octets: &'a [u8],
                 lists: &'a mut $crate::protocol::__Lists,
             ) -> Option<Result<(Option<$crate::Error>, $crate::Faults), $crate::Error>> {
-                crate::registry::decodes(id, octets, lists)
+                crate::registry::decodes(id, extended, octets, lists)
             }
         }
 
