@@ -98,6 +98,10 @@ All notable changes to `oxirush-aper` are recorded here.
 - An IE that a message or a transfer does not have no longer compiles in the macros that
   build a PDU and in `Ie::field_of`. It was an error of the kind `Argument` at run time. A
   criticality before the IE writes it, as `IGNORE Name(value)`.
+- **Breaking:** `Reader` and `Writer` return an error of the kind `Argument` for an argument
+  that is not possible, such as a lower bound above the upper one or more than 64 bits. A
+  debug build panicked, and a release build read or wrote other octets. `Writer::bits()` and
+  `Writer::index()` return a `Result` for it: write `?` after the call.
 - `items::<L>()` skips an item of another IE only when its criticality is `ignore` or
   `notify`. An item of criticality `reject` is an error of the kind `UnexpectedIe`. It
   skipped each of them.

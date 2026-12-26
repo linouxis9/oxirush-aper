@@ -135,9 +135,9 @@ impl<P: Protocol> __Message<P> {
         let start = self.octets.len();
         let mut writer = Writer::new(&mut self.octets);
         writer.octets(&id.to_be_bytes());
-        writer.index(criticality as u64, 3, false);
+        let written = criticality.encode(&mut writer);
         let value_start = writer.begin_open_type();
-        match value.encode(&mut writer) {
+        match written.and_then(|()| value.encode(&mut writer)) {
             Ok(()) => {
                 writer.end_open_type(value_start);
                 self.count += 1;

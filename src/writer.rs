@@ -3,6 +3,7 @@
 use alloc::vec::Vec;
 use core::fmt;
 
+use crate::error::check_bounds;
 use crate::reader::Alphabet;
 use crate::{BitString, Bits, Error, ObjectIdentifier, UNBOUNDED};
 
@@ -32,6 +33,9 @@ const SIXTEEN_K: usize = 16384;
 /// A method fails if the value is outside its constraint. A value outside an
 /// extensible constraint is accepted, unless you created the writer with
 /// [`strict`](Self::strict).
+///
+/// An argument that is not possible, such as a lower bound above the upper one, is
+/// an error of the kind [`Argument`](crate::ErrorKind::Argument).
 pub struct Writer<'a> {
     octets: &'a mut Vec<u8>,
     // Unused bits of the last octet.
@@ -115,9 +119,21 @@ impl<'a> Writer<'a> {
 
     /// Writes the lowest `count` bits of `value`, the most significant first.
     ///
-    /// `count` is at most 64.
+    /// # Errors
+    ///
+    /// `count` is above 64.
     #[inline]
-    pub fn bits(&mut self, value: u64, count: usize) {
+    pub fn bits(&mut self, value: u64, count: usize) -> Result<(), Error> {
+        if count > 64 {
+            return Err(Error::count_of_bits(count));
+        }
+        self.word(value, count);
+        Ok(())
+    }
+
+    // The same for a `count` that is 64 at most.
+    #[inline]
+    fn word(&mut self, value: u64, count: usize) {
         debug_assert!(count <= 64);
         if count == 0 {
             return;
@@ -192,7 +208,7 @@ impl<'a> Writer<'a> {
         upper: u64,
         extensible: bool,
     ) -> Result<(), Error> {
-        debug_assert!(lower <= upper);
+        check_bounds(lower, upper)?;
         let outside = value < lower || value > upper;
         self.root(outside, extensible, || {
             (value.into(), lower.into(), Some(upper.into()))
@@ -221,7 +237,7 @@ impl<'a> Writer<'a> {
         upper: i64,
         extensible: bool,
     ) -> Result<(), Error> {
-        debug_assert!(lower <= upper);
+        check_bounds(lower, upper)?;
         let outside = value < lower || value > upper;
         self.root(outside, extensible, || {
             (value.into(), lower.into(), Some(upper.into()))
@@ -317,7 +333,7 @@ impl<'a> Writer<'a> {
     fn offset(&mut self, offset: u64, span: u64) {
         match span {
             0 => {}
-            1..=254 => self.bits(offset, 64 - span.leading_zeros() as usize),
+            1..=254 => self.word(offset, 64 - span.leading_zeros() as usize),
             255 => self.octet(offset as u8),
             256..=65535 => self.octets(&(offset as u16).to_be_bytes()),
             _ => {
@@ -331,7 +347,7 @@ impl<'a> Writer<'a> {
     // The indefinite length case (X.691 §11.5.7.4).
     fn offset_with_length(&mut self, offset: u64, length_bits: usize) {
         let length = (64 - (offset | 1).leading_zeros() as usize).div_ceil(8);
-        self.bits(length as u64 - 1, length_bits);
+        self.word(length as u64 - 1, length_bits);
         self.leading_octets(offset << (64 - 8 * length), length);
         self.free = 0;
     }
@@ -350,7 +366,7 @@ impl<'a> Writer<'a> {
     pub fn small(&mut self, value: u64) {
         if value < 64 {
             self.bit(false);
-            self.bits(value, 6);
+            self.word(value, 6);
         } else {
             self.bit(true);
             self.whole_number(value.into(), false);
@@ -413,7 +429,10 @@ impl<'a> Writer<'a> {
     /// `size` is outside its constraint.
     #[inline(always)]
     pub fn size(&mut self, size: usize, lower: usize, upper: usize) -> Result<(), Error> {
-        debug_assert!(lower <= upper && upper < 65536);
+        check_bounds(lower, upper)?;
+        if upper >= 65536 {
+            return Err(Error::upper_of_size(upper));
+        }
         if size < lower || size > upper {
             return Err(Error::size_written_outside(size, lower, Some(upper)));
         }
@@ -443,15 +462,25 @@ impl<'a> Writer<'a> {
     ///
     /// // ENUMERATED { a, b, c, ... }: the extension bit, then c in two bits
     /// let mut octets = Vec::new();
-    /// Writer::new(&mut octets).index(2, 3, true);
+    /// Writer::new(&mut octets).index(2, 3, true)?;
     /// assert_eq!(octets, [0x40]);
     /// assert_eq!(Reader::new(&octets).index(3, 0, true)?, 2);
     /// # Ok::<(), oxirush_aper::Error>(())
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// The type has no value with this index: `index` is not below `root`, and
+    /// `extensible` is `false`.
     #[inline(always)]
-    pub fn index(&mut self, index: u64, root: u64, extensible: bool) {
-        debug_assert!(root > 0 && (extensible || index < root));
+    pub fn index(&mut self, index: u64, root: u64, extensible: bool) -> Result<(), Error> {
+        if root == 0 {
+            return Err(Error::empty_root());
+        }
         let addition = index >= root;
+        if addition && !extensible {
+            return Err(no_index(index));
+        }
         if extensible {
             self.bit(addition);
         }
@@ -459,6 +488,7 @@ impl<'a> Writer<'a> {
             false => self.offset(index, root - 1),
             true => self.small(index - root),
         }
+        Ok(())
     }
 
     /// Writes which extensions of a SEQUENCE are present.
@@ -495,8 +525,8 @@ impl<'a> Writer<'a> {
                     return Err(none());
                 }
                 // A bit of 0 for the short form, then the length in six bits.
-                self.bits(count as u64 - 1, 7);
-                self.bits(bitmap, count);
+                self.word(count as u64 - 1, 7);
+                self.word(bitmap, count);
             }
             _ if !present.contains(&true) => return Err(none()),
             _ => {
@@ -522,7 +552,7 @@ impl<'a> Writer<'a> {
         let word = octets
             .iter()
             .fold(0, |word, octet| word << 8 | u64::from(*octet));
-        self.bits(word >> (octets.len() * 8 - count), count);
+        self.word(word >> (octets.len() * 8 - count), count);
     }
 
     /// Writes an OCTET STRING of exactly `N` octets.
@@ -548,6 +578,7 @@ impl<'a> Writer<'a> {
         upper: usize,
         extensible: bool,
     ) -> Result<(), Error> {
+        check_bounds(lower, upper)?;
         if extensible && self.outside_root(octets.len(), lower, upper)? {
             self.octets_in_fragments(octets);
             return Ok(());
@@ -691,7 +722,9 @@ impl<'a> Writer<'a> {
     /// The size is outside its constraint.
     #[inline]
     pub fn bits_sized(&mut self, bits: Bits, lower: usize, upper: usize) -> Result<(), Error> {
-        debug_assert!(lower <= upper && upper <= 64);
+        if upper > 64 {
+            return Err(Error::upper_of_bits(upper));
+        }
         let size = bits.len();
         self.size(size, lower, upper)?;
         if size == 0 {
@@ -700,7 +733,7 @@ impl<'a> Writer<'a> {
         if lower != upper || size > 16 {
             self.align();
         }
-        self.bits(bits.value(), size);
+        self.word(bits.value(), size);
         Ok(())
     }
 
@@ -718,6 +751,7 @@ impl<'a> Writer<'a> {
         upper: usize,
         extensible: bool,
     ) -> Result<(), Error> {
+        check_bounds(lower, upper)?;
         let size = bits.len();
         if extensible && self.outside_root(size, lower, upper)? {
             self.bit_string_in_fragments(bits);
@@ -803,6 +837,7 @@ impl<'a> Writer<'a> {
         extensible: bool,
         alphabet: Alphabet,
     ) -> Result<(), Error> {
+        check_bounds(lower, upper)?;
         let octets = text.as_bytes();
         if let Some(at) = alphabet.first_outside(octets) {
             return Err(no_character(text, at, alphabet));
@@ -845,8 +880,14 @@ fn check_size(size: usize, lower: usize, upper: usize) -> Result<(), Error> {
     if (lower..=upper).contains(&size) {
         return Ok(());
     }
+    check_bounds(lower, upper)?;
     let upper = (upper != UNBOUNDED).then_some(upper);
     Err(Error::size_written_outside(size, lower, upper))
+}
+
+#[cold]
+fn no_index(index: u64) -> Error {
+    Error::encode(alloc::format!("the type has no index {index}"))
 }
 
 // `at` is the first octet that is no character of the alphabet. The octets before

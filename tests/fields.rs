@@ -81,7 +81,7 @@ fn a_constrained_whole_number_has_the_four_forms_of_11_5_7() {
     );
     // When the length starts with the two last bits of an octet: 00 00000000.
     let octets = written(|w| {
-        w.bits(0b111111, 6);
+        w.bits(0b111111, 6).unwrap();
         w.unsigned(256, 256, 1234567, false).unwrap();
     });
     assert_eq!(octets, [0b1111_1100, 0x00]);
@@ -562,7 +562,7 @@ fn a_length_determinant_has_the_forms_of_11_9() {
 #[test]
 fn an_enumerated_and_a_choice_are_an_index() {
     // §14.2: three values are a constrained whole number of (0..2).
-    assert_eq!(written(|w| w.index(2, 3, false)), [0b1000_0000]);
+    assert_eq!(written(|w| w.index(2, 3, false).unwrap()), [0b1000_0000]);
     assert_eq!(Reader::new(&[0b1000_0000]).index(3, 0, false).unwrap(), 2);
     // Two bits hold an index that no value has.
     let error = Reader::new(&[0b1100_0000]).index(3, 0, false).unwrap_err();
@@ -572,9 +572,9 @@ fn an_enumerated_and_a_choice_are_an_index() {
     );
     // §14.3: with an extension marker a bit comes first, and an addition is a
     // normally small number.
-    assert_eq!(written(|w| w.index(2, 3, true)), [0b0100_0000]);
-    assert_eq!(written(|w| w.index(3, 3, true)), [0b1000_0000]);
-    assert_eq!(written(|w| w.index(5, 3, true)), [0b1000_0010]);
+    assert_eq!(written(|w| w.index(2, 3, true).unwrap()), [0b0100_0000]);
+    assert_eq!(written(|w| w.index(3, 3, true).unwrap()), [0b1000_0000]);
+    assert_eq!(written(|w| w.index(5, 3, true).unwrap()), [0b1000_0010]);
     assert_eq!(Reader::new(&[0b1000_0010]).index(3, 4, true).unwrap(), 5);
     // An addition that this version does not have.
     let error = Reader::new(&[0b1000_0010]).index(3, 2, true).unwrap_err();
@@ -583,7 +583,7 @@ fn an_enumerated_and_a_choice_are_an_index() {
         "the octets do not decode: the type has no index 2 after its extension marker"
     );
     // §23.4: a CHOICE of one alternative has no index.
-    assert!(written(|w| w.index(0, 1, false)).is_empty());
+    assert!(written(|w| w.index(0, 1, false).unwrap()).is_empty());
     assert_eq!(Reader::new(&[]).index(1, 0, false).unwrap(), 0);
     let error = Reader::new(&[0b1100_0000]).index(3, 0, false).unwrap_err();
     assert_eq!(
@@ -1008,7 +1008,7 @@ fn an_open_type_is_written_into_the_octets_that_hold_it() {
     // A value that ends within an octet is padded to it.
     let octets = written(|w| {
         let start = w.begin_open_type();
-        w.bits(0b101, 3);
+        w.bits(0b101, 3).unwrap();
         w.end_open_type(start);
         w.bit(true);
     });
@@ -1111,7 +1111,7 @@ fn a_writer_writes_bits_as_a_reader_reads_them() {
             .collect();
         let octets = written(|w| {
             for (value, count) in &fields {
-                w.bits(*value, *count);
+                w.bits(*value, *count).unwrap();
             }
         });
         let total: usize = fields.iter().map(|(_, count)| count).sum();
@@ -1489,4 +1489,129 @@ fn additions_of_which_none_is_present_are_refused_whatever_their_number() {
         );
         assert!(octets.is_empty());
     }
+}
+
+/// A constraint that no type has is an error of the caller, whatever the octets and the
+/// value are, and nothing is written.
+#[test]
+fn an_argument_that_is_not_possible_is_an_error() {
+    // The extension bit is not set, then set.
+    for octets in [&[0u8; 16][..], &[0x80, 0x01, 0x05, 0, 0, 0, 0, 0]] {
+        let reader = || Reader::new(octets);
+        for (error, expected) in [
+            (
+                reader().bits(65).unwrap_err(),
+                "a u64 holds 64 bits, not 65",
+            ),
+            (
+                reader().unsigned(5, 1, true).unwrap_err(),
+                "the lower bound 5 is above the upper bound 1",
+            ),
+            (
+                reader().signed(5, -1, true).unwrap_err(),
+                "the lower bound 5 is above the upper bound -1",
+            ),
+            (
+                reader().size(5, 1).unwrap_err(),
+                "the lower bound 5 is above the upper bound 1",
+            ),
+            (
+                reader().size(0, 65536).unwrap_err(),
+                "size() takes an upper bound below 65536, not 65536: use length()",
+            ),
+            (
+                reader().bits_sized(0, 65).unwrap_err(),
+                "Bits holds 64 bits at most, not 65: use bit_string()",
+            ),
+            (
+                reader().bits_sized(5, 1).unwrap_err(),
+                "the lower bound 5 is above the upper bound 1",
+            ),
+            (
+                reader().index(0, 1, true).unwrap_err(),
+                "the root of a type has one value at least",
+            ),
+            (
+                reader().octet_string(5, 1, true).unwrap_err(),
+                "the lower bound 5 is above the upper bound 1",
+            ),
+            (
+                reader().bit_string(70000, 65536, true).unwrap_err(),
+                "the lower bound 70000 is above the upper bound 65536",
+            ),
+            (
+                reader().visible_string(5, 1, true).unwrap_err(),
+                "the lower bound 5 is above the upper bound 1",
+            ),
+            (
+                Reader::check_size(3, 5, 1).unwrap_err(),
+                "the lower bound 5 is above the upper bound 1",
+            ),
+        ] {
+            assert_eq!(error.kind(), ErrorKind::Argument, "{error}");
+            assert_eq!(error.to_string(), expected);
+        }
+    }
+    type Write = fn(&mut Writer<'_>) -> Result<(), Error>;
+    let writes: [(Write, &str); 12] = [
+        (|w| w.bits(0, 65), "a u64 holds 64 bits, not 65"),
+        (
+            |w| w.unsigned(5, 5, 1, true),
+            "the lower bound 5 is above the upper bound 1",
+        ),
+        (
+            |w| w.signed(5, 5, -1, true),
+            "the lower bound 5 is above the upper bound -1",
+        ),
+        (
+            |w| w.size(5, 5, 1),
+            "the lower bound 5 is above the upper bound 1",
+        ),
+        (
+            |w| w.size(5, 0, 65536),
+            "size() takes an upper bound below 65536, not 65536: use length()",
+        ),
+        (
+            |w| w.bits_sized(Bits::EMPTY, 0, 65),
+            "Bits holds 64 bits at most, not 65: use bit_string()",
+        ),
+        (
+            |w| w.index(0, 0, true),
+            "the root of a type has one value at least",
+        ),
+        (
+            |w| w.octet_string(&[1], 5, 1, true),
+            "the lower bound 5 is above the upper bound 1",
+        ),
+        (
+            |w| w.bit_string(&BitString::default(), 5, 1, true),
+            "the lower bound 5 is above the upper bound 1",
+        ),
+        (
+            |w| w.visible_string("a", 5, 1, true),
+            "the lower bound 5 is above the upper bound 1",
+        ),
+        (
+            |w| w.printable_string("a", 5, 1, false),
+            "the lower bound 5 is above the upper bound 1",
+        ),
+        (
+            |_| Writer::check_size(3, 5, 1),
+            "the lower bound 5 is above the upper bound 1",
+        ),
+    ];
+    let mut octets = Vec::new();
+    for (write, expected) in writes {
+        let error = write(&mut Writer::new(&mut octets)).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Argument, "{error}");
+        assert_eq!(error.to_string(), expected);
+    }
+    // An index that the type does not have is a wrong value.
+    let error = Writer::new(&mut octets).index(9, 3, false).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Encode);
+    assert_eq!(
+        error.to_string(),
+        "the value does not encode: the type has no index 9"
+    );
+    assert!(octets.is_empty());
 }

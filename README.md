@@ -24,7 +24,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     writer.unsigned(200, 0, 255, true)?;
     // index(index, values of the root, extensible): the fourth value of an
     // ENUMERATED with 6 root values and an extension marker
-    writer.index(3, 6, true);
+    writer.index(3, 6, true)?;
     // size(count, lower, upper): the count of a SEQUENCE (SIZE (1..256)) OF,
     // then its items
     writer.size(2, 1, 256)?;
@@ -132,7 +132,7 @@ impl Encode for Cell<'_> {
         writer.bit(false);
         writer.bit(self.name.is_some());
         writer.unsigned(self.id.into(), 0, 4095, false)?;
-        writer.index(match self.kind { Kind::Macro => 0, Kind::Small => 1 }, 2, true);
+        writer.index(match self.kind { Kind::Macro => 0, Kind::Small => 1 }, 2, true)?;
         if let Some(name) = &self.name {
             writer.printable_string(name, 1, 150, false)?;
         }

@@ -120,8 +120,7 @@ impl<'a> Decode<'a> for Criticality {
 impl Encode for Criticality {
     #[inline]
     fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-        writer.index(*self as u64, 3, false);
-        Ok(())
+        writer.index(*self as u64, 3, false)
     }
 }
 
@@ -189,8 +188,7 @@ impl<'a> Decode<'a> for Presence {
 impl Encode for Presence {
     #[inline]
     fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-        writer.index(*self as u64, 3, false);
-        Ok(())
+        writer.index(*self as u64, 3, false)
     }
 }
 

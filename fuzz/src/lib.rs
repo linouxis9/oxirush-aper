@@ -185,7 +185,7 @@ fn read(reader: &mut Reader<'_>, [code, a, b]: [u8; 3]) -> Option<Field> {
 fn write(writer: &mut Writer<'_>, field: &Field) {
     match field {
         Field::Bit(bit) => writer.bit(*bit),
-        Field::Bits(value, count) => writer.bits(*value, *count),
+        Field::Bits(value, count) => writer.bits(*value, *count).unwrap(),
         Field::Align => writer.align(),
         Field::Unsigned(value, lower, upper, extensible) => writer
             .unsigned(*value, *lower, *upper, *extensible)
@@ -202,7 +202,9 @@ fn write(writer: &mut Writer<'_>, field: &Field) {
         Field::SignedUnbounded(value) => writer.signed_unbounded(*value),
         Field::Small(value) => writer.small(*value),
         Field::Size(size, lower, upper) => writer.size(*size, *lower, *upper).unwrap(),
-        Field::Index(index, root, _, extensible) => writer.index(*index, *root, *extensible),
+        Field::Index(index, root, _, extensible) => {
+            writer.index(*index, *root, *extensible).unwrap()
+        }
         Field::Array3(octets) => writer.octet_array(octets),
         Field::Array2(octets) => writer.octet_array(octets),
         Field::Octets(octets, lower, upper, extensible) => writer

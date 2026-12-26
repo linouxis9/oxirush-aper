@@ -32,7 +32,7 @@
 //!     // INTEGER (0..255, ...): the extension bit, then one octet, aligned
 //!     writer.unsigned(200, 0, 255, true)?;
 //!     // ENUMERATED with 6 root values and an extension marker: the fourth
-//!     writer.index(3, 6, true);
+//!     writer.index(3, 6, true)?;
 //!     // SIZE (1..256) of a SEQUENCE OF: its count, then its items
 //!     writer.size(2, 1, 256)?;
 //!     writer.unsigned(1, 0, 1, false)?;

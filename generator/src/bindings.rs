@@ -1693,7 +1693,7 @@ impl Bindings {
                 true => "0".to_string(),
                 false => present.collect::<Vec<_>>().join(" | "),
             };
-            writeln!(out, "writer.bits({present}, {bits});")?;
+            writeln!(out, "writer.bits({present}, {bits})?;")?;
         }
         // A value of a member that does not encode is an error that says the member, as
         // the reader says the one where a decoding stopped.
@@ -1818,7 +1818,7 @@ impl Bindings {
         writeln!(out, "match self {{")?;
         for (index, member) in members.iter().enumerate() {
             writeln!(out, "Self::{}(value) => {{", member.name)?;
-            writeln!(out, "writer.index({index}, {root}, {extensible});")?;
+            writeln!(out, "writer.index({index}, {root}, {extensible})?;")?;
             if member.addition {
                 writeln!(out, "let start = writer.begin_open_type();")?;
             }
@@ -1913,8 +1913,7 @@ impl Bindings {
             out,
             "fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {{"
         )?;
-        writeln!(out, "writer.index(self.index(), {root}, {extensible});")?;
-        writeln!(out, "Ok(())")?;
+        writeln!(out, "writer.index(self.index(), {root}, {extensible})")?;
         writeln!(out, "}} }}")?;
         Ok(())
     }

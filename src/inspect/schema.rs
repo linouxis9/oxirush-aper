@@ -582,7 +582,8 @@ impl Walk<'_, '_> {
                 extensible,
             } => {
                 let (index, value) = reading.alternative(value, names)?;
-                self.writer.index(index as u64, *root, *extensible);
+                let written = self.writer.index(index as u64, *root, *extensible);
+                self.wrote(written);
                 let field = &alternatives[index];
                 match index < *root as usize {
                     true => reading.within(names[index], value, |value, reading| {
@@ -604,7 +605,8 @@ impl Walk<'_, '_> {
                 extensible,
             } => {
                 let index = reading.named(value, names)?;
-                self.writer.index(index as u64, *root, *extensible);
+                let written = self.writer.index(index as u64, *root, *extensible);
+                self.wrote(written);
                 Ok(())
             }
             Kind::Alias {
@@ -662,11 +664,11 @@ impl Walk<'_, '_> {
     /// Write an OCTET STRING of one size, which is aligned when it has more than two
     /// octets (X.691 §17.6).
     fn octets(&mut self, octets: &[u8]) {
-        match octets.len() > 2 {
-            true => self.writer.octets(octets),
-            false => octets
-                .iter()
-                .for_each(|octet| self.writer.bits((*octet).into(), 8)),
+        match *octets {
+            [] => {}
+            [octet] => self.writer.octet_array(&[octet]),
+            [first, second] => self.writer.octet_array(&[first, second]),
+            _ => self.writer.octets(octets),
         }
     }
 
