@@ -15,32 +15,15 @@ use crate::{
     Criticality, Decode, Encode, Error, ErrorKind, Faults, Octets, Presence, Reader, Writer,
 };
 
-// A message, as [`read_message`] reads it.
+// A message with its protocol IEs and any faults in their envelopes.
 struct Read<T> {
-    // What the caller makes of the IEs.
-    ies: T,
-    // The faults around the values of the IEs, if the reader notes them.
+    ies: Vec<T>,
     faults: Faults,
     // The octet at which the extension additions start.
     additions: Option<usize>,
 }
 
-// The IEs of a message, in their order.
-fn message_ies<P: Protocol>(octets: &[u8], noting: bool) -> Result<Read<Vec<P::Field<'_>>>, Error> {
-    let list = |reader: &Reader<'_>, count| reader.list(count);
-    read_message::<P, _>(octets, noting, list, |list, ie| list.push(ie))
-}
-
-// Reads a message: a SEQUENCE of one container of protocol IEs, then extension
-// additions, which are skipped. `start` gets the number of IEs, and `each` each IE.
-// `noting` notes the faults around the values.
-#[inline(always)]
-fn read_message<'o, P: Protocol, T>(
-    octets: &'o [u8],
-    noting: bool,
-    start: impl FnOnce(&Reader<'o>, usize) -> T,
-    mut each: impl FnMut(&mut T, P::Field<'o>),
-) -> Result<Read<T>, Error> {
+fn message_ies<P: Protocol>(octets: &[u8], noting: bool) -> Result<Read<P::Field<'_>>, Error> {
     let mut reader = match noting {
         true => Reader::noting(octets),
         false => Reader::new(octets),
@@ -48,10 +31,10 @@ fn read_message<'o, P: Protocol, T>(
     let extended = reader.bit()?;
     let ies = (|| {
         let count = reader.size(0, 65535)?;
-        let mut ies = start(&reader, count);
+        let mut ies = reader.list(count);
         for _ in 0..count {
             // Each IE starts on an octet, as the count before it ends on one.
-            each(&mut ies, read_field(&mut reader)?);
+            ies.push(read_field(&mut reader)?);
         }
         Ok::<_, Error>(ies)
     })();
@@ -394,12 +377,11 @@ fn container_deviations<P: Protocol>(
         true => value_deviations(name, set, octets, found)?,
         false => {
             let mut compared = Compared::new(set, found);
-            let none = |_: &Reader<'_>, _| ();
-            let read = read_message::<P, _>(octets, false, none, |(), ie| {
-                compared.ie(ie.id(), ie.criticality());
+            let (_, additions) = super::read::visit(octets, |_, id, criticality, _, _| {
+                compared.ie(id, criticality);
             })?;
             compared.end();
-            read.additions
+            additions
         }
     };
     // What a later version of the type adds after the container, after the IEs.

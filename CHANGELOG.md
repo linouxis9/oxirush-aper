@@ -60,6 +60,7 @@ All notable changes to `oxirush-aper` are recorded here.
 
 ### Changed
 
+- `check_structure` skips fragmented IE values without collecting them.
 - IE readers skip unselected fragments without copying them. They assemble selected values only when needed.
 - **Breaking** Both `utf8_string` methods take size bounds and an extension flag. Use `0, UNBOUNDED, false` for unconstrained strings. The writer returns a `Result`.
 - Trees omit assigned extension criticalities and preserve explicit overrides.

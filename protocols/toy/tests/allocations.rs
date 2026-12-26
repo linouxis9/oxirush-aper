@@ -68,3 +68,20 @@ fn editing_a_small_ie_does_not_collect_or_reassemble_its_neighbours() -> Result<
     }
     Ok(())
 }
+
+#[test]
+fn checking_headers_only_does_not_collect_fragmented_values() -> Result<(), Error> {
+    for size in [127, 128, 16_381, 16_382, 16_383, 16_384, 65_535, 65_536] {
+        let pdu = build_toy!(
+            ReleaseRequest,
+            UE_Core_ID(42u64),
+            UE_RAN_ID(7u32),
+            Cause(Cause::nas(CauseNas::normal_release)),
+            NAS_PDU(vec![0x42; size]),
+        )?;
+        let (count, bytes, deviations) = allocations(|| pdu.check_structure().unwrap());
+        assert_eq!(deviations, []);
+        assert_eq!((count, bytes), (0, 0), "checking {size} octets");
+    }
+    Ok(())
+}
