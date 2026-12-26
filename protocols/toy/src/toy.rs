@@ -559,7 +559,7 @@ pub mod toy_ies {
     pub struct AreaItem {
         pub tac: TAC,
         pub broadcast_plmns: BroadcastPLMNs,
-        pub ie_extensions: Option<ProtocolExtensionContainer<'static>>,
+        pub ie_extension: Option<ProtocolExtensionContainer<'static>>,
     }
     impl AsnType for AreaItem {
         const NAME: &'static str = "AreaItem";
@@ -570,11 +570,11 @@ pub mod toy_ies {
             let tac = TAC::decode(reader).map_err(in_field("tac"))?;
             let broadcast_plmns =
                 BroadcastPLMNs::decode(reader).map_err(in_field("broadcast_plmns"))?;
-            let ie_extensions = if present & 1 != 0 {
+            let ie_extension = if present & 1 != 0 {
                 Some({
                     reader.extension_container(Self::NAME, &[]);
                     (ProtocolExtensionContainer::decode(reader)
-                        .map_err(in_field("ie_extensions"))?)
+                        .map_err(in_field("ie_extension"))?)
                     .into_owned()
                 })
             } else {
@@ -586,19 +586,19 @@ pub mod toy_ies {
             Ok(Self {
                 tac,
                 broadcast_plmns,
-                ie_extensions,
+                ie_extension,
             })
         }
     }
     impl Encode for AreaItem {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.bits(u64::from(self.ie_extensions.is_some()), 2)?;
+            writer.bits(u64::from(self.ie_extension.is_some()), 2)?;
             self.tac.encode(writer).map_err(in_field("tac"))?;
             self.broadcast_plmns
                 .encode(writer)
                 .map_err(in_field("broadcast_plmns"))?;
-            if let Some(value) = &self.ie_extensions {
-                value.encode(writer).map_err(in_field("ie_extensions"))?;
+            if let Some(value) = &self.ie_extension {
+                value.encode(writer).map_err(in_field("ie_extension"))?;
             }
             Ok(())
         }
@@ -2279,7 +2279,7 @@ pub mod toy_ies {
         macro_NodeID(Bits),
         home_NodeID(Bits),
         unassigned(()),
-        choice_Extensions(ProtocolIEField<'static>),
+        choice_extension(ProtocolIEField<'static>),
     }
     impl From<()> for NodeID {
         fn from(value: ()) -> Self {
@@ -2288,7 +2288,7 @@ pub mod toy_ies {
     }
     impl From<ProtocolIEField<'static>> for NodeID {
         fn from(value: ProtocolIEField<'static>) -> Self {
-            Self::choice_Extensions(value)
+            Self::choice_extension(value)
         }
     }
     impl AsnType for NodeID {
@@ -2301,7 +2301,7 @@ pub mod toy_ies {
                 0 => Self::macro_NodeID(reader.bits_sized(20, 20)?),
                 1 => Self::home_NodeID(reader.bits_sized(28, 28)?),
                 2 => Self::unassigned(()),
-                _ => Self::choice_Extensions({
+                _ => Self::choice_extension({
                     reader.choice_extension(Self::NAME, &[]);
                     (ProtocolIEField::decode(reader)?).into_owned()
                 }),
@@ -2323,7 +2323,7 @@ pub mod toy_ies {
                 Self::unassigned(value) => {
                     writer.index(2, 4, false)?;
                 }
-                Self::choice_Extensions(value) => {
+                Self::choice_extension(value) => {
                     writer.index(3, 4, false)?;
                     value.encode(writer)?;
                 }
@@ -2856,7 +2856,7 @@ pub mod toy_ies {
         node(NodeID),
         uE_ID_pair(UEIDPair),
         tunnel(Tunnel<'a>),
-        target_Extension(ProtocolIEField<'a>),
+        target_Extension(ProtocolIEField<'static>),
     }
     impl<'a> Target<'a> {
         /// The same value, which borrows nothing and is kept as long as it is needed: a `Target<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.
@@ -2866,7 +2866,7 @@ pub mod toy_ies {
                 Self::node(value) => Target::node(value),
                 Self::uE_ID_pair(value) => Target::uE_ID_pair(value),
                 Self::tunnel(value) => Target::tunnel(value.into_owned()),
-                Self::target_Extension(value) => Target::target_Extension(value.into_owned()),
+                Self::target_Extension(value) => Target::target_Extension(value),
             }
         }
     }
@@ -2885,8 +2885,8 @@ pub mod toy_ies {
             Self::tunnel(value)
         }
     }
-    impl<'a> From<ProtocolIEField<'a>> for Target<'a> {
-        fn from(value: ProtocolIEField<'a>) -> Self {
+    impl<'a> From<ProtocolIEField<'static>> for Target<'a> {
+        fn from(value: ProtocolIEField<'static>) -> Self {
             Self::target_Extension(value)
         }
     }
@@ -2909,10 +2909,23 @@ pub mod toy_ies {
                     },
                 )?,
                 _ => reader.addition(
-                    |reader| Ok(Self::target_Extension(ProtocolIEField::decode(reader)?)),
                     |reader| {
-                        let value = ProtocolIEField::decode(reader)?;
-                        Ok(Self::target_Extension(value.into_owned()))
+                        Ok(Self::target_Extension({
+                            reader.choice_extension(
+                                Self::NAME,
+                                &[(41, "ExtendedCause", oxirush_aper::Criticality::Ignore)],
+                            );
+                            (ProtocolIEField::decode(reader)?).into_owned()
+                        }))
+                    },
+                    |reader| {
+                        Ok(Self::target_Extension({
+                            reader.choice_extension(
+                                Self::NAME,
+                                &[(41, "ExtendedCause", oxirush_aper::Criticality::Ignore)],
+                            );
+                            (ProtocolIEField::decode(reader)?).into_owned()
+                        }))
                     },
                 )?,
             })

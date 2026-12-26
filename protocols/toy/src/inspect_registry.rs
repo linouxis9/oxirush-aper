@@ -41,7 +41,7 @@ use oxirush_aper::inspect::schema::{Field as F, Kind as K, Member as M, Text, Ty
 #[rustfmt::skip]
 pub(crate) static SCHEMA: &[T] = &[
 /* 0 */ T { name: "Algorithms", rust: "Algorithms", kind: K::Alias { field: F::BitString(16, 16, true), form: None, secret: false } },
-/* 1 */ T { name: "AreaItem", rust: "AreaItem", kind: K::Sequence { names: &["tAC", "broadcastPLMNs", "iE-Extensions"], members: &[M { field: "tac", ty: F::Named(70), optional: false }, M { field: "broadcast_plmns", ty: F::Named(3), optional: false }, M { field: "ie_extensions", ty: F::Named(50), optional: true }], extensible: true } },
+/* 1 */ T { name: "AreaItem", rust: "AreaItem", kind: K::Sequence { names: &["tAC", "broadcastPLMNs", "iE-Extension"], members: &[M { field: "tac", ty: F::Named(70), optional: false }, M { field: "broadcast_plmns", ty: F::Named(3), optional: false }, M { field: "ie_extension", ty: F::Named(50), optional: true }], extensible: true } },
 /* 2 */ T { name: "Areas", rust: "Areas", kind: K::Alias { field: F::List(&F::Named(1), 1, 16), form: None, secret: false } },
 /* 3 */ T { name: "BroadcastPLMNs", rust: "BroadcastPLMNs", kind: K::Alias { field: F::List(&F::Named(44), 1, 6), form: None, secret: false } },
 /* 4 */ T { name: "Cause", rust: "Cause", kind: K::Choice { names: &["radioNetwork", "nas", "protocol", "misc", "choice-Extensions"], alternatives: &[F::Named(8), F::Named(6), F::Named(7), F::Named(5), F::Named(54)], root: 5, extensible: false } },
@@ -80,7 +80,7 @@ pub(crate) static SCHEMA: &[T] = &[
 /* 37 */ T { name: "Mixed", rust: "Mixed", kind: K::Sequence { names: &["kind", "cause"], members: &[M { field: "kind", ty: F::Named(75), optional: false }, M { field: "cause", ty: F::Named(6), optional: false }], extensible: false } },
 /* 38 */ T { name: "Mode", rust: "Mode", kind: K::Choice { names: &["first", "second", "third"], alternatives: &[F::Unsigned(0, 7, false), F::Null, F::Boolean], root: 2, extensible: true } },
 /* 39 */ T { name: "NAS-PDU", rust: "NASPDU", kind: K::Alias { field: F::Octets(0, UNBOUNDED, false), form: None, secret: false } },
-/* 40 */ T { name: "NodeID", rust: "NodeID", kind: K::Choice { names: &["macro-NodeID", "home-NodeID", "unassigned", "choice-Extensions"], alternatives: &[F::Bits(20, 20), F::Bits(28, 28), F::Null, F::Named(54)], root: 4, extensible: false } },
+/* 40 */ T { name: "NodeID", rust: "NodeID", kind: K::Choice { names: &["macro-NodeID", "home-NodeID", "unassigned", "choice-extension"], alternatives: &[F::Bits(20, 20), F::Bits(28, 28), F::Null, F::Named(54)], root: 4, extensible: false } },
 /* 41 */ T { name: "NodeName", rust: "NodeName", kind: K::Alias { field: F::Text(Text::Printable, 1, 150, true), form: None, secret: false } },
 /* 42 */ T { name: "Notification", rust: "Notification", kind: K::Sequence { names: &["protocolIEs"], members: &[M { field: "protocol_ies", ty: F::Named(53), optional: false }], extensible: true } },
 /* 43 */ T { name: "OCTET STRING", rust: "Octets", kind: K::Alias { field: F::Octets(0, UNBOUNDED, false), form: None, secret: false } },

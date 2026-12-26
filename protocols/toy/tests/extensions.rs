@@ -15,9 +15,9 @@
    limitations under the License.
 */
 
-//! The extensions of a value: the `iE-Extensions` of a SEQUENCE and the `choice-Extensions`
-//! of a CHOICE. `check()` compares them with the extension set of their type (clause 10.3.4.2
-//! of TS 38.413 and TS 36.413).
+//! The extensions of a value: the extension container of a SEQUENCE and the alternative of a
+//! CHOICE that holds an extension. `check()` compares them with the extension set of their
+//! type (clause 10.3.4.2 of TS 38.413 and TS 36.413).
 
 use oxirush_toy::toy::*;
 use oxirush_toy::{Criticality, Deviation, Error, Octets, build_toy};
@@ -46,7 +46,7 @@ fn setup(
     let area = AreaItem {
         tac: TAC([0, 0, 1]),
         broadcast_plmns: BroadcastPLMNs(vec![PLMNIdentity([0x02, 0xf8, 0x39])]),
-        ie_extensions: some(of_area),
+        ie_extension: some(of_area),
     };
     let item = |id, ie_extensions| Item {
         item_id: id,
@@ -131,16 +131,21 @@ fn an_extension_with_another_criticality_is_reported() -> Result<(), Error> {
     Ok(())
 }
 
+/// An extension of a CHOICE, which is an IE.
+fn single(id: u16, criticality: Criticality) -> ProtocolIEField<'static> {
+    ProtocolIEField {
+        id: ProtocolIEID(id),
+        criticality,
+        value: Octets::owned(vec![0]),
+    }
+}
+
 /// The Cause has one alternative for the IEs that extend it.
 #[test]
 fn an_extension_of_a_choice_is_compared_too() -> Result<(), Error> {
     let release = |id, criticality| {
-        let field = ProtocolIEField {
-            id: ProtocolIEID(id),
-            criticality,
-            value: Octets::owned(vec![0]),
-        };
-        build_toy!(ErrorIndication, Cause(Cause::choice_Extensions(field)),)
+        let cause = Cause::choice_Extensions(single(id, criticality));
+        build_toy!(ErrorIndication, Cause(cause),)
     };
     assert_eq!(checked(&release(41, Criticality::Ignore)?)?, []);
     let deviations = checked(&release(UNKNOWN, Criticality::Reject)?)?;
@@ -152,5 +157,35 @@ fn an_extension_of_a_choice_is_compared_too() -> Result<(), Error> {
         ]
     );
     assert!(deviations[0].rejects());
+    Ok(())
+}
+
+/// The ASN.1 has more than one name for the alternative, and the container of an extension
+/// can be a type with a name of its own.
+#[test]
+fn an_extension_of_a_choice_is_found_by_its_type() -> Result<(), Error> {
+    let notified = |target| {
+        build_toy!(
+            Notification,
+            UE_IDs(UEIDs::uE_Core_ID(UECoreID(1))),
+            Target(target),
+        )
+    };
+    let known = Target::target_Extension(single(41, Criticality::Ignore));
+    assert_eq!(checked(&notified(known)?)?, []);
+    let node = NodeID::choice_extension(single(UNKNOWN, Criticality::Reject));
+    let named = single(UNKNOWN, Criticality::Reject);
+    for (target, ty) in [
+        (Target::node(node), "NodeID of Target"),
+        (Target::target_Extension(named), "Target"),
+    ] {
+        let deviations = checked(&notified(target)?)?;
+        let expected = format!(
+            "in the extensions of {ty} (IE 47), at position 1: IE 999, at position 0, is not an \
+             IE of the extension set, nor of the protocol"
+        );
+        assert_eq!(told(&deviations), [expected]);
+        assert!(deviations[0].rejects());
+    }
     Ok(())
 }

@@ -76,6 +76,13 @@ enum Kind {
     Named(String),
 }
 
+impl Kind {
+    /// Whether it is the type `name` of the bindings.
+    fn is_named(&self, name: &str) -> bool {
+        matches!(self, Self::Named(own) if own == name)
+    }
+}
+
 struct Member {
     name: String,
     /// The name that ASN.1 gives the member or the alternative.
@@ -300,7 +307,7 @@ fn entries(items: &[Item]) -> Result<Vec<Entry>> {
                     let asn = asn.unwrap_or_else(|| variant.ident.to_string());
                     let mut member = Member {
                         name: variant.ident.to_string(),
-                        owned: attributes.choice && asn == EXTENSION_OF_A_CHOICE,
+                        owned: false,
                         asn,
                         kind: Kind::Null,
                         optional: false,
@@ -321,6 +328,7 @@ fn entries(items: &[Item]) -> Result<Vec<Entry>> {
                         ensure!(fields.unnamed.len() == 1, "{name}");
                         member.kind = kind(&fields.unnamed[0].ty, &own)
                             .with_context(|| format!("in {name}"))?;
+                        member.owned = member.kind.is_named(EXTENSION_OF_A_CHOICE);
                     }
                     members.push(member);
                 }
@@ -377,11 +385,11 @@ fn entries(items: &[Item]) -> Result<Vec<Entry>> {
     Ok(entries)
 }
 
-/// The member of a SEQUENCE that holds its extension container, by its identifier in
-/// the application protocols of 3GPP.
-const EXTENSIONS_OF_A_SEQUENCE: &str = "iE-Extensions";
-/// The alternative of a CHOICE that holds an extension, as an IE.
-const EXTENSION_OF_A_CHOICE: &str = "choice-Extensions";
+/// The type of the member of a SEQUENCE that holds its extensions. The ASN.1 of 3GPP has
+/// more than one name for the member.
+const EXTENSIONS_OF_A_SEQUENCE: &str = "ProtocolExtensionContainer";
+/// The type of the alternative of a CHOICE that holds an extension, as an IE.
+const EXTENSION_OF_A_CHOICE: &str = "ProtocolIEField";
 
 fn tokens(node: &impl quote::ToTokens) -> String {
     node.to_token_stream().to_string()
@@ -405,11 +413,17 @@ fn member(field: &syn::Field) -> Result<Member> {
         .identifier
         .clone()
         .unwrap_or_else(|| name.clone());
+    let kind = kind(&ty, &attributes).with_context(|| format!("in {name}"))?;
+    let owned = kind.is_named(EXTENSIONS_OF_A_SEQUENCE);
+    ensure!(
+        !owned || asn.starts_with("iE-Extension"),
+        "{asn}: a tree knows an extension container by the name iE-Extension"
+    );
     Ok(Member {
-        kind: kind(&ty, &attributes).with_context(|| format!("in {name}"))?,
+        owned,
+        kind,
         // The field has the words of the identifier, and not the name of rasn-compiler.
         name: crate::names::field_name(&asn),
-        owned: asn == EXTENSIONS_OF_A_SEQUENCE,
         asn,
         optional,
         addition: false,
@@ -1657,7 +1671,7 @@ impl Bindings {
             let value = self.decode(&member.kind, &in_field)?;
             // What owns its octets is copied out of the octets that are read.
             let value = match member.owned {
-                true => self.read_extensions(&definition.asn, member, &value),
+                true => self.read_extensions(&definition.asn, member, &value)?,
                 false => value,
             };
             match member.optional {
@@ -1734,12 +1748,10 @@ impl Bindings {
     /// The expression that reads `member` of the type `asn` as a value that owns its octets.
     /// For a member with the extensions of the type, it first notes them, for a reader that
     /// checks them against the extension set.
-    fn read_extensions(&self, asn: &str, member: &Member, value: &str) -> String {
-        let Some(set) = self.extensions.get(asn) else {
-            return format!("({value}).into_owned()");
-        };
-        let container = member.kind == Kind::Named("ProtocolExtensionContainer".to_string());
-        let method = match container {
+    fn read_extensions(&self, asn: &str, member: &Member, value: &str) -> Result<String> {
+        let set = self.extensions.get(asn);
+        let set = set.with_context(|| format!("{asn}: no extension set for {}", member.asn))?;
+        let method = match member.kind.is_named(EXTENSIONS_OF_A_SEQUENCE) {
             true => "extension_container",
             false => "choice_extension",
         };
@@ -1748,7 +1760,9 @@ impl Bindings {
             format!("({id}, {name:?}, oxirush_aper::Criticality::{criticality})")
         });
         let set = set.collect::<Vec<_>>().join(", ");
-        format!("{{ reader.{method}(Self::NAME, &[{set}]); ({value}).into_owned() }}")
+        Ok(format!(
+            "{{ reader.{method}(Self::NAME, &[{set}]); ({value}).into_owned() }}"
+        ))
     }
 
     // ── CHOICE ──────────────────────────────────────────────────────────────
@@ -1804,19 +1818,18 @@ impl Bindings {
                 false => index.to_string(),
             };
             let name = &member.name;
+            let value = self.decode(&member.kind, &|result| format!("{result}?"))?;
+            let value = match member.owned {
+                true => self.read_extensions(&definition.asn, member, &value)?,
+                false => value,
+            };
             if !member.addition {
-                let value = self.decode(&member.kind, &|result| format!("{result}?"))?;
-                let value = match member.owned {
-                    true => self.read_extensions(&definition.asn, member, &value),
-                    false => value,
-                };
                 writeln!(out, "{pattern} => Self::{name}({value}),")?;
                 continue;
             }
             // An addition is in an open type (X.691 §23.8). One in fragments is read from a
             // copy of its octets, and owns what it borrows from it.
-            let value = self.decode(&member.kind, &|result| format!("{result}?"))?;
-            let owned = match self.borrows(&member.kind) {
+            let owned = match !member.owned && self.borrows(&member.kind) {
                 false => format!("Ok(Self::{name}({value}))"),
                 true => {
                     let owned = self.owned(&member.kind, "value");
@@ -2259,7 +2272,7 @@ mod tests {
             .add_asn_literal(module)
             .compile_to_string()
             .map_err(|error| anyhow::anyhow!("{error}"))?;
-        bindings(&resolved.generated, keys, &[])
+        bindings(&resolved.generated, keys, &[], BTreeMap::new())
     }
 
     fn text(asn: &str) -> String {
@@ -2281,7 +2294,7 @@ mod tests {
     /// The bindings of a description written by hand, in a module `toy`.
     fn described(items: &str, keys: Keys<'_>) -> Result<Written> {
         let description = format!("pub mod toy {{ use rasn::prelude::*; {items} }}");
-        bindings(&description, keys, &[])
+        bindings(&description, keys, &[], BTreeMap::new())
     }
 
     /// An INTEGER has the smallest native type that holds its range, and none past 64
@@ -2433,6 +2446,26 @@ mod tests {
         );
         let text = described(&items, Keys::default()).unwrap().text;
         assert!(!inlined(&text, "Apart"), "{text}");
+    }
+
+    /// `check()` compares each extension container with its set. One without a set stops the
+    /// generator, whatever the name of its member.
+    #[test]
+    fn a_container_without_an_extension_set_stops_it() {
+        let derive = "#[derive(AsnType, Debug, Clone, Decode, Encode, PartialEq, Eq, Hash)]";
+        let items = format!(
+            "{derive} #[rasn(delegate)] \
+             pub struct ProtocolExtensionContainer(pub SequenceOf<bool>); \
+             {derive} #[rasn(automatic_tags)] pub struct Item {{ \
+             #[rasn(identifier = \"iE-Extension\")] \
+             pub i_e_extension: Option<ProtocolExtensionContainer> }}"
+        );
+        let error = described(&items, Keys::default()).err().unwrap();
+        let error = format!("{error:#}");
+        assert!(
+            error.contains("Item: no extension set for iE-Extension"),
+            "{error}"
+        );
     }
 
     /// An attribute that the description has and that the backend does not read stops it.

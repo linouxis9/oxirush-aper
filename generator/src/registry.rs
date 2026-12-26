@@ -190,7 +190,7 @@ impl Registry {
         };
         // The lists of a parameterized type, by its name, with their size.
         let parameterized = Regex::new(
-            r"(?m)^([A-Za-z][A-Za-z0-9-]*)\s*\{[^}]*\}\s*::=\s*ProtocolIE-ContainerList\s*\{\s*([A-Za-z0-9-]+)\s*,\s*([A-Za-z0-9-]+)\s*,",
+            r"(?m)^[\t ]*([A-Za-z][A-Za-z0-9-]*)\s*\{[^}]*\}\s*::=\s*ProtocolIE-ContainerList\s*\{\s*([A-Za-z0-9-]+)\s*,\s*([A-Za-z0-9-]+)\s*,",
         )?;
         let mut sizes: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
         for c in parameterized.captures_iter(asn) {
@@ -198,10 +198,10 @@ impl Registry {
             sizes.insert(name, (bound(&c[2])?, bound(&c[3])?));
         }
         let direct = Regex::new(
-            r"(?m)^([A-Za-z][A-Za-z0-9-]*)\s*::=\s*SEQUENCE\s*\(\s*SIZE\s*\(\s*([A-Za-z0-9-]+)\s*\.\.\s*([A-Za-z0-9-]+)\s*\)\s*\)\s*OF\s+ProtocolIE-SingleContainer\s*\{\s*\{\s*([A-Za-z][A-Za-z0-9-]*)\s*\}\s*\}",
+            r"(?m)^[\t ]*([A-Za-z][A-Za-z0-9-]*)\s*::=\s*SEQUENCE\s*\(\s*SIZE\s*\(\s*([A-Za-z0-9-]+)\s*\.\.\s*([A-Za-z0-9-]+)\s*\)\s*\)\s*OF\s+ProtocolIE-SingleContainer\s*\{\s*\{\s*([A-Za-z][A-Za-z0-9-]*)\s*\}\s*\}",
         )?;
         let of_parameterized = Regex::new(
-            r"(?m)^([A-Za-z][A-Za-z0-9-]*)\s*::=\s*([A-Za-z][A-Za-z0-9-]*)\s*\{\s*\{\s*([A-Za-z][A-Za-z0-9-]*)\s*\}\s*\}",
+            r"(?m)^[\t ]*([A-Za-z][A-Za-z0-9-]*)\s*::=\s*([A-Za-z][A-Za-z0-9-]*)\s*\{\s*\{\s*([A-Za-z][A-Za-z0-9-]*)\s*\}\s*\}",
         )?;
         let mut lists: Vec<(String, usize, usize, String)> = Vec::new();
         for c in direct.captures_iter(asn) {
@@ -676,7 +676,7 @@ pub(crate) fn extensions(protocol: &str, asn: &str) -> Result<(BTreeSet<String>,
 /// container, with the name of its set. The container is in the definition that starts last
 /// before it.
 fn users<'a>(asn: &'a str, container: &str) -> Result<BTreeMap<&'a str, Vec<&'a str>>> {
-    let definition = Regex::new(r"(?m)^([A-Za-z][A-Za-z0-9-]*)\s*::=")?;
+    let definition = Regex::new(r"(?m)^[\t ]*([A-Za-z][A-Za-z0-9-]*)\s*::=")?;
     let definitions: Vec<_> = definition.captures_iter(asn).collect();
     let mut users: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for used in Regex::new(container)?.captures_iter(asn) {
@@ -696,7 +696,7 @@ fn users<'a>(asn: &'a str, container: &str) -> Result<BTreeMap<&'a str, Vec<&'a 
 pub(crate) type Assigned = (u16, String, String);
 
 /// The extension set of each type that has one, by the name that ASN.1 gives the type: the
-/// set of the extension container of a SEQUENCE, or of the `choice-Extensions` of a CHOICE.
+/// set of the extension container of a SEQUENCE, or of the single container of a CHOICE.
 pub(crate) fn extension_sets(protocol: &str, asn: &str) -> Result<BTreeMap<String, Vec<Assigned>>> {
     let ids = identifiers(asn)?;
     let assigned = |constant: &str, criticality: &str| -> Result<Assigned> {
@@ -715,18 +715,24 @@ pub(crate) fn extension_sets(protocol: &str, asn: &str) -> Result<BTreeMap<Strin
             set.push(assigned);
         }
     }
-    // The alternative of a CHOICE begins in lower case, and `OF` a list does not.
-    let choices = users(
-        asn,
-        r"\b[a-z][A-Za-z0-9-]*\s+ProtocolIE-SingleContainer\s*\{\s*\{\s*([A-Za-z][A-Za-z0-9-]*)\s*\}\s*\}",
-    )?;
+    // The alternative of a CHOICE begins in lower case, and `OF` a list does not. Its type
+    // is the container, or a type that is one.
+    let container = r"ProtocolIE-SingleContainer\s*\{\s*\{\s*([A-Za-z][A-Za-z0-9-]*)\s*\}\s*\}";
+    let mut choices = users(asn, &format!(r"\b[a-z][A-Za-z0-9-]*\s+{container}"))?;
+    let named = users(asn, &format!(r"::=\s*{container}"))?;
+    let of_type = users(asn, r"\b[a-z][A-Za-z0-9-]*\s+([A-Z][A-Za-z0-9-]*)")?;
+    for (set, names) in named {
+        let types = names.iter().filter_map(|name| of_type.get(name)).flatten();
+        choices.entry(set).or_default().extend(types);
+    }
     for (set, objects) in single_sets(protocol, asn)? {
         let objects: Vec<Assigned> = objects
             .iter()
             .map(|(constant, criticality)| assigned(constant, criticality))
             .collect::<Result<_>>()?;
         for ty in choices.get(set.as_str()).into_iter().flatten() {
-            sets.insert(ty.to_string(), objects.clone());
+            let other = sets.insert(ty.to_string(), objects.clone());
+            ensure!(other.is_none(), "{ty}: more than one extension set");
         }
     }
     Ok(sets)

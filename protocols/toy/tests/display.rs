@@ -60,7 +60,7 @@ fn a_pdu_shows_the_identifiers_of_its_ue_however_its_message_carries_them() -> R
     let area = AreaItem {
         tac: TAC::from([0, 0, 1]),
         broadcast_plmns: BroadcastPLMNs(vec![PLMNIdentity::from([0x02, 0xf8, 0x39])]),
-        ie_extensions: None,
+        ie_extension: None,
     };
     let setup = build_toy!(SetupRequest, Areas(Areas(vec![area])),)?;
     assert_eq!(

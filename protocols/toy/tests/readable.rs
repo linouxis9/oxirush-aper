@@ -44,7 +44,7 @@ fn a_plmn_identity_prints_as_its_mcc_and_its_mnc() {
     let area = AreaItem {
         tac: TAC([0, 0, 1]),
         broadcast_plmns: BroadcastPLMNs(vec![identity]),
-        ie_extensions: None,
+        ie_extension: None,
     };
     let printed = format!("{area:?}");
     assert!(printed.contains("PLMNIdentity(208-93)"), "{printed}");

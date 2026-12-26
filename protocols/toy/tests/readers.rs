@@ -332,7 +332,7 @@ fn setup_with_items(items: Vec<ProtocolIEField<'static>>) -> Result<TOYPDU<'stat
     let area = AreaItem {
         tac: TAC([0, 0, 1]),
         broadcast_plmns: BroadcastPLMNs(vec![PLMNIdentity([0x02, 0xf8, 0x39])]),
-        ie_extensions: None,
+        ie_extension: None,
     };
     build_toy!(SetupRequest, Areas(Areas(vec![area])), Items(Items(items)),)
 }

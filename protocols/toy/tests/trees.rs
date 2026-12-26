@@ -134,7 +134,7 @@ fn a_value_of_a_type_of_the_bindings_has_the_tree_that_a_pdu_shows_it_with() {
     let item = AreaItem {
         tac: TAC([0, 0, 1]),
         broadcast_plmns: BroadcastPLMNs(vec![PLMNIdentity([0x02, 0xf8, 0x39])]),
-        ie_extensions: None,
+        ie_extension: None,
     };
     let written = tree!({"tAC": 1, "broadcastPLMNs": ["208-93"]});
     assert_eq!(value_tree(&item), Ok(written.clone()));

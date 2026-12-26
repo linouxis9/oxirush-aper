@@ -220,7 +220,7 @@ fn a_member_that_does_not_encode_is_named_as_one_that_does_not_decode_is() {
     let area = AreaItem {
         tac: TAC([0, 0, 1]),
         broadcast_plmns: BroadcastPLMNs(vec![]),
-        ie_extensions: None,
+        ie_extension: None,
     };
     let error = oxirush_toy::encode(&area).unwrap_err();
     assert_eq!(
@@ -698,7 +698,7 @@ mod inspect_errors {
         assert_eq!(
             error.to_string(),
             "invalid Areas: unknown member \"other\", expected one of tAC, broadcastPLMNs, \
-             iE-Extensions at /0"
+             iE-Extension at /0"
         );
     }
 

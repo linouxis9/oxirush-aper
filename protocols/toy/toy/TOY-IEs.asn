@@ -5,7 +5,9 @@
 -- that two octets do not hold, a number of an extensible range, an ENUMERATED whose
 -- order its numbers and its addition give, a type that is another ENUMERATED,
 -- alternatives of the type NULL, one in a CHOICE of long bit strings, alternatives after
--- the extension marker of a CHOICE, the well-known types and the identifiers of a UE.
+-- the extension marker of a CHOICE, the well-known types and the identifiers of a UE. The
+-- ASN.1 of 3GPP has the names iE-Extension and choice-extension too, and definitions that
+-- start with a tab.
 
 TOY-IEs {
 iso (1) identified-organization (3) dod (6) internet (1) private (4) enterprise (1)
@@ -47,7 +49,7 @@ Algorithms ::= BIT STRING (SIZE(16, ...))
 AreaItem ::= SEQUENCE {
 	tAC					TAC,
 	broadcastPLMNs		BroadcastPLMNs,
-	iE-Extensions		ProtocolExtensionContainer { {AreaItem-ExtIEs} } OPTIONAL,
+	iE-Extension		ProtocolExtensionContainer { {AreaItem-ExtIEs} } OPTIONAL,
 	...
 }
 
@@ -242,7 +244,7 @@ Mixed ::= SEQUENCE {
 	cause				CauseNas
 }
 
-Item ::= SEQUENCE {
+	Item ::= SEQUENCE {
 	item-ID				INTEGER (0..255),
 	cause				Cause												OPTIONAL,
 	iE-Extensions		ProtocolExtensionContainer { {Item-ExtIEs} }	OPTIONAL,
@@ -282,7 +284,7 @@ NodeID ::= CHOICE {
 	macro-NodeID		BIT STRING (SIZE(20)),
 	home-NodeID			BIT STRING (SIZE(28)),
 	unassigned			NULL,
-	choice-Extensions	ProtocolIE-SingleContainer { {NodeID-ExtIEs} }
+	choice-extension	ProtocolIE-SingleContainer { {NodeID-ExtIEs} }
 }
 
 NodeID-ExtIEs TOY-PROTOCOL-IES ::= {

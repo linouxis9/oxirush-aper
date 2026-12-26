@@ -68,7 +68,7 @@ fn the_items_of_a_list_are_walked_once_each() {
         let area = AreaItem {
             tac: TAC([0, 0, 1]),
             broadcast_plmns: BroadcastPLMNs(vec![PLMNIdentity([0x02, 0xf8, 0x39])]),
-            ie_extensions: None,
+            ie_extension: None,
         };
         let items = Items(vec![first, second]);
         let pdu = build_toy!(SetupRequest, Areas(Areas(vec![area])), Items(items)).unwrap();

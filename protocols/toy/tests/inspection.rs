@@ -1613,7 +1613,7 @@ fn counted(downlink: u64) -> TOYPDU<'static> {
     let area = AreaItem {
         tac: TAC([0, 0, 1]),
         broadcast_plmns: BroadcastPLMNs(vec![PLMNIdentity([0x02, 0xf8, 0x39])]),
-        ie_extensions: None,
+        ie_extension: None,
     };
     build_toy!(SetupRequest, Areas(Areas(vec![area])), Counts(counts),).unwrap()
 }
@@ -1702,7 +1702,7 @@ fn with_algorithms(bits: usize) -> TOYPDU<'static> {
     let area = AreaItem {
         tac: TAC([0, 0, 1]),
         broadcast_plmns: BroadcastPLMNs(vec![PLMNIdentity([0x02, 0xf8, 0x39])]),
-        ie_extensions: None,
+        ie_extension: None,
     };
     build_toy!(
         SetupRequest,
@@ -2464,7 +2464,7 @@ fn a_path_through_lists_transfers_and_containers_names_its_type() {
     );
     let index = inspect::at("/toy/Items/0/Item/iE-Extensions/0/ExtensionIndex").unwrap();
     assert_eq!(index.name, "IndexOfItem");
-    let none = inspect::at("/toy/Areas/0/iE-Extensions").unwrap();
+    let none = inspect::at("/toy/Areas/0/iE-Extension").unwrap();
     assert_eq!(none.ies, Some(&[][..]));
     // An IE that a value holds alone, by its name.
     let extended = inspect::at("/toy/Cause/choice-Extensions/ExtendedCause").unwrap();

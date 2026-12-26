@@ -240,7 +240,7 @@ fn constrain_container_lists(generated: &str, asn_files: &[PathBuf]) -> Result<S
         asn.push('\n');
     }
 
-    let constant = Regex::new(r"(?m)^([A-Za-z][A-Za-z0-9-]*)\s+INTEGER\s*::=\s*(\d+)")?;
+    let constant = Regex::new(r"(?m)^[\t ]*([A-Za-z][A-Za-z0-9-]*)\s+INTEGER\s*::=\s*(\d+)")?;
     let constants: BTreeMap<&str, &str> = constant
         .captures_iter(&asn)
         .map(|captures| {
@@ -259,14 +259,14 @@ fn constrain_container_lists(generated: &str, asn_files: &[PathBuf]) -> Result<S
     };
 
     let list_definition = Regex::new(
-        r"(?m)^([A-Za-z][A-Za-z0-9-]*)\s*\{[^}]*\}\s*::=\s*ProtocolIE-Container(?:Pair)?List\s*\{\s*([A-Za-z0-9-]+)\s*,\s*([A-Za-z0-9-]+)\s*,",
+        r"(?m)^[\t ]*([A-Za-z][A-Za-z0-9-]*)\s*\{[^}]*\}\s*::=\s*ProtocolIE-Container(?:Pair)?List\s*\{\s*([A-Za-z0-9-]+)\s*,\s*([A-Za-z0-9-]+)\s*,",
     )?;
     let mut generated = generated.to_string();
     for captures in list_definition.captures_iter(&asn) {
         let (_, [list, lower, upper]) = captures.extract();
         let size = format!("size(\"{}..={}\")", bound(lower)?, bound(upper)?);
         let list_use = Regex::new(&format!(
-            r"(?m)^([A-Za-z][A-Za-z0-9-]*)\s*::=\s*{}\s*\{{",
+            r"(?m)^[\t ]*([A-Za-z][A-Za-z0-9-]*)\s*::=\s*{}\s*\{{",
             regex::escape(list)
         ))?;
         for captures in list_use.captures_iter(&asn) {

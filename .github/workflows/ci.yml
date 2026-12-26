@@ -133,6 +133,8 @@ jobs:
           CARGO="$(command -v cargo)" cargo run --locked --manifest-path build/Cargo.toml
           rustfmt --edition 2024 src/toy.rs src/registry.rs src/inspect_registry.rs
           git diff --exit-code -- src fuzz/octets.dict fuzz/names.dict
+      - name: The extension sets of the bindings are those of the ASN.1
+        run: python3 ../tests/extension_sets.py toy
 
   fuzz:
     name: Fuzz the fields (1 minute)

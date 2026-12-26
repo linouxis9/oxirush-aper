@@ -70,6 +70,8 @@ jobs:
           rustfmt --edition 2024 "src/${{ inputs.protocol }}.rs" src/registry.rs \
             src/inspect_registry.rs rasn/src/bindings.rs
           git diff --exit-code -- src rasn fuzz/octets.dict fuzz/names.dict
+      - name: The extension sets of the bindings, which are those of the ASN.1
+        run: python3 ../oxirush-aper/protocols/tests/extension_sets.py "${{ inputs.protocol }}"
       - name: The vectors, which pycrate writes as they are committed
         run: |
           python3 -m venv "$RUNNER_TEMP/venv"
