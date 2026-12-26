@@ -190,6 +190,11 @@ fn counted(octets: &[u8]) -> Option<(&[u8], &[u8])> {
 fn checked(pdu: &Borrowed<'_>) {
     let (deviations, structure) = match (pdu.check(), pdu.check_structure()) {
         (Ok(deviations), Ok(structure)) => (deviations, structure),
+        // The structural check does not try to decode the value that exceeded a limit.
+        (Err(error), Ok(_)) if error.kind() == ErrorKind::Limit => {
+            assert!(Deviation::of(&error).is_none());
+            return;
+        }
         (Err(all), Err(structure)) => {
             assert_eq!(all, structure, "{pdu:?}");
             return;
