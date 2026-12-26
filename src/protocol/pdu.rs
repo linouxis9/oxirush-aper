@@ -119,11 +119,12 @@ pub fn set_protocol_ies<'p, 'f, X: Pdu<'p>>(
     pdu: &mut X,
     ies: &[<X::Protocol as Protocol>::Field<'f>],
 ) -> Result<(), Error> {
-    message_of_protocol_ies(pdu)?;
+    let name = message_of_protocol_ies(pdu)?;
     let message = pdu.value().as_slice();
     let additions = if message.first().is_some_and(|first| first & 0x80 != 0) {
-        let read = super::read::visit(message, |_, _, _, _, _| ()).ok();
-        read.and_then(|(_, at)| message.get(at?..))
+        let (_, start) = super::read::visit(message, |_, _, _, _, _| ())
+            .map_err(|error| error.of_message(name))?;
+        start.map(|at| &message[at..])
     } else {
         None
     };

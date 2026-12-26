@@ -142,6 +142,7 @@ All notable changes to `oxirush-aper` are recorded here.
 
 ### Fixed
 
+- `set_protocol_ies` refuses to discard unreadable extension additions. It leaves the message unchanged on failure.
 - `put_ie` preserves untouched IE headers, repeated fields and extension additions, including noncanonical encodings.
 - Reject spare constrained-integer lengths and truncated open types of unknown CHOICE additions.
 - Decode each known extension using the type assigned by its enclosing object set.

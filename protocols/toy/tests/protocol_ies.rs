@@ -674,3 +674,16 @@ fn insertion_into_a_full_container_leaves_it_unchanged() {
     assert_eq!(error.kind(), ErrorKind::Encode);
     assert_eq!(pdu.value().as_slice(), message);
 }
+
+#[test]
+fn setting_protocol_ies_does_not_drop_unreadable_additions() {
+    let mut pdu = release_request();
+    let mut message = with_additions(&pdu);
+    message.pop();
+    pdu.__set_value(Octets::owned(message.clone()));
+    let failure = pdu
+        .set_protocol_ies(ProtocolIEContainer(Vec::new()))
+        .unwrap_err();
+    assert_eq!(failure.kind(), ErrorKind::Decode);
+    assert_eq!(pdu.value().as_slice(), message);
+}
