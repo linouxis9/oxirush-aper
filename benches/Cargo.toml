@@ -13,10 +13,15 @@ oxirush-aper = { path = ".." }
 rasn = { version = "=0.30.0", default-features = false, features = ["bytes"] }
 
 [dev-dependencies]
+oxirush-toy = { path = "../protocols/toy" }
 criterion = { version = "0.5", default-features = false }
 
 [[bench]]
 name = "fields"
+harness = false
+
+[[bench]]
+name = "messages"
 harness = false
 
 # Not a member of a workspace that the crate may be in.
