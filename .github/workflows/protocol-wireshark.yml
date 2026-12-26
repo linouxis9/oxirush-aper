@@ -75,10 +75,8 @@ jobs:
         run: |
           variable=${PROTOCOL^^}_WIRESHARK
           export "${variable}_CORPUS=$RUNNER_TEMP/pdus.tsv" "${variable}_OUTPUT=$RUNNER_TEMP/wireshark"
-          cargo test --features inspect --test wireshark -- --nocapture
-      # The test passes without comparing anything where tshark, Python or the checkout of
-      # oxirush-aper is missing, or where tshark is not the pinned one: compare.py writes
-      # the summary only once it has compared.
+          cargo test --features inspect --test wireshark -- --include-ignored --nocapture
+      # A test filter that selects nothing must still fail the job.
       - name: Something was compared
         if: always()
         run: |

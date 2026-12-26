@@ -6,7 +6,7 @@ with the files of its tests/wireshark/.
 Inputs:
   --protocol ngap or s1ap
   --corpus   rows of ..., octets in hexadecimal, by tabs
-  --crate    one line of JSON a row: what the crate read (tests/wireshark.rs): its tree and what
+  --crate    a file or - for stdin, one line of JSON per row: what the crate read (tests/wireshark.rs): its tree and what
              check() found
   --mapping  mapping.tsv: the names that differ, the fields compared to nothing and why
   --known    known.tsv: the differences that were triaged, which do not fail the run
@@ -33,19 +33,20 @@ which a dissector does not check, is counted in the summary.
 Each PDU is then one of: agree, both-refuse, ws-malformed (the crate decodes it, Wireshark
 finds it malformed or reports an expert error), crate-refuses, differs.
 
-Outputs in --output: report.json, summary.txt, coverage.tsv and the PDML. The run fails
-when a difference is not in --known, or a tshark other than the pinned one is used without
---any-tshark.
+The output directory contains report.json, summary.txt and coverage.tsv. They identify
+rows and fields without storing the packet bytes or decoded values. A run fails if no
+fields were compared, if a difference is not in --known or if the tshark version differs
+from the pinned one without --any-tshark.
 """
 
 import argparse
 import collections
+import io
 import ipaddress
 import json
 import re
 import subprocess
 import sys
-import threading
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -116,11 +117,6 @@ class Mapping:
         return next((why for prefix, why in self.prefixes if field.startswith(prefix)), None)
 
 
-def feed(pipe, octets):
-    with pipe:
-        pipe.write(octets)
-
-
 PPID = {"ngap": 60, "s1ap": 18}
 PORT = {"ngap": 38412, "s1ap": 36412}
 
@@ -146,28 +142,13 @@ def capture(protocol, rows):
     return b"".join(out)
 
 
-def dissect(protocol, rows, output):
-    """The PDML packet of each row, in order."""
-    pcap = output / f"{protocol}.pcap"
-    pcap.write_bytes(capture(protocol, rows))
-    pdml = output / f"{protocol}.pdml"
-    # The capture goes to tshark through a pipe, and its PDML comes back through another:
-    # tshark may refuse a path, or a file as its standard input or output, where the file
-    # is readable and writable.
-    process = subprocess.Popen(["tshark", "-n", "-r", "-", "-T", "pdml"],
-                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    feeder = threading.Thread(target=feed, args=(process.stdin, pcap.read_bytes()))
-    feeder.start()
-    errors = []
-    reader = threading.Thread(target=lambda: errors.append(process.stderr.read()))
-    reader.start()
-    with pdml.open("wb") as sink:
-        while chunk := process.stdout.read(1 << 20):
-            sink.write(chunk)
-    feeder.join()
-    reader.join()
-    if process.wait() != 0:
-        raise RuntimeError(f"tshark failed ({process.returncode}): {errors[0].decode().strip()}")
+def dissect(protocol, rows):
+    """Read the PDML in memory. Captures and decoded values may contain keys."""
+    process = subprocess.run(["tshark", "-n", "-r", "-", "-T", "pdml"],
+                             input=capture(protocol, rows), capture_output=True)
+    if process.returncode:
+        raise RuntimeError(f"tshark failed with status {process.returncode}")
+    pdml = io.BytesIO(process.stdout)
     packets = []
     for _, element in ET.iterparse(pdml, events=("end",)):
         if element.tag != "packet":
@@ -553,6 +534,7 @@ def compare_one(protocol, mapping, octets, packet, reading):
         for index, (name, value_node, item) in enumerate(items):
             if index >= len(crate_ies) or crate_ies[index][0] != name or value_node is None:
                 continue
+            result["ies"] = result.get("ies", 0) + 1
             kept = crate_ies[index][1]
             if isinstance(kept, dict) and set(kept) == {"octets"}:
                 # an IE that did not decode, or whose value has more than the crate's version
@@ -707,7 +689,6 @@ def compare_named(protocol, mapping, coverage, differ, ie, ws, crate):
             differ(where, "a field that only Wireshark shows", field, "")
             continue
         values = crate[key]
-        coverage[("(pdu)", field, "compared")] += 1
         structure = lambda v: isinstance(v, dict) and not set(v) <= {"length", "value"}
         if len(values) != len(nodes) and all(structure(v) for v in values) and all(
                 any(c.name.startswith(protocol + ".") for c in node.children) for node in nodes):
@@ -724,6 +705,8 @@ def compare_named(protocol, mapping, coverage, differ, ie, ws, crate):
                 continue
         for node, value in zip(nodes, values):
             same, said = equal(protocol, mapping, node, value)
+            if not structure(value) and (not isinstance(value, list) or node.show.isdecimal()):
+                coverage[("(pdu)", field, "compared")] += 1
             if not same:
                 # an enumerated value that Wireshark has no name for
                 what = "a value that Wireshark shows as unknown" if node.label() == "Unknown" else "value"
@@ -798,7 +781,7 @@ def explained(known, result, difference):
 
 
 RULES = [("the criticality of an IE or of the PDU", "criticality"), ("a mandatory IE missing", "mandatory"),
-         ("the order of the IEs", "must come before"), ("an IE repeated", "in the message already"),
+         ("the order of the IEs", "must come before"), ("an IE repeated", "is also at position"),
          ("an IE not of the message", "not an IE of the message"), ("a procedure not of the protocol", "no message of"),
          ("an extension not of its type", "not an IE of the extension set"),
          ("a value of a later version of its type", "later version")]
@@ -827,24 +810,27 @@ def main():
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
 
+    # Read the pipe before checking the local installation so the writer sees the error.
+    source = sys.stdin.read() if args.crate == Path("-") else args.crate.read_text()
     version = subprocess.check_output(["tshark", "--version"], text=True).splitlines()[0].rstrip(".")
     if version != PINNED and not args.any_tshark:
-        print(f"skipped: {version} is not {PINNED}, which known.tsv was triaged with (--any-tshark compares anyway)")
-        return 0
+        parser.error(f"expected {PINNED}, found {version}. Use --any-tshark to compare anyway")
 
     mapping = Mapping(args.mapping)
     known = load_known(args.known)
     rows = [bytes.fromhex(line.split("\t")[-1]) for line in args.corpus.read_text().splitlines()
             if line.strip() and not line.startswith("#")]
-    readings = [json.loads(line) for line in args.crate.read_text().splitlines() if line.strip()]
+    if not rows:
+        parser.error("no PDUs to compare")
+    readings = [json.loads(line) for line in source.splitlines() if line.strip()]
     if len(readings) != len(rows):
         raise AssertionError(f"{len(rows)} PDUs but {len(readings)} readings of the crate")
-    packets = dissect(args.protocol, rows, args.output)
+    packets = dissect(args.protocol, rows)
 
     results, coverage, verdicts = [], collections.Counter(), collections.Counter()
-    for octets, packet, reading in zip(rows, packets, readings):
+    for row, (octets, packet, reading) in enumerate(zip(rows, packets, readings, strict=True), 1):
         if reading["octets"] != octets.hex():
-            raise AssertionError(f"the readings are not those of the corpus at {octets.hex()}")
+            raise AssertionError(f"the reading does not match corpus row {row}")
         result, seen = compare_one(args.protocol, mapping, octets, packet, reading)
         coverage.update(seen)
         unexplained = []
@@ -866,37 +852,53 @@ def main():
         if result["class"] in ("crate-refuses", "ws-malformed") and whole is None:
             unexplained.append({"where": "", "what": result["class"], "wireshark": result["wireshark-errors"],
                                 "crate": result.get("crate-error", "")})
+        result["row"] = row
+        result["length"] = len(octets)
         result["unexplained"] = len(unexplained)
+        # Match against known.tsv before dropping values and dissector messages.
+        for key in ("octets", "experts", "wireshark-errors", "crate-error"):
+            result.pop(key, None)
+        for diff in result.get("differences", []):
+            diff.pop("wireshark")
+            diff.pop("crate")
+            diff["what"] = diff["what"].split(", where Wireshark notes", 1)[0]
         results.append(result)
 
+    fields = sum(count for (_, _, kind), count in coverage.items() if kind == "compared")
+    ies = sum(r.get("ies", 0) for r in results)
+    if not fields:
+        parser.error(f"no field values compared in {len(results)} PDUs")
     classes = collections.Counter(r["class"] for r in results)
     what = collections.Counter(d["what"] for r in results for d in r.get("differences", []))
     failing = [r for r in results if r["unexplained"]]
+    checks = rules(results)
+    for result in results:
+        result.pop("check", None)
     report = {"wireshark": version, "protocol": args.protocol, "pdus": len(results), "classes": dict(classes),
-              "differences": dict(what), "explained": dict(verdicts), "check-only": dict(rules(results)),
-              "unexplained": len(failing), "results": results}
+              "differences": dict(what), "explained": dict(verdicts), "check-only": dict(checks),
+              "fields": fields, "ies": ies, "unexplained": len(failing), "results": results}
     (args.output / "report.json").write_text(json.dumps(report, indent=1) + "\n")
     with (args.output / "coverage.tsv").open("w") as table:
-        table.write("# inside\tWireshark field\tstate\tPDUs\n")
+        table.write("# inside\tWireshark field\tstate\tcount\n")
         for (inside, field, state), count in sorted(coverage.items()):
             table.write(f"{inside}\t{field}\t{state}\t{count}\n")
-    lines = [f"{version}: {len(results)} {args.protocol} PDUs"]
+    lines = [f"{version}: {len(results)} {args.protocol} PDUs, {ies} paired IEs, {fields} field values compared"]
     lines += [f"  {c}: {n}" for c, n in sorted(classes.items())]
     lines.append("differences by kind:")
     lines += [f"  {w}: {n}" for w, n in sorted(what.items(), key=lambda x: -x[1])]
     lines.append("explained by known.tsv:")
     lines += [f"  {v}: {n}" for v, n in sorted(verdicts.items())]
     lines.append("what check() finds that a dissector does not check (PDUs):")
-    lines += [f"  {k}: {n}" for k, n in sorted(rules(results).items())]
+    lines += [f"  {k}: {n}" for k, n in sorted(checks.items())]
     lines.append(f"unexplained: {len(failing)} PDUs")
     summary = "\n".join(lines) + "\n"
     (args.output / "summary.txt").write_text(summary)
     print(summary, end="")
     for result in failing[:10]:
-        print(f"{result['octets'][:80]}: {result['class']}")
+        print(f"row {result['row']} ({result['length']} octets): {result['class']}")
         for difference in result.get("differences", [])[:4]:
             if "known" not in difference:
-                print(f"    {difference['where']}: {difference['what']}: wireshark={difference['wireshark']!r} crate={difference['crate']!r}")
+                print(f"    {difference['where']}: {difference['what']}")
     return 1 if failing else 0
 
 
