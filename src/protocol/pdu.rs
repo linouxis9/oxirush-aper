@@ -482,8 +482,9 @@ fn held_deviations<P: Protocol>(
     found: &mut Vec<Deviation<P>>,
 ) {
     let (mut wrong, mut lists) = (Vec::new(), __Lists::default());
-    // The first position of each extension of the set.
-    let mut extensions: Vec<(u16, usize)> = Vec::new();
+    // The first position of each known extension and the latest object in the set.
+    let mut first: Vec<(usize, usize)> = Vec::new();
+    let mut last = 0;
     let (mut at, count) = match (count, octets.get(at..at + 2)) {
         (Some(count), _) => (at, count),
         // The number of the extensions, 1 to 65535.
@@ -502,8 +503,35 @@ fn held_deviations<P: Protocol>(
             }
             Of::List(_) => None,
             Of::Extended(_, set) => {
-                let assigned = set.iter().find(|(assigned, ..)| *assigned == id);
-                assigned.map(|&(_, name, criticality)| (name, criticality))
+                let index = set.iter().position(|(known, ..)| *known == id);
+                index.map(|index| {
+                    let (_, name, criticality) = set[index];
+                    if count > 1 {
+                        if let Some(&(_, first)) = first.iter().find(|(known, _)| *known == index) {
+                            wrong.push(Deviation::RepeatedIe {
+                                id,
+                                name,
+                                position,
+                                first,
+                            });
+                        } else {
+                            first.push((index, position));
+                            if index < last {
+                                let (after, after_name, _) = set[last];
+                                wrong.push(Deviation::OutOfOrder {
+                                    id,
+                                    name,
+                                    position,
+                                    after,
+                                    after_name,
+                                });
+                            } else {
+                                last = index;
+                            }
+                        }
+                    }
+                    (name, criticality)
+                })
             }
         };
         let Some((name, assigned)) = assigned else {
@@ -515,17 +543,6 @@ fn held_deviations<P: Protocol>(
             });
             continue;
         };
-        if matches!(of, Of::Extended(..)) && count > 1 {
-            match extensions.iter().find(|(known, _)| *known == id) {
-                Some(&(_, first)) => wrong.push(Deviation::RepeatedIe {
-                    id,
-                    name,
-                    position,
-                    first,
-                }),
-                None => extensions.push((id, position)),
-            }
-        }
         if criticality != assigned {
             wrong.push(Deviation::IeCriticality {
                 id,

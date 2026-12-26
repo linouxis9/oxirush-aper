@@ -20,7 +20,7 @@ oxirush_aper::__extension_sets! {
     "CriticalityDiagnosticsIEItem" [];
     "FailureTransfer" [];
     "GTPTunnel" [];
-    "Item" [40 ignore optional];
+    "Item" [40 ignore optional, 48 ignore optional];
     "SecurityContext" [];
     "TransferItem" [40 ignore optional];
     "UEIDPair" [];

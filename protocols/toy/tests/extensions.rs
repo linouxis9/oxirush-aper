@@ -218,3 +218,57 @@ fn an_extension_of_a_choice_is_found_by_its_type() -> Result<(), Error> {
     }
     Ok(())
 }
+
+#[test]
+fn extension_order_uses_only_the_first_occurrence_of_each_known_id() -> Result<(), Error> {
+    let first = extension(EXTENSION_INDEX, Criticality::Ignore);
+    let mut second = extension(48, Criticality::Ignore);
+    second.extension_value = Octets::owned(vec![1, b'x']);
+    let unknown = extension(UNKNOWN, Criticality::Ignore);
+    let with = |fields| checked(&setup(vec![], fields)?);
+    assert_eq!(with(vec![first.clone(), second.clone()])?, []);
+    let unknown_between = with(vec![first.clone(), unknown, second.clone()])?;
+    assert_eq!(unknown_between.len(), 1);
+    assert_eq!(
+        unknown_between[0].ie(),
+        Some((UNKNOWN, Criticality::Ignore))
+    );
+    assert_eq!(unknown_between[0].cause(), None);
+
+    let reversed = with(vec![second, first.clone(), first])?;
+    assert_eq!(reversed.len(), 2);
+    for deviation in &reversed {
+        assert!(deviation.rejects());
+        assert_eq!(
+            deviation.cause(),
+            Some(CauseProtocol::abstract_syntax_error_falsely_constructed_message),
+        );
+    }
+    let Deviation::InList { item, .. } = &reversed[0] else {
+        panic!()
+    };
+    let Deviation::InExtensions {
+        extended,
+        ie,
+        extension,
+    } = item.as_ref()
+    else {
+        panic!()
+    };
+    assert_eq!((*extended, *ie), ("Item", (23, "Item", 1)));
+    assert!(matches!(
+        **extension,
+        Deviation::OutOfOrder {
+            id: EXTENSION_INDEX,
+            position: 1,
+            after: 48,
+            ..
+        }
+    ));
+    assert!(
+        reversed[1]
+            .to_string()
+            .contains("at position 2, is also at position 1")
+    );
+    Ok(())
+}

@@ -21,6 +21,7 @@ IMPORTS
 	id-ConnectionItem,
 	id-ExtendedCause,
 	id-ExtensionIndex,
+	id-NodeNameUtf8,
 	id-Item,
 	id-Tunnel,
 	id-TransferKind,
@@ -252,7 +253,8 @@ Mixed ::= SEQUENCE {
 }
 
 Item-ExtIEs TOY-PROTOCOL-EXTENSION ::= {
-	{ ID id-ExtensionIndex	CRITICALITY ignore	EXTENSION IndexOfItem	PRESENCE optional },
+	{ ID id-ExtensionIndex	CRITICALITY ignore	EXTENSION IndexOfItem	PRESENCE optional }|
+	{ ID id-NodeNameUtf8	CRITICALITY ignore	EXTENSION NodeNameUtf8	PRESENCE optional },
 	...
 }
 

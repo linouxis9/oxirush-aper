@@ -1968,7 +1968,10 @@ pub mod toy_ies {
                 Some({
                     reader.extension_container(
                         Self::NAME,
-                        &[(40, "ExtensionIndex", oxirush_aper::Criticality::Ignore)],
+                        &[
+                            (40, "ExtensionIndex", oxirush_aper::Criticality::Ignore),
+                            (48, "NodeNameUtf8", oxirush_aper::Criticality::Ignore),
+                        ],
                     );
                     (ProtocolExtensionContainer::decode(reader)
                         .map_err(in_field("ie_extensions"))?)

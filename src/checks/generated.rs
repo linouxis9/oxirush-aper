@@ -160,6 +160,7 @@ pub fn of_an_extension<P: Diagnostics>(deviation: &Deviation<P>) -> bool {
             **extension,
             Deviation::UnexpectedIe { .. }
                 | Deviation::RepeatedIe { .. }
+                | Deviation::OutOfOrder { .. }
                 | Deviation::IeCriticality { .. }
         ),
         _ => false,

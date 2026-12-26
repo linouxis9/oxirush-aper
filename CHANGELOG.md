@@ -139,6 +139,7 @@ All notable changes to `oxirush-aper` are recorded here.
 
 ### Fixed
 
+- Check the relative order of known extension IDs, even if both use Ignore.
 - Report a repeated extension ID with its first position.
 - Resolve an extension container by its type, including aliases and indented definitions.
 - Check the values, padding and nested IEs in CHOICE extension additions.

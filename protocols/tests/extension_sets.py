@@ -34,7 +34,7 @@ def of_asn1(files):
     def objects(name):
         found = re.findall(rf"\{{\s*ID\s+id-({NAME})\s+CRITICALITY\s+(\w+)", defined[name])
         assert len(found) == defined[name].count("CRITICALITY"), name
-        return {(int(ids[ie]), ie, criticality) for ie, criticality in found}
+        return [(int(ids[ie]), ie, criticality) for ie, criticality in found]
 
     single = rf"ProtocolIE-SingleContainer\s*{SET}"
     named = {name: re.match(rf"\s*{single}", text) for name, text in defined.items()}
@@ -62,7 +62,7 @@ def of_bindings(text):
         call = r"\.(?:extension_container|choice_extension)\(\s*Self::NAME,\s*&\[(.*?)\],?\s*\)"
         for noted in re.findall(call, of, re.S):
             ie = r"\(\s*(\d+),\s*\"([^\"]+)\",\s*oxirush_aper::Criticality::(\w+),?\s*\)"
-            ies = {(int(id), ie, of.lower()) for id, ie, of in re.findall(ie, noted)}
+            ies = [(int(id), ie, of.lower()) for id, ie, of in re.findall(ie, noted)]
             assert sets.setdefault(name, ies) == ies, name
     return sets
 
