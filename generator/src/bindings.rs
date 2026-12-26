@@ -1552,13 +1552,10 @@ impl Bindings {
         Ok(())
     }
 
-    /// The documentation of `into_owned` of the type `name`. A value that is kept is
-    /// what a caller looks for by other words, which find it in the documentation.
     fn owned_doc(&self, out: &mut String, name: &str) -> Result<()> {
         writeln!(
             out,
-            "/// Copies the octets that the value borrows, so that you can keep it: a \
-             `{name}<'static>`."
+            "/// Returns an owned `{name}<'static>` by copying the borrowed data."
         )?;
         writeln!(out, "#[doc(alias(\"to_owned\", \"owned\", \"keep\"))]")?;
         Ok(())

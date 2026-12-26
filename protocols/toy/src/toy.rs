@@ -279,7 +279,7 @@ pub mod toy_containers {
         pub value: Octets<'a>,
     }
     impl<'a> ProtocolIEField<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `ProtocolIEField<'static>`.
+        /// Returns an owned `ProtocolIEField<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> ProtocolIEField<'static> {
@@ -328,7 +328,7 @@ pub mod toy_containers {
         }
     }
     impl<'a> ProtocolIEContainer<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `ProtocolIEContainer<'static>`.
+        /// Returns an owned `ProtocolIEContainer<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> ProtocolIEContainer<'static> {
             ProtocolIEContainer(self.0.into_iter().map(|item| item.into_owned()).collect())
@@ -380,7 +380,7 @@ pub mod toy_containers {
         pub extension_value: Octets<'a>,
     }
     impl<'a> ProtocolExtensionField<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `ProtocolExtensionField<'static>`.
+        /// Returns an owned `ProtocolExtensionField<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> ProtocolExtensionField<'static> {
@@ -429,7 +429,7 @@ pub mod toy_containers {
         }
     }
     impl<'a> ProtocolExtensionContainer<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `ProtocolExtensionContainer<'static>`.
+        /// Returns an owned `ProtocolExtensionContainer<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> ProtocolExtensionContainer<'static> {
             ProtocolExtensionContainer(self.0.into_iter().map(|item| item.into_owned()).collect())
@@ -500,7 +500,7 @@ pub mod toy_ies {
         }
     }
     impl<'a> Algorithms<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `Algorithms<'static>`.
+        /// Returns an owned `Algorithms<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> Algorithms<'static> {
@@ -1038,7 +1038,7 @@ pub mod toy_ies {
         }
     }
     impl<'a> ConnectionListRes<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `ConnectionListRes<'static>`.
+        /// Returns an owned `ConnectionListRes<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> ConnectionListRes<'static> {
             ConnectionListRes(self.0.into_iter().map(|item| item.into_owned()).collect())
@@ -1086,7 +1086,7 @@ pub mod toy_ies {
         }
     }
     impl<'a> ConnectionListResAck<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `ConnectionListResAck<'static>`.
+        /// Returns an owned `ConnectionListResAck<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> ConnectionListResAck<'static> {
             ConnectionListResAck(self.0.into_iter().map(|item| item.into_owned()).collect())
@@ -1190,7 +1190,7 @@ pub mod toy_ies {
         }
     }
     impl<'a> Container<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `Container<'static>`.
+        /// Returns an owned `Container<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> Container<'static> {
@@ -1243,7 +1243,7 @@ pub mod toy_ies {
         pub ie_extensions: Option<ProtocolExtensionContainer<'static>>,
     }
     impl<'a> ContainerBlob<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `ContainerBlob<'static>`.
+        /// Returns an owned `ContainerBlob<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> ContainerBlob<'static> {
             ContainerBlob {
@@ -1751,7 +1751,7 @@ pub mod toy_ies {
         pub ie_extensions: Option<ProtocolExtensionContainer<'static>>,
     }
     impl<'a> GTPTunnel<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `GTPTunnel<'static>`.
+        /// Returns an owned `GTPTunnel<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> GTPTunnel<'static> {
             GTPTunnel {
@@ -1814,7 +1814,7 @@ pub mod toy_ies {
         }
     }
     impl<'a> IMSI<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `IMSI<'static>`.
+        /// Returns an owned `IMSI<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> IMSI<'static> {
@@ -1987,7 +1987,7 @@ pub mod toy_ies {
         }
     }
     impl<'a> Items<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `Items<'static>`.
+        /// Returns an owned `Items<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> Items<'static> {
             Items(self.0.into_iter().map(|item| item.into_owned()).collect())
@@ -2208,7 +2208,7 @@ pub mod toy_ies {
         }
     }
     impl<'a> NASPDU<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `NASPDU<'static>`.
+        /// Returns an owned `NASPDU<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> NASPDU<'static> {
@@ -2318,7 +2318,7 @@ pub mod toy_ies {
         }
     }
     impl<'a> NodeName<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `NodeName<'static>`.
+        /// Returns an owned `NodeName<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> NodeName<'static> {
@@ -2366,7 +2366,7 @@ pub mod toy_ies {
         }
     }
     impl<'a> NodeNameUtf8<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `NodeNameUtf8<'static>`.
+        /// Returns an owned `NodeNameUtf8<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> NodeNameUtf8<'static> {
@@ -2546,7 +2546,7 @@ pub mod toy_ies {
         choice_Extensions(ProtocolIEField<'static>),
     }
     impl<'a> ResetType<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `ResetType<'static>`.
+        /// Returns an owned `ResetType<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> ResetType<'static> {
             match self {
@@ -2613,7 +2613,7 @@ pub mod toy_ies {
         pub ie_extensions: Option<ProtocolExtensionContainer<'static>>,
     }
     impl<'a> SecurityContext<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `SecurityContext<'static>`.
+        /// Returns an owned `SecurityContext<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> SecurityContext<'static> {
             SecurityContext {
@@ -2684,7 +2684,7 @@ pub mod toy_ies {
         }
     }
     impl<'a> SecurityKey<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `SecurityKey<'static>`.
+        /// Returns an owned `SecurityKey<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> SecurityKey<'static> {
@@ -2728,7 +2728,7 @@ pub mod toy_ies {
         pub protocol_ies: ProtocolIEContainer<'a>,
     }
     impl<'a> SetupTransfer<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `SetupTransfer<'static>`.
+        /// Returns an owned `SetupTransfer<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> SetupTransfer<'static> {
             SetupTransfer {
@@ -2884,7 +2884,7 @@ pub mod toy_ies {
         target_Extension(ProtocolIEField<'static>),
     }
     impl<'a> Target<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `Target<'static>`.
+        /// Returns an owned `Target<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> Target<'static> {
             match self {
@@ -2996,7 +2996,7 @@ pub mod toy_ies {
         pub ie_extensions: Option<ProtocolExtensionContainer<'static>>,
     }
     impl<'a> TransferItem<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `TransferItem<'static>`.
+        /// Returns an owned `TransferItem<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> TransferItem<'static> {
             TransferItem {
@@ -3122,7 +3122,7 @@ pub mod toy_ies {
         }
     }
     impl<'a> TransferList<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `TransferList<'static>`.
+        /// Returns an owned `TransferList<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> TransferList<'static> {
             TransferList(self.0.into_iter().map(|item| item.into_owned()).collect())
@@ -3167,7 +3167,7 @@ pub mod toy_ies {
         }
     }
     impl<'a> TransportLayerAddress<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `TransportLayerAddress<'static>`.
+        /// Returns an owned `TransportLayerAddress<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> TransportLayerAddress<'static> {
@@ -3204,7 +3204,7 @@ pub mod toy_ies {
         choice_Extensions(ProtocolIEField<'static>),
     }
     impl<'a> Tunnel<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `Tunnel<'static>`.
+        /// Returns an owned `Tunnel<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> Tunnel<'static> {
             match self {
@@ -3490,7 +3490,7 @@ pub mod toy_pdu_contents {
         pub protocol_ies: ProtocolIEContainer<'a>,
     }
     impl<'a> ErrorIndication<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `ErrorIndication<'static>`.
+        /// Returns an owned `ErrorIndication<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> ErrorIndication<'static> {
             ErrorIndication {
@@ -3539,7 +3539,7 @@ pub mod toy_pdu_contents {
         pub protocol_ies: ProtocolIEContainer<'a>,
     }
     impl<'a> Notification<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `Notification<'static>`.
+        /// Returns an owned `Notification<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> Notification<'static> {
             Notification {
@@ -3582,7 +3582,7 @@ pub mod toy_pdu_contents {
         pub value: Octets<'a>,
     }
     impl<'a> AnonymousPrivateMessagePrivateIEs<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `AnonymousPrivateMessagePrivateIEs<'static>`.
+        /// Returns an owned `AnonymousPrivateMessagePrivateIEs<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> AnonymousPrivateMessagePrivateIEs<'static> {
             AnonymousPrivateMessagePrivateIEs {
@@ -3627,7 +3627,7 @@ pub mod toy_pdu_contents {
         }
     }
     impl<'a> PrivateMessagePrivateIEs<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `PrivateMessagePrivateIEs<'static>`.
+        /// Returns an owned `PrivateMessagePrivateIEs<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> PrivateMessagePrivateIEs<'static> {
             PrivateMessagePrivateIEs(self.0.into_iter().map(|item| item.into_owned()).collect())
@@ -3668,7 +3668,7 @@ pub mod toy_pdu_contents {
         pub private_ies: PrivateMessagePrivateIEs<'a>,
     }
     impl<'a> PrivateMessage<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `PrivateMessage<'static>`.
+        /// Returns an owned `PrivateMessage<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> PrivateMessage<'static> {
             PrivateMessage {
@@ -3712,7 +3712,7 @@ pub mod toy_pdu_contents {
         pub protocol_ies: ProtocolIEContainer<'a>,
     }
     impl<'a> ReleaseRequest<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `ReleaseRequest<'static>`.
+        /// Returns an owned `ReleaseRequest<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> ReleaseRequest<'static> {
             ReleaseRequest {
@@ -3758,7 +3758,7 @@ pub mod toy_pdu_contents {
         pub protocol_ies: ProtocolIEContainer<'a>,
     }
     impl<'a> ResetRequest<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `ResetRequest<'static>`.
+        /// Returns an owned `ResetRequest<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> ResetRequest<'static> {
             ResetRequest {
@@ -3804,7 +3804,7 @@ pub mod toy_pdu_contents {
         pub protocol_ies: ProtocolIEContainer<'a>,
     }
     impl<'a> ResetResponse<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `ResetResponse<'static>`.
+        /// Returns an owned `ResetResponse<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> ResetResponse<'static> {
             ResetResponse {
@@ -3851,7 +3851,7 @@ pub mod toy_pdu_contents {
         pub protocol_ies: ProtocolIEContainer<'a>,
     }
     impl<'a> SetupFailure<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `SetupFailure<'static>`.
+        /// Returns an owned `SetupFailure<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> SetupFailure<'static> {
             SetupFailure {
@@ -3905,7 +3905,7 @@ pub mod toy_pdu_contents {
         pub protocol_ies: ProtocolIEContainer<'a>,
     }
     impl<'a> SetupRequest<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `SetupRequest<'static>`.
+        /// Returns an owned `SetupRequest<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> SetupRequest<'static> {
             SetupRequest {
@@ -3954,7 +3954,7 @@ pub mod toy_pdu_contents {
         pub protocol_ies: ProtocolIEContainer<'a>,
     }
     impl<'a> SetupResponse<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `SetupResponse<'static>`.
+        /// Returns an owned `SetupResponse<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> SetupResponse<'static> {
             SetupResponse {
@@ -4015,7 +4015,7 @@ pub mod toy_pdu_descriptions {
         pub value: Octets<'a>,
     }
     impl<'a> InitiatingMessage<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `InitiatingMessage<'static>`.
+        /// Returns an owned `InitiatingMessage<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> InitiatingMessage<'static> {
@@ -4064,7 +4064,7 @@ pub mod toy_pdu_descriptions {
         pub value: Octets<'a>,
     }
     impl<'a> SuccessfulOutcome<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `SuccessfulOutcome<'static>`.
+        /// Returns an owned `SuccessfulOutcome<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> SuccessfulOutcome<'static> {
@@ -4114,7 +4114,7 @@ pub mod toy_pdu_descriptions {
         unsuccessfulOutcome(UnsuccessfulOutcome<'a>),
     }
     impl<'a> TOYPDU<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `TOYPDU<'static>`.
+        /// Returns an owned `TOYPDU<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> TOYPDU<'static> {
@@ -4181,7 +4181,7 @@ pub mod toy_pdu_descriptions {
         pub value: Octets<'a>,
     }
     impl<'a> UnsuccessfulOutcome<'a> {
-        /// Copies the octets that the value borrows, so that you can keep it: a `UnsuccessfulOutcome<'static>`.
+        /// Returns an owned `UnsuccessfulOutcome<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         #[inline]
         pub fn into_owned(self) -> UnsuccessfulOutcome<'static> {
