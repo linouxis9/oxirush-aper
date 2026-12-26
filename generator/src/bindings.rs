@@ -1,18 +1,15 @@
-//! The bindings on `oxirush-aper`: the types that rasn-compiler resolved from the
-//! ASN.1, each written with its codec in aligned PER, its conversions and, with the
-//! `inspect` feature, its JSON form.
+//! Writes the types of a protocol and their codecs.
 //!
-//! rasn-compiler parses the modules and resolves their references, their parameters
-//! and their constraints, and writes what it resolved as bindings for rasn. Those
-//! bindings are the description that this backend reads: a struct is a SEQUENCE, an
-//! enum an ENUMERATED or a CHOICE, a tuple struct a type with a name, and the `rasn`
-//! attributes have the names that ASN.1 gives and the constraints. The same
-//! description becomes the bindings for rasn of the benchmarks, so that both
-//! have the same types by construction.
+//! rasn-compiler parses the ASN.1 modules, resolves them and writes bindings for rasn.
+//! This backend reads these bindings. A struct is a SEQUENCE, an enum is an ENUMERATED
+//! or a CHOICE, and a tuple struct is a type with a name. The `rasn` attributes have the
+//! ASN.1 names and the constraints.
 //!
-//! What the two protocols do not have is refused, and not written wrongly: a member
-//! with a default value, an extension addition of a SEQUENCE, a size with an
-//! extension marker on a list, a constraint that is no range.
+//! The benchmarks use the bindings for rasn too, so both codecs have the same types.
+//!
+//! The backend refuses what NGAP and S1AP do not have: a member with a default value, an
+//! extension addition of a SEQUENCE, a list whose size has an extension marker, and a
+//! constraint that is not a range.
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
@@ -83,9 +80,8 @@ struct Member {
     name: String,
     /// The name that ASN.1 gives the member or the alternative.
     asn: String,
-    /// Whether the value owns its octets: the extension container of a SEQUENCE and
-    /// the extension of a CHOICE, which a value has seldom, so that a type whose own
-    /// members borrow nothing has no lifetime for them.
+    // Whether the value owns its octets. The extensions of a SEQUENCE and of a CHOICE
+    // do, so that a type that borrows nothing else has no lifetime.
     owned: bool,
     kind: Kind,
     optional: bool,
@@ -682,9 +678,8 @@ fn integer(range: Range) -> Result<Kind> {
 // ── Writing the bindings ────────────────────────────────────────────────────
 
 struct Bindings {
-    /// The types that borrow: those that hold octets, a long bit string, a character
-    /// string or an open type, and those that hold such a type in a member that does
-    /// not own its octets.
+    // The types that borrow: octets, long bit strings, character strings and open types,
+    // and the types that contain one. A member that owns its octets does not count.
     borrowing: BTreeSet<String>,
     /// The types whose values are copied: numbers, arrays and short bit strings with a
     /// name, and the values of an ENUMERATED.
@@ -1193,8 +1188,8 @@ impl Bindings {
         })
     }
 
-    /// `Debug` of a key, which shows its length, and of a type whose open type may hold
-    /// one, which shows the length of the octets of that open type when it does.
+    // Writes `Debug` of a key and of a type that may contain one. It shows the length of
+    // the octets.
     fn debug(&self, out: &mut String, definition: &Definition, named: &str) -> Result<()> {
         let name = &definition.name;
         writeln!(out, "impl core::fmt::Debug for {named} {{")?;
@@ -1238,9 +1233,9 @@ impl Bindings {
         Ok(())
     }
 
-    /// `Display` and `Debug` of a PLMN identity, which print its MCC and its MNC, with
-    /// its conversions to and from the `Plmn` of oxirush-utils, and those of another
-    /// type that is a fixed number of octets, which print them in hexadecimal.
+    // Writes `Display` and `Debug` of a type that is a fixed number of octets, in
+    // hexadecimal. A PLMN identity shows its MCC and MNC, and converts from and to
+    // `Plmn` of oxirush-utils.
     fn printed(&self, out: &mut String, name: &str) -> Result<()> {
         let fmt = "fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result";
         // The octets of a PLMN identity, through the types that it is a name for.
@@ -2212,11 +2207,10 @@ fn bounds(range: &Range) -> String {
     }
 }
 
-/// Whether a line of documentation that rasn-compiler takes from a comment of the ASN.1
-/// is a sentence, which says something of the type: the comments of the modules are
-/// also the banners of their sections, as `NAS TRANSPORT ELEMENTARY PROCEDURES` between
-/// lines of asterisks and the letter of a list, which the documentation of the type that
-/// comes after them does not have.
+// Whether a comment of the ASN.1 describes the type.
+//
+// rasn-compiler also takes the title of a section, or the letter of a list, for the
+// documentation of the next type.
 fn sentence(doc: &syn::Expr) -> bool {
     let syn::Expr::Lit(syn::ExprLit {
         lit: syn::Lit::Str(text),

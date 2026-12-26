@@ -1,7 +1,7 @@
-//! The generator of the bindings of a protocol crate, which its `build/` runs with the
-//! names of its protocol: rasn-compiler on the ASN.1 of the specification, then the
-//! bindings, the registry, the inspection and the bindings for rasn of the benchmarks, written by the
-//! modules of this crate, and what a PDU of the protocol does.
+//! Runs the generator for one protocol. The `build/` of a protocol crate calls it.
+//!
+//! It runs rasn-compiler on the ASN.1 of the specification. Then it writes the types,
+//! the registry, the tables for `inspect` and the bindings for rasn.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -336,10 +336,8 @@ fn rasn_support(protocol: &Protocol, generated: &str) -> Result<String> {
     Ok(out)
 }
 
-/// Whether the transfers of protocol IEs of the registry, which it reads from the ASN.1,
-/// are the types of the bindings that are a container of protocol IEs and no message of
-/// the registry: each SEQUENCE whose one member is `protocolIEs`. A protocol may have
-/// none.
+// Checks that the transfers of the registry are the types that have only the member
+// `protocolIEs` and are not a message.
 fn transfers(bindings: &str, registry: &Registry) -> Result<()> {
     let containers = Regex::new(
         r"pub struct (\w+)<'a>\s*\{\s*pub protocol_ies:\s*ProtocolIEContainer<'a>,?\s*\}",

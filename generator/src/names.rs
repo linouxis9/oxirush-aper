@@ -66,10 +66,8 @@ pub const ABBREVIATIONS: &[&str] = &[
     "X2", "XMEID", "XMSI",
 ];
 
-/// Identifiers that are written otherwise than the others of their specification, each
-/// with the name that its words give: a capital inside a word, `ProSe` and `pc5` or
-/// `PQI` without the capital that starts them, capitals that no hyphen cuts where the
-/// other identifiers have one, `engNB` for `en-gNB`, and `sNSSAI` for `s-NSSAI`.
+/// Identifiers whose words cannot be read from their capitals and hyphens, such as
+/// `engNB` for `en-gNB`. Each has its Rust name.
 pub const WRITTEN_OTHERWISE: &[(&str, &str)] = &[
     ("parentTImeSource", "parent_time_source"),
     ("fiveGProSepc5QoSFlowList", "five_g_prose_pc5_qos_flow_list"),
@@ -165,9 +163,8 @@ fn with_first(word: &str, upper: bool) -> String {
     first + &word[1..]
 }
 
-/// `lower`, the letters in lower case that `rest` has after `from`, up to where an
-/// abbreviation of [`MIXED`] starts in them, and with the digits after them otherwise,
-/// unless those start `5G`.
+// The end of the lower-case letters after `from`. They end where an abbreviation of
+// [`MIXED`] starts. Digits after them belong to the word, unless they start `5G`.
 fn lower_word(rest: &str, from: usize, lower: usize) -> usize {
     let starts = MIXED.iter().filter_map(|mixed| {
         let at = rest[from.max(1)..].find(mixed)? + from.max(1);

@@ -15,11 +15,10 @@
    limitations under the License.
 */
 
-//! The length determinants of the reader and of the writer, and the fragments of a value
-//! that they loop on (X.691 §11.9). These run with the unit tests, before the tests of
-//! `tests/`: a length that is read or written wrong makes a loop of fragments there that
-//! never ends, which holds them, and these fail at once. A value in fragments is checked
-//! after the lengths that it is written with, in the same test, for the same reason.
+//! Tests of the length determinants and the fragments of a value (X.691 §11.9).
+//!
+//! They are unit tests because they run before `tests/`. A wrong length would make a
+//! loop there that never ends.
 
 use crate::{BitString, Reader, UNBOUNDED, Writer};
 use alloc::vec;

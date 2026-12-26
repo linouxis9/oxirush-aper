@@ -1,5 +1,4 @@
-//! The readers of the IEs of a container: one pass over the octets of a message, or over
-//! the IEs of a value that is decoded, which decodes the IEs that are asked for alone.
+//! Reads the IEs of a container in one pass, and decodes only those that are asked for.
 
 use alloc::borrow::Cow;
 use alloc::vec::Vec;
@@ -12,51 +11,46 @@ use super::{
 };
 use crate::{Criticality, Decode, Error, Reader};
 
-/// What a container's IEs are read from: the octets of the message of a PDU, which are
-/// scanned as they are read, or the IEs of a message or of a transfer that is decoded.
-/// `ies`, `ie` and `items` of a PDU and of a message make one.
+/// The IEs that `ie`, `ies` and `items` read: the octets of a message, or a decoded
+/// message or transfer.
 pub struct Source<'s, P: Protocol> {
-    /// The name that ASN.1 gives the message, which an error names.
+    // The name in ASN.1, for the errors.
     message: &'static str,
     fields: Fields<'s, P>,
 }
 
-/// Where the IEs of a source are.
 enum Fields<'s, P: Protocol> {
-    /// The octets of a message: its extension bit, the count of its IEs, then the IEs.
+    // The octets of a message.
     Octets(&'s [u8]),
-    /// The IEs of a value.
+    // The IEs of a decoded message.
     Decoded(&'s [P::Field<'s>]),
-    /// Why the IEs cannot be read.
+    // Why the IEs cannot be read.
     Failed(Error),
 }
 
 impl<'s, P: Protocol> Source<'s, P> {
-    /// The IEs of the octets of a message, which ASN.1 names `message`: a SEQUENCE of a
-    /// container of protocol IEs, and what a later release adds.
+    /// The IEs of the octets of the message `message`.
     #[doc(hidden)]
     pub fn __of_octets(message: &'static str, octets: &'s [u8]) -> Self {
         let fields = Fields::Octets(octets);
         Self { message, fields }
     }
 
-    /// The IEs of a value that is decoded, which ASN.1 names `message`.
+    /// The IEs of the decoded message `message`.
     #[doc(hidden)]
     pub fn __of_fields(message: &'static str, fields: &'s [P::Field<'s>]) -> Self {
         let fields = Fields::Decoded(fields);
         Self { message, fields }
     }
 
-    /// No IE, for `error`.
+    /// No IE, but this error.
     #[doc(hidden)]
     pub fn __failed(message: &'static str, error: Error) -> Self {
         let fields = Fields::Failed(error);
         Self { message, fields }
     }
 
-    /// The IEs of the message of `pdu`: of a message that ASN.1 names `message` when the
-    /// specification has one for it, and an error for a message that has no container of
-    /// protocol IEs.
+    /// The IEs of the message in `pdu`. An error for a private message.
     #[doc(hidden)]
     pub fn __of_pdu<X: Pdu<'s> + InProtocol<Protocol = P>>(pdu: &'s X) -> Source<'s, P> {
         let set = super::object_set::<P>(pdu.direction(), pdu.procedure_code());
@@ -72,8 +66,7 @@ impl<'s, P: Protocol> Source<'s, P> {
         }
     }
 
-    /// Every occurrence of the IE `T`, in the order of the container, each decoded as its
-    /// type.
+    /// Returns an iterator over every occurrence of the IE `T`.
     pub fn ies<T: Ie<Protocol = P>>(self) -> Ies<'s, T> {
         let message = self.message;
         Ies {
@@ -83,14 +76,13 @@ impl<'s, P: Protocol> Source<'s, P> {
         }
     }
 
-    /// The first occurrence of the IE `T`, decoded as its type; `None` when the container
-    /// has none.
+    /// Decodes the first IE `T`, or returns `None` if there is none.
     pub fn ie<T: Ie<Protocol = P>>(self) -> Option<Result<T::Value<'s>, Error>> {
         self.ies::<T>().next()
     }
 
-    /// The items of the first occurrence of the list `L`, each decoded as the IE of its
-    /// single container: nothing when the container has no such list.
+    /// Returns an iterator over the items of the first list `L`. It is empty if there is
+    /// none.
     pub fn items<L: List<Protocol = P>>(self) -> Items<'s, L::Item> {
         let message = self.message;
         let state = match self.ies_entries::<L>() {
@@ -107,7 +99,7 @@ impl<'s, P: Protocol> Source<'s, P> {
         }
     }
 
-    /// The first occurrence of the IE `T`, as it is in the container.
+    // The first IE `T`, not decoded.
     fn ies_entries<T: Ie<Protocol = P>>(self) -> Option<Result<__Entry<'s, P>, Error>> {
         let mut walk = self.walk();
         loop {
@@ -119,14 +111,13 @@ impl<'s, P: Protocol> Source<'s, P> {
         }
     }
 
-    /// The IEs of the source, in their order.
+    /// The IEs, in their order.
     #[doc(hidden)]
     #[inline]
     pub fn __walk(self) -> __Walk<'s, P> {
         self.walk()
     }
 
-    /// The IEs of the source, in their order.
     #[inline]
     fn walk(self) -> __Walk<'s, P> {
         match self.fields {
@@ -140,19 +131,16 @@ impl<'s, P: Protocol> Source<'s, P> {
     }
 }
 
-/// The octets of the value of an IE, borrowed from what the IEs are read from: in one
-/// piece, or in fragments, which a read of the IE from its first octet gathers.
+// The value of an IE, borrowed from the message.
 #[derive(Clone, Copy)]
 pub(super) enum Value<'s> {
-    /// The octets of the value.
     Whole(&'s [u8]),
-    /// The octets of the IE, from its first one, whose value came in fragments.
+    // The octets of the IE from its identifier, if its value came in fragments.
     Fragmented(&'s [u8]),
 }
 
 impl<'s> Value<'s> {
-    /// The octets of the value: borrowed when they are in one piece, and gathered from
-    /// their fragments otherwise, by the read that the walk made of the IE.
+    // The octets of the value. Fragments are copied into one piece.
     pub(super) fn octets<P: Protocol>(&self) -> Result<Cow<'s, [u8]>, Error> {
         match self {
             Value::Whole(octets) => Ok(Cow::Borrowed(octets)),
@@ -164,8 +152,7 @@ impl<'s> Value<'s> {
     }
 }
 
-/// One IE of a container, as it is there: what the macro that extracts IEs keeps of the
-/// first occurrence of each that a field asks for, before it decodes it.
+/// An IE of a container, not decoded.
 #[doc(hidden)]
 #[derive(Clone, Copy)]
 pub struct __Entry<'s, P: Protocol> {
@@ -177,14 +164,13 @@ pub struct __Entry<'s, P: Protocol> {
 }
 
 impl<'s, P: Protocol> __Entry<'s, P> {
-    /// The identifier of the IE.
+    /// Returns the identifier.
     #[inline]
     pub fn id(&self) -> u16 {
         self.id
     }
 
-    /// The value of the IE, decoded as the type of `T`, in a message that ASN.1 names
-    /// `message`: an error of the kind `UndecodableIe` when it does not decode.
+    /// Decodes the value as the IE `T`, in the message `message`.
     #[inline]
     pub fn decode<T: Ie<Protocol = P>>(&self, message: &str) -> Result<T::Value<'s>, Error> {
         let read = match self.value {
@@ -201,18 +187,17 @@ impl<'s, P: Protocol> __Entry<'s, P> {
     }
 }
 
-/// The value of the IE `T` that octets gathered from fragments hold, which borrows nothing
-/// from them: seldom, and apart from the usual path.
+// Decodes a value that came in fragments. It borrows nothing.
 #[cold]
 #[inline(never)]
 fn gathered<'s, T: Ie>(octets: &[u8]) -> Result<T::Value<'s>, Error> {
     T::__owned(octets)
 }
 
-/// The IEs of a container, one after the other: what the macro that extracts IEs walks.
+/// The IEs of a container, one after the other.
 #[doc(hidden)]
 pub enum __Walk<'s, P: Protocol> {
-    /// The octets of a message, as they are read: the IEs start on an octet, `at`.
+    // The octets of a message. The next IE starts at the octet `at`.
     Octets {
         octets: &'s [u8],
         at: usize,
@@ -221,20 +206,18 @@ pub enum __Walk<'s, P: Protocol> {
         position: usize,
         extended: bool,
     },
-    /// The IEs of a value.
+    // The IEs of a decoded message.
     Decoded {
         fields: &'s [P::Field<'s>],
         position: usize,
     },
-    /// An error, which is given once.
+    // An error, which is returned once.
     Failed(Option<Error>),
 }
 
-/// The criticality and the open type that `octets` start with, in the layout that a sender
-/// mostly writes, and the octets after them: the criticality in the first octet, and the
-/// octets of the type after their length in one octet or in two. `None` for another layout,
-/// and for one that a reader notes a fault of. The codec reads those, and it reads the same
-/// from this layout, which the tests hold them to.
+// The criticality and the open type at the start of `octets`, and the octets after them,
+// in the layout that most senders write. `None` for another layout or a fault: the codec
+// reads these.
 #[inline(always)]
 fn criticality_and_value(octets: &[u8]) -> Option<(Criticality, &[u8], &[u8])> {
     let [criticality, rest @ ..] = octets else {
@@ -260,8 +243,7 @@ fn criticality_and_value(octets: &[u8]) -> Option<(Criticality, &[u8], &[u8])> {
     Some((criticality, value, rest))
 }
 
-/// The IE at the start of `octets`, in the layout of [`criticality_and_value`] after its
-/// identifier in two octets, and the octets after it.
+// The IE at the start of `octets` in this layout, and the octets after it.
 #[inline(always)]
 pub(super) fn usual(octets: &[u8]) -> Option<(u16, Criticality, &[u8], &[u8])> {
     let (id, rest) = octets.split_first_chunk()?;
@@ -269,8 +251,7 @@ pub(super) fn usual(octets: &[u8]) -> Option<(u16, Criticality, &[u8], &[u8])> {
     Some((u16::from_be_bytes(*id), criticality, value, rest))
 }
 
-/// The PDU that `octets` are, in the layout of [`criticality_and_value`] after its
-/// direction and its procedure code in an octet each.
+/// Reads a PDU in this layout.
 #[doc(hidden)]
 #[inline(always)]
 pub fn __usual_pdu(octets: &[u8]) -> Option<(Direction, u8, Criticality, &[u8])> {
@@ -288,8 +269,7 @@ pub fn __usual_pdu(octets: &[u8]) -> Option<(Direction, u8, Criticality, &[u8])>
     Some((direction, *procedure_code, criticality, value))
 }
 
-/// The next IE of the octets of a container, which starts on the octet `at`: its
-/// identifier, its criticality, its value and the octet after it.
+// The IE at the octet `at`, and the octet after it.
 #[inline(always)]
 pub(super) fn field<'s, P: Protocol>(
     octets: &'s [u8],
@@ -306,8 +286,7 @@ pub(super) fn field<'s, P: Protocol>(
     }
 }
 
-/// The IE that starts on the octet `at` of the octets of a container, in another layout than
-/// the one of [`usual`], as the codec of the IE reads it.
+// The same for an IE in another layout, read by the codec.
 #[cold]
 #[inline(never)]
 fn unusual<'s, P: Protocol>(
@@ -326,8 +305,7 @@ fn unusual<'s, P: Protocol>(
 }
 
 impl<'s, P: Protocol> __Walk<'s, P> {
-    /// The IEs of the octets of a message: its extension bit, then its container, whose
-    /// count comes first, in the two octets after the first (X.691 §11.9.4.1, §11.5.7.3).
+    // Reads the extension bit and the number of IEs (X.691 §11.9.4.1, §11.5.7.3).
     fn of_octets(message: &'static str, octets: &'s [u8]) -> Self {
         match head(octets) {
             Ok((extended, left)) => Self::Octets {
@@ -342,8 +320,7 @@ impl<'s, P: Protocol> __Walk<'s, P> {
         }
     }
 
-    /// The next IE of the identifier `id`, or why the IEs cannot be read, which is given
-    /// once: the IEs of other identifiers are passed over in one loop.
+    // The next IE `id`, or the error, once.
     #[inline]
     fn next_of(&mut self, id: u16) -> Option<Result<__Entry<'s, P>, Error>> {
         match self {
@@ -386,7 +363,7 @@ impl<'s, P: Protocol> __Walk<'s, P> {
         }
     }
 
-    /// The next IE, or why the IEs cannot be read, which is given once.
+    // The next IE, or the error, once.
     #[inline(always)]
     #[allow(clippy::should_implement_trait)]
     pub fn next(&mut self) -> Option<Result<__Entry<'s, P>, Error>> {
@@ -445,14 +422,16 @@ impl<'s, P: Protocol> __Walk<'s, P> {
     }
 }
 
-/// Every occurrence of the IE `T` in a container, in its order, each decoded as the type
-/// of `T`: `ies::<T>()` of a PDU or of a message.
+/// An iterator over every occurrence of the IE `T`.
 ///
-/// The octets of the message of a PDU are read as the iterator goes: an IE of another
-/// identifier is passed over, and its value is not decoded. An error ends it: the value of
-/// an occurrence that does not decode is an error of the kind `UndecodableIe`, after which
-/// the next occurrence is read, and octets that are no container of protocol IEs an error
-/// of the kind `Decode`, which is the last item.
+/// `ies::<T>()` of a PDU or a message returns it.
+///
+/// # Errors
+///
+/// - `UndecodableIe`: a value does not decode. The iterator continues with the next one.
+/// - `WrongMessage`: the private message, which has no protocol IEs.
+/// - `Decode`: the list of IEs cannot be read, for example because the octets end too
+///   early. The iterator ends.
 pub struct Ies<'s, T: Ie> {
     walk: __Walk<'s, T::Protocol>,
     message: &'static str,
@@ -473,31 +452,32 @@ impl<'s, T: Ie> Iterator for Ies<'s, T> {
     }
 }
 
-/// An iterator over the items of a list of single containers, each decoded as the IE `T`.
+/// An iterator over the items of a list, each of which is the IE `T`.
 ///
-/// `items()` of the type of a list and `items::<L>()` of a PDU or of a message create it.
-/// The second reads the octets of the list and does not build the list.
+/// `items()` of a list and `items::<L>()` of a PDU or a message return it. The second
+/// one does not allocate the list.
 ///
-/// An item of another IE is skipped when its criticality is `ignore` or `notify`, as clause
-/// 10.3.4.2 of TS 36.413 says. `check()` of a PDU reports it.
+/// An item of another IE is skipped if its criticality is `ignore` or `notify`
+/// (TS 36.413 clause 10.3.4.2). `check()` of a PDU reports it.
 ///
 /// # Errors
 ///
-/// - `UnexpectedIe` for an item of another IE whose criticality is `reject`. The iterator
-///   goes on after it.
-/// - `UndecodableIe` for an item that does not decode. The iterator goes on after it.
-/// - `UndecodableIe`, with the IE of the list, for octets that are no list. The iterator
-///   ends after it.
+/// - `UnexpectedIe`: an item of another IE has the criticality `reject`. The iterator
+///   continues.
+/// - `UndecodableIe` for an item: the item does not decode. The iterator continues.
+/// - `UndecodableIe` for the IE of the list: the octets are not a list. The iterator
+///   ends.
+/// - `WrongMessage`: the private message, which has no protocol IEs.
+/// - `Decode`: the list of IEs cannot be read, for example because the octets end too
+///   early. The iterator ends.
 pub struct Items<'s, T: Ie> {
     state: State<'s, T::Protocol>,
     ie: PhantomData<T>,
 }
 
-/// Where the items of a list are.
 enum State<'s, P: Protocol> {
-    /// The octets of the list.
     Walking(Walking<'s, P>),
-    /// The IEs of a list that is decoded, and the name that ASN.1 gives its type.
+    // The name of the list in ASN.1, and its items.
     Decoded(
         &'static str,
         core::iter::Enumerate<core::slice::Iter<'s, P::Field<'s>>>,
@@ -506,11 +486,10 @@ enum State<'s, P: Protocol> {
     Done,
 }
 
-/// A list of single containers, as it is read: the octets of the list IE, which the
-/// errors name, where the next item is, and how many are left.
+// The octets of a list, the position of the next item and the number of items left.
 struct Walking<'s, P: Protocol> {
     list: __Entry<'s, P>,
-    /// The name that ASN.1 gives the type of the list.
+    // The name of the type in ASN.1.
     name: &'static str,
     octets: Cow<'s, [u8]>,
     message: &'static str,
@@ -520,7 +499,6 @@ struct Walking<'s, P: Protocol> {
 }
 
 impl<'s, P: Protocol> Walking<'s, P> {
-    /// The list of the IE `list`, whose items and size are in `set`: its count is read.
     fn of(
         list: __Entry<'s, P>,
         message: &'static str,
@@ -549,7 +527,7 @@ impl<'s, P: Protocol> Walking<'s, P> {
         }
     }
 
-    /// The item after the one that was read, of `used` octets.
+    // Goes to the next item, and returns the index of the last one.
     fn advance(&mut self, used: usize) -> usize {
         self.at += used;
         self.left -= 1;
@@ -559,7 +537,6 @@ impl<'s, P: Protocol> Walking<'s, P> {
 }
 
 impl<'s, P: Protocol> __Entry<'s, P> {
-    /// `error` is why the value of this IE does not decode.
     #[cold]
     fn undecodable(&self, error: Error, message: &str) -> Error {
         __undecodable_ie::<P>(error, message, self.id, self.criticality, self.position)
@@ -641,8 +618,8 @@ impl<'s, T: Ie> Iterator for Items<'s, T> {
     }
 }
 
-/// The items of the first occurrence of the list `L` among `fields`, the IEs of a value
-/// that ASN.1 names `message`.
+/// Returns an iterator over the items of the first list `L` in `fields`, the IEs of
+/// `message`.
 #[doc(hidden)]
 pub fn items_of_fields<'s, L: List>(
     message: &'static str,
@@ -651,7 +628,7 @@ pub fn items_of_fields<'s, L: List>(
     Source::__of_fields(message, fields).items::<L>()
 }
 
-/// The items of the list `L`, whose entries are `fields`, each an IE `T`.
+/// Returns an iterator over the items of the list `L`.
 #[doc(hidden)]
 pub fn __items_of_list<'s, L: __ListOfIes, T: Ie>(
     fields: &'s [<T::Protocol as Protocol>::Field<'s>],
@@ -662,7 +639,7 @@ pub fn __items_of_list<'s, L: __ListOfIes, T: Ie>(
     }
 }
 
-/// For the bindings: the entries of the list of single containers `L`.
+/// Reads the items of the list `L`.
 #[doc(hidden)]
 pub fn __read_items<'a, L: __ListOfIes, F: Field<'a>>(
     reader: &mut Reader<'a>,
@@ -679,7 +656,6 @@ pub fn __read_items<'a, L: __ListOfIes, F: Field<'a>>(
     Ok(list)
 }
 
-/// The IE that starts at the octet where `reader` is.
 #[inline(always)]
 pub(super) fn read_field<'a, F: Field<'a>>(reader: &mut Reader<'a>) -> Result<F, Error> {
     match usual(reader.rest()) {
@@ -691,8 +667,7 @@ pub(super) fn read_field<'a, F: Field<'a>>(reader: &mut Reader<'a>) -> Result<F,
     }
 }
 
-/// For the macro that extracts IEs: that the IEs are read from a `N`, or from a PDU that
-/// holds one, and the name that ASN.1 gives `N`.
+/// Checks that the IEs are read from an `N`, or from a PDU that has one.
 #[diagnostic::on_unimplemented(
     message = "the IEs are read from a `{Self}`, which is no `{N}`, nor a PDU that holds one",
     label = "a `{N}`, or a PDU that holds one, is expected here",
@@ -701,7 +676,7 @@ pub(super) fn read_field<'a, F: Field<'a>>(reader: &mut Reader<'a>) -> Result<F,
 )]
 #[doc(hidden)]
 pub trait __Holds<N> {
-    /// The name that ASN.1 gives `N`, or why `self` does not hold one.
+    /// Returns the name of `N` in ASN.1, or an error if `self` has another message.
     fn __message(&self) -> Result<&'static str, Error>;
 }
 
@@ -713,9 +688,7 @@ impl<'a, M: Container<'a>> __Holds<M> for M {
 }
 
 impl<'s, P: Protocol> Source<'s, P> {
-    /// For the macro that extracts IEs: each IE, given to `each`, then what follows them,
-    /// which is no container of protocol IEs; an error when the IEs cannot be read, as the
-    /// codec of the message would say.
+    /// Calls `each` with every IE. Returns an error if the IEs cannot be read.
     #[doc(hidden)]
     #[inline]
     pub fn __each(self, mut each: impl FnMut(__Entry<'s, P>)) -> Result<(), Error> {
@@ -758,8 +731,7 @@ impl<'s, P: Protocol> Source<'s, P> {
     }
 }
 
-/// The extension bit of the octets of a message, and the count of the IEs of its
-/// container, in the two octets after the first (X.691 §11.9.4.1, §11.5.7.3).
+// The extension bit of a message and the number of its IEs (X.691 §11.9.4.1, §11.5.7.3).
 #[inline]
 fn head(octets: &[u8]) -> Result<(bool, usize), Error> {
     match octets {
@@ -781,9 +753,8 @@ fn head(octets: &[u8]) -> Result<(bool, usize), Error> {
     }
 }
 
-/// What a later release adds to the message after its container, which ends on the octet
-/// `at`, when its extension bit says so. Octets after it trail, and are not read (X.691
-/// §11.1.4).
+// Skips the extension additions after the IEs. Octets after them are ignored (X.691
+// §11.1.4).
 #[inline]
 fn tail(octets: &[u8], at: usize, extended: bool) -> Result<(), Error> {
     if !extended {
@@ -794,13 +765,12 @@ fn tail(octets: &[u8], at: usize, extended: bool) -> Result<(), Error> {
     reader.skip_additions()
 }
 
-/// For the macro that extracts IEs: what the IEs are read from, a message or a transfer,
-/// or a PDU, which the registry of a protocol implements this for.
+/// What `__extract_ies!` reads: a message, a transfer or a PDU.
 #[doc(hidden)]
 pub trait __Source<'s> {
     /// The protocol.
     type Protocol: Protocol;
-    /// The IEs of `self` as a `N`.
+    /// Returns the IEs of `self` as an `N`.
     fn __source<N>(&'s self) -> Result<Source<'s, Self::Protocol>, Error>
     where
         Self: __Holds<N>;
@@ -819,8 +789,8 @@ impl<'s, 'a: 's, M: Container<'a>> __Source<'s> for M {
     }
 }
 
-/// For the registry of a protocol: that a PDU holds the message `M`, and the name that
-/// ASN.1 gives it; an error of the kind `WrongMessage` for another message.
+/// Returns the name of the message `M`, or an error of the kind `WrongMessage` if the
+/// PDU has another message.
 #[doc(hidden)]
 pub fn __pdu_holds<'p, 'a, X: Pdu<'p>, M: Message<'a, Protocol = X::Protocol>>(
     pdu: &X,

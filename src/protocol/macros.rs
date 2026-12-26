@@ -1,19 +1,17 @@
-//! The macros of the protocol crates, written once: the registry of a protocol calls those
-//! that write its types from its lists, and the public macros of a protocol crate, as
-//! `build_ngap!`, call the others with the path of the crate, the module of its bindings and
-//! their own name. None is called otherwise, and all are hidden from the documentation.
+//! The macros behind the protocol crates.
+//!
+//! The registry of a protocol crate calls some to write its types. The public macros of
+//! the crate, such as `build_ngap!`, call the others. They are hidden from the
+//! documentation.
 
-/// The procedures of a protocol, which its `src/registry.rs` lists from the ASN.1: the
-/// code, the name and the criticality of each, then for each of its messages the
-/// direction, the kind, the name that ASN.1 gives it, its type and the IEs of its object
-/// set, each with its identifier, its criticality and its presence. A message that has no
-/// container of protocol IEs, as a private message, has no object set.
+/// Takes the procedures of a protocol, from its `src/registry.rs`.
 ///
-/// The type of the message that the macros build, the kinds of a PDU, the messages whose protocol IEs a PDU gives and,
-/// with the `inspect` feature, the messages of a view and of a tree, the IEs that each can
-/// have and the criticality that ASN.1 assigns all come from these lines. The type of a
-/// message is written with the lifetime `'a`, which the macro declares where it names the
-/// type.
+/// A procedure has its code, its name and its criticality. Each of its messages has its
+/// direction, its kind, its name in ASN.1 and its object set: the identifier, the
+/// criticality and the presence of each IE. A private message has no object set.
+///
+/// It writes the kinds of a PDU, the traits of each message, and the tables of the
+/// messages.
 #[doc(hidden)]
 #[macro_export]
 // The registry of a protocol calls it in its crate, whose items `crate::` names.
@@ -32,21 +30,19 @@ macro_rules! __procedures {
             $([$($unsuccessful_ie:literal $unsuccessful_criticality:ident
                 $unsuccessful_presence:ident),*])?;)?
     })*) => {
-        /// The message of a PDU, which says its direction and its procedure: each variant
-        /// is one message, by the name of its type.
+        /// The message of a PDU: `kind()` of the PDU returns it.
         #[derive(Clone, Debug, PartialEq, Eq)]
         #[non_exhaustive]
         pub enum $kind {
             $($(#[doc = concat!("`", $initiating_name, "`.")] $initiating,)?)*
             $($(#[doc = concat!("`", $successful_name, "`.")] $successful,)?)*
             $($(#[doc = concat!("`", $unsuccessful_name, "`.")] $unsuccessful,)?)*
-            /// A procedure that the specification does not have in that direction, which
-            /// is the one that `direction()` of the PDU gives.
+            /// A procedure that the specification does not have in this direction.
             Other { direction: $crate::Direction, procedure_code: u8 },
         }
 
         impl $kind {
-            #[doc = concat!("Return this kind's ", $protocol_name, " procedure code.")]
+            /// Returns the procedure code.
             pub fn procedure_code(&self) -> u8 {
                 match self {
                     $(
@@ -58,9 +54,9 @@ macro_rules! __procedures {
                 }
             }
 
-            /// The initiating message of the procedure of a successful or an unsuccessful
-            /// outcome, which the outcome answers. `None` for an initiating message, which
-            /// answers none, and for a procedure that the specification does not have.
+            /// Returns the message that this one answers.
+            ///
+            /// Returns `None` for an initiating message and for an unknown procedure.
             pub const fn initiating(&self) -> Option<Self> {
                 let procedure_code = match self {
                     $($(Self::$successful => $code,)?)*
@@ -89,9 +85,7 @@ macro_rules! __procedures {
         )?)*
 
         impl crate::$bindings::$pdu<'_> {
-            /// The message of this PDU, by the name of its type, or the direction and the
-            /// procedure code of a procedure that the specification does not have in that
-            /// direction.
+            /// Returns which message this PDU has.
             pub fn kind(&self) -> $kind {
                 let procedure_code = self.procedure_code();
                 let kind = match self {
@@ -113,9 +107,7 @@ macro_rules! __procedures {
             }
         }
 
-        /// The object set of each message: the direction and the procedure code of its
-        /// PDU, the name that ASN.1 gives it, the criticality of its procedure, and the IEs
-        /// that its container of protocol IEs can have, in the order of the set.
+        // The object set of each message.
         pub(crate) const OBJECT_SETS: &[$crate::protocol::ObjectSet] = &[
             $($($crate::protocol::ObjectSet {
                 direction: $crate::Direction::Initiating,
@@ -146,12 +138,12 @@ macro_rules! __procedures {
             },)?)*
         ];
 
-        /// Where each message is in the object sets, by its direction and its procedure code.
+        // The index in `OBJECT_SETS`, by direction and procedure code.
         pub(crate) const OBJECT_SET_INDEX: [[u16; 256]; 3] =
             $crate::protocol::__object_set_index(OBJECT_SETS);
 
-        /// The messages, as the inspection reads them: the object set of each, the
-        /// functions of its type and the path of its type, in the order of the sets.
+        // The object set of each message, the functions of its type and the path of its
+        // type.
         #[cfg(feature = "inspect")]
         pub(crate) const MESSAGES: &[$crate::inspect::Message] = &[
             $($((
@@ -173,9 +165,7 @@ macro_rules! __procedures {
     };
 }
 
-/// The traits of one message of a protocol, of a direction and a procedure code, and its
-/// readers of IEs: of a container of protocol IEs when its object set is listed, and of a
-/// private message otherwise.
+/// Implements the traits of a message. Without a list of IEs, it is a private message.
 #[doc(hidden)]
 #[macro_export]
 // The registry of a protocol calls it in its crate, whose items `crate::` names.
@@ -222,8 +212,7 @@ macro_rules! __message {
     };
 }
 
-/// The readers of the IEs of a message or of a transfer of a protocol: `ies`, `ie` and
-/// `items`, of what `what` names.
+/// Writes `ies`, `ie`, `items`, `set_ie` and `put_ie` of a message or a transfer.
 #[doc(hidden)]
 #[macro_export]
 // The registry of a protocol calls it in its crate, whose items `crate::` names.
@@ -232,9 +221,11 @@ macro_rules! __readers {
     ($protocol:path, $what:literal, $type:ty) => {
         impl<'a> $type {
             #[doc = concat!(
-                "Every occurrence of the IE `T` in this ", $what, ", in its order, each decoded \
-                 as the type of `T`: an error of the kind `UndecodableIe` for one that does \
-                 not decode. The IEs of other identifiers are passed over, and not decoded."
+                "Returns an iterator over every occurrence of the IE `T` in this ", $what, ".\n\n\
+                 No other IE is decoded.\n\n\
+                 # Errors\n\n\
+                 `UndecodableIe`: a value does not decode. The iterator continues with the next \
+                 one."
             )]
             #[inline]
             pub fn ies<T: $crate::protocol::Ie<Protocol = $protocol>>(
@@ -246,9 +237,11 @@ macro_rules! __readers {
             }
 
             #[doc = concat!(
-                "The first occurrence of the IE `T` in this ", $what, ", decoded as the type \
-                 of `T`; `None` when it does not have it. `check()` of a PDU reports an IE \
-                 that a message has twice, and [`ies`](Self::ies) gives each occurrence."
+                "Decodes the first IE `T` of this ", $what, ", or returns `None` if it does \
+                 not have the IE.\n\n\
+                 No other IE is decoded. [`ies`](Self::ies) returns the repeated ones.\n\n\
+                 # Errors\n\n\
+                 `UndecodableIe`: the value does not decode."
             )]
             #[inline]
             pub fn ie<T: $crate::protocol::Ie<Protocol = $protocol>>(
@@ -258,10 +251,11 @@ macro_rules! __readers {
             }
 
             #[doc = concat!(
-                "Iterates over the items of the first list `L` in this ", $what, ".\n\n\
-                 Each item is read in the octets of the list, and the list is not built. The \
-                 iterator is empty when there is no such list. An item of another IE is \
-                 skipped, or is an error when its criticality is `reject`."
+                "Returns an iterator over the items of the first list `L` in this ", $what, ".\n\n\
+                 The items are decoded one by one, and the list is not allocated. The iterator \
+                 is empty if there is no such list.\n\n\
+                 An item of another IE is skipped, unless its criticality is `reject`. \
+                 [`Items`](oxirush_aper::protocol::Items) lists the errors."
             )]
             #[inline]
             pub fn items<L: $crate::protocol::List<Protocol = $protocol>>(
@@ -273,11 +267,11 @@ macro_rules! __readers {
             }
 
             #[doc = concat!(
-                "Make the value that `value` converts into the value of the first occurrence \
-                 of the IE `T` in this ", $what, ", which keeps its criticality and its place: \
-                 `false` when it has none, which [`ie`](Self::ie) tells.\n\n\
+                "Changes the value of the first IE `T` in this ", $what, ", and returns `true`. \
+                 Returns `false` if it does not have the IE.\n\n\
+                 [`put_ie`](Self::put_ie) also adds the IE.\n\n\
                  # Errors\n\n\
-                 An error of the kind `Encode` for a value that does not encode."
+                 `Encode`: the value does not encode."
             )]
             pub fn set_ie<'v, T: $crate::protocol::Ie<Protocol = $protocol>>(
                 &mut self,
@@ -288,11 +282,10 @@ macro_rules! __readers {
 
             #[doc = concat!(
                 "Changes the value of the IE `T` in this ", $what, ", or adds the IE.\n\n\
-                 An IE that the ", $what, " has keeps its criticality and its place. One that it \
-                 does not have gets the criticality that the specification assigns it, and the \
-                 place that the specification gives it.\n\n\
+                 An IE that the ", $what, " has keeps its criticality and its position. A new IE \
+                 gets the criticality and the position of the specification.\n\n\
                  # Errors\n\n\
-                 - `Argument`: the specification gives this ", $what, " no such IE.\n\
+                 - `Argument`: the ", $what, " cannot have this IE, and does not have it.\n\
                  - `Encode`: the value does not encode."
             )]
             pub fn put_ie<'v, T: $crate::protocol::Ie<Protocol = $protocol>>(
@@ -310,16 +303,10 @@ macro_rules! __readers {
     };
 }
 
-/// The transfers of a protocol whose octets hold a container of protocol IEs, which its
-/// `src/registry.rs` lists from the ASN.1: the name that ASN.1 gives each, its type in the
-/// bindings, and the IEs of its object set, each with its identifier, its criticality and
-/// its presence.
+/// Takes the transfers of a protocol, from its `src/registry.rs`: the name of each in
+/// ASN.1, its type and its object set.
 ///
-/// The macros read and build the IEs of a transfer as they do those of a message, with
-/// the criticality that its object set assigns; each transfer has the readers of a
-/// message, and `check` and `check_structure`, which compare the octets of a transfer
-/// with its object set. With the `inspect` feature, the trees of a transfer take the
-/// criticality of each of its IEs from these lines.
+/// It implements the traits of each transfer, and writes its methods.
 #[doc(hidden)]
 #[macro_export]
 // The registry of a protocol calls it in its crate, whose items `crate::` names.
@@ -347,14 +334,13 @@ macro_rules! __transfer_sets {
             $crate::__readers!(crate::$protocol, "transfer", crate::$bindings::$type<'a>);
             impl crate::$bindings::$type<'_> {
                 #[doc = concat!(
-                    "How the ", $name, " that `octets` hold deviates from its object set, \
-                     the value of each IE included: as `check()` of a PDU compares a message \
-                     with its own, without the criticality of a procedure, which a transfer \
-                     has none of. The list is empty for a transfer that is constructed as \
-                     the specification has a sender construct it.\n\n\
+                    "Compares the octets of a ", $name, " with its specification, and returns \
+                     the deviations.\n\n\
+                     It covers the presence, the order, the criticality and the value of each \
+                     IE.\n\n\
                      # Errors\n\n\
-                     An error of the kind `Decode` when the octets are not a container of \
-                     protocol IEs."
+                     `Decode`: the list of IEs cannot be read, for example because the octets \
+                     end too early."
                 )]
                 pub fn check(
                     octets: &[u8],
@@ -363,13 +349,11 @@ macro_rules! __transfer_sets {
                 }
 
                 #[doc = concat!(
-                    "How the ", $name, " that `octets` hold deviates from its object set, \
-                     in its container alone: the presence, the order, the repetition and the \
-                     criticality of its IEs, whose values are not decoded, as \
-                     `check_structure()` of a PDU has them.\n\n\
+                    "Compares the octets of a ", $name, " with its specification, but does \
+                     not decode the values of the IEs.\n\n\
                      # Errors\n\n\
-                     An error of the kind `Decode` when the octets are not a container of \
-                     protocol IEs."
+                     `Decode`: the list of IEs cannot be read, for example because the octets \
+                     end too early."
                 )]
                 pub fn check_structure(
                     octets: &[u8],
@@ -379,8 +363,7 @@ macro_rules! __transfer_sets {
             }
         )*
 
-        /// The transfers of protocol IEs: the name that ASN.1 gives each, the name of its
-        /// type in the bindings, and the IEs of its object set.
+        // The name of each transfer in ASN.1, the name of its type, and its object set.
         #[cfg(feature = "inspect")]
         pub(crate) const TRANSFERS: &[$crate::inspect::Transfer] = &[$((
             $name,
@@ -390,9 +373,7 @@ macro_rules! __transfer_sets {
     };
 }
 
-/// The IEs of an object set, each as its identifier, the criticality that the set
-/// assigns it and its presence: none for a message that has no
-/// container of protocol IEs.
+/// Writes an object set, or `None` for a private message.
 #[doc(hidden)]
 #[macro_export]
 // The registry of a protocol calls it in its crate, whose items `crate::` names.
@@ -410,7 +391,7 @@ macro_rules! __object_set {
     };
 }
 
-/// Whether an IE of an object set is always there: its `PRESENCE`, as ASN.1 words it.
+/// Converts a presence of the registry.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __presence {
@@ -425,8 +406,7 @@ macro_rules! __presence {
     };
 }
 
-/// The object set of the message of a direction and a procedure code, in the registry of
-/// the protocol whose crate calls it: a constant.
+/// Returns the object set of a message, as a constant.
 #[doc(hidden)]
 #[macro_export]
 // The registry of a protocol calls it in its crate, whose items `crate::` names.
@@ -439,20 +419,17 @@ macro_rules! __set_of {
     };
 }
 
-/// The IEs of a protocol, which its `src/registry.rs` lists from the ASN.1: the identifier,
-/// the name that ASN.1 gives it and the type of each, the type that its octets contain,
-/// then the names that the macros take it by: its own, then those of its type. An IE that
-/// a value holds alone, in a single container, has its criticality after its identifier
-/// when its object sets give it one. An IE whose value is a list of single containers has
-/// the identifier of its item and the size of the list in parentheses after its type. An IE
-/// that holds a key is marked `@ key`. An IE of an extension container that has the type
-/// which the type that it extends gives it has its types in brackets after `where`, each
-/// with the types that it extends so.
+/// Takes the IEs of a protocol, from its `src/registry.rs`. A line has, in this order:
 ///
-/// The marker type of each IE, by the names that the macros take it by, and, with the
-/// `inspect` feature, the names and the types of a view and of a tree and the criticality
-/// of an IE in a single container all come from these lines. A type that borrows is
-/// written with the lifetime `'a`, which the macro declares where it names the type.
+/// - the identifier
+/// - the criticality, for an IE that is alone in a container
+/// - the name in ASN.1
+/// - `@ key`, if the IE has a key
+/// - the type of the value, then the type that its octets contain
+/// - the name that the macros take
+/// - after `where`, the type of the IE for each type that it extends
+///
+/// It writes the marker type of each IE, and the tables of the IEs.
 #[doc(hidden)]
 #[macro_export]
 // The registry of a protocol calls it in its crate, whose items `crate::` names.
@@ -463,8 +440,7 @@ macro_rules! __ies {
         $($ie:ty $(, $contents:ty)? $(=> $own:ident)?)?
         $(where [$($extending:ty: $($extended:ident)+),+])?;
     )*) => {
-        /// The IEs of the protocol, one marker type each, by the name that the macros
-        /// take, after the identifier that ASN.1 gives it.
+        /// The marker type of each IE, for `ie::<T>()` of a PDU and for the macros.
         #[allow(non_camel_case_types)]
         pub mod ie {
             $($($(
@@ -489,11 +465,10 @@ macro_rules! __ies {
             )?)?)*
         }
 
-        /// The identifier of each IE with the name that ASN.1 gives it after `id-`.
+        // The identifier and the name of each IE, sorted by identifier.
         pub(crate) const IE_NAMES: &[(u16, &str)] = &[$(($id, $name),)*];
 
-        /// Decodes `octets` as the type of the IE `id`, and tells what is wrong with them:
-        /// see `Protocol::__decodes`.
+        // See `Protocol::__decodes`.
         #[allow(clippy::type_complexity)]
         pub(crate) fn decodes<'a>(
             id: u16,
@@ -508,33 +483,28 @@ macro_rules! __ies {
             }
         }
 
-        /// The identifiers of the IEs whose type holds a key, which the list marks:
-        /// `Debug` shows the length of the octets of such an IE, and not the octets.
+        // The IEs with a key. `Debug` shows a length in place of their octets.
         pub(crate) const KEY_IES: &[u16] = &[$($({ let _ = stringify!($key); $id },)?)*];
 
-        /// The criticality that ASN.1 assigns to each IE that a value holds alone, in a
-        /// single container, when its object sets give it one.
+        // The criticality of each IE that is alone in a container.
         pub(crate) const ITEM_CRITICALITIES: &[(u16, $crate::Criticality)] =
             &[$($(($id, $crate::__criticality!($item)),)?)*];
 
-        /// The path of the type of each IE that has one type, and that of the type that
-        /// its octets contain.
+        // The type of each IE, and the type that its octets contain.
         #[cfg(feature = "inspect")]
         pub(crate) const IE_TYPES: &[(u16, &str, &str)] = &[
             $($(($id, stringify!($ie), concat!($(stringify!($contents))?)),)?)*
         ];
 
-        /// The IEs of an extension container that have the type which the type that
-        /// they extend gives them: the identifier, the name of a type that is extended
-        /// and the path of the type that the IE has there.
+        // The IEs whose type depends on the type that they extend: the identifier, the
+        // extended type and the type of the IE there.
         #[cfg(feature = "inspect")]
         pub(crate) const EXTENSION_TYPES: &[(u16, &str, &str)] = &[
             $($($($(($id, stringify!($extended), stringify!($extending)),)+)+)?)*
         ];
 
-        /// The functions of the type of the IE `id` where it extends the type that the
-        /// bindings name `extended`; `None` for an IE that has its type whatever it
-        /// extends.
+        // The type of the IE `id` where it extends the type `extended`, if it depends on
+        // it.
         #[cfg(feature = "inspect")]
         #[allow(clippy::match_single_binding)]
         pub(crate) fn extension(id: u16, extended: &str) -> Option<$crate::inspect::Typed> {
@@ -578,11 +548,11 @@ macro_rules! __ies {
     };
 }
 
-/// The lists of single containers of a protocol, one a line in its `src/registry.rs`.
+/// Takes the lists of a protocol whose items are IEs, from its `src/registry.rs`.
 ///
-/// A line has the type of the list, then the marker type of the IE of its items with the
-/// type of its value and its criticality. The lower and the upper bound of the size of the
-/// list follow, then the marker types of the IEs whose value is this list.
+/// A line has the type of the list, then the marker type, the type and the criticality
+/// of the item. The minimum and the maximum size follow, then the marker types of the
+/// IEs that have this list as their value.
 #[doc(hidden)]
 #[macro_export]
 // The registry of a protocol calls it in its crate, whose items `crate::` names.
@@ -604,12 +574,12 @@ macro_rules! __lists {
 
             impl<'a> crate::$bindings::$list<'a> {
                 #[doc = concat!(
-                    "Creates the list of `items`.\n\n\
-                     Each item is the IE [`", stringify!($item), "`](crate::ie::",
-                    stringify!($item), "), with the criticality `", stringify!($criticality),
-                    "` that the specification assigns it in this list.\n\n\
+                    "Creates the list from its items.\n\n\
+                     Each item becomes the IE [`", stringify!($item), "`](crate::ie::",
+                    stringify!($item), ") with the criticality `", stringify!($criticality),
+                    "`, as in the specification.\n\n\
                      # Errors\n\n\
-                     An error of the kind `Encode` for an item that does not encode."
+                     `Encode`: an item does not encode."
                 )]
                 pub fn from_items(
                     items: impl IntoIterator<Item = $value>,
@@ -619,10 +589,10 @@ macro_rules! __lists {
                 }
 
                 #[doc = concat!(
-                    "Iterates over the items of the list, each decoded as the IE [`",
+                    "Returns an iterator over the items, which are the IE [`",
                     stringify!($item), "`](crate::ie::", stringify!($item), ").\n\n\
-                     An item of another IE is skipped, or is an error when its criticality \
-                     is `reject`."
+                     An item of another IE is skipped, unless its criticality is `reject`. \
+                     [`Items`](oxirush_aper::protocol::Items) lists the errors."
                 )]
                 pub fn items(
                     &self,
@@ -638,7 +608,7 @@ macro_rules! __lists {
             })*
         )*)?
 
-        /// The object set of the items of each list, by the name of its type.
+        // The object set of the items of each list, by the name of its type.
         #[cfg(feature = "inspect")]
         pub(crate) const LISTS: &[(&str, &$crate::protocol::__ItemSet)] = &[$($((
             stringify!($list),
@@ -647,10 +617,10 @@ macro_rules! __lists {
     };
 }
 
-/// The marker type of a protocol and what the readers of `oxirush_aper::protocol` take of
-/// its bindings: its PDU, the IE of a container, its criticality, and the types that its
-/// deviations are told with. `triggering` names the alternatives of the `TriggeringMessage`
-/// of the protocol, in the order of the directions.
+/// Writes the marker type of a protocol and its traits.
+///
+/// `triggering` has the names of the `TriggeringMessage` values, in the order of the
+/// directions.
 #[doc(hidden)]
 #[macro_export]
 // The registry of a protocol calls it in its crate, whose items `crate::` names.
@@ -659,32 +629,28 @@ macro_rules! __protocol {
     (protocol $protocol:ident $protocol_name:literal, bindings $bindings:ident, pdu $pdu:ident,
         triggering $initiating:ident $successful:ident $unsuccessful:ident) => {
         #[doc = concat!(
-            $protocol_name, ", as the types that its deviations are answered with: the \
-             answer to a [`Deviation`] has the `TypeOfError`, the `CauseProtocol`, the \
-             `CriticalityDiagnostics-IE-Item` and the `CriticalityDiagnostics` of the \
-             protocol. The traits of `oxirush_aper::protocol` name the protocol by it."
+            "The marker type of ", $protocol_name, ".\n\n\
+             Its functions return the messages of the specification, with the IEs that each can \
+             have. The traits of [`oxirush_aper::protocol`] take it as their protocol."
         )]
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub struct $protocol;
 
         #[doc = concat!(
-            "One way in which a PDU is not as the specification has a sender construct it: \
-             what `check()` of a PDU reports, in the types of ", $protocol_name, ". See \
-             [`oxirush_aper::check::Deviation`], which the protocols share, for its variants \
-             and what each says."
+            "The types are those of ", $protocol_name, ". \
+             [`oxirush_aper::check::Deviation`] lists the variants."
         )]
         pub type Deviation = $crate::check::Deviation<$protocol>;
 
         impl $protocol {
-            /// The object set of each message of the protocol: its direction, its procedure
-            /// code, its name, the criticality of its procedure and its IEs, each with its
-            /// criticality and its presence.
+            /// Returns every message, with the IEs that it can have.
             pub fn object_sets() -> &'static [$crate::ObjectSet] {
                 crate::registry::OBJECT_SETS
             }
 
-            /// The object set of the message of a direction and a procedure code; `None`
-            /// where the specification has no such message.
+            /// Returns the message with this direction and procedure code.
+            ///
+            /// Returns `None` if the specification has no such message.
             pub fn object_set(
                 direction: $crate::Direction,
                 procedure_code: u8,
@@ -692,23 +658,23 @@ macro_rules! __protocol {
                 $crate::protocol::object_set::<$protocol>(direction, procedure_code)
             }
 
-            /// The object set of the message of a name: its letters and its digits,
-            /// whatever their case and whatever is between them.
+            /// Returns the message with this name.
+            ///
+            /// Only letters and digits are compared, without case.
             pub fn object_set_named(name: &str) -> Option<&'static $crate::ObjectSet> {
                 $crate::protocol::object_set_named::<$protocol>(name)
             }
 
-            /// The identifier of each IE with the name that ASN.1 gives it after `id-`, in
-            /// the order of the identifiers.
+            /// Returns the identifier and the name of each IE, sorted by identifier.
             pub fn ie_names() -> &'static [(u16, &'static str)] {
                 crate::registry::IE_NAMES
             }
 
-            /// The criticality that ASN.1 assigns to the IE `id` where a value holds it
-            /// alone, in a single container: an item of a list of single containers, or
-            /// the alternative that extends a CHOICE. `None` for an IE that no object set
-            /// of a single container has, as the IEs of a message, and for one that two of
-            /// these sets give two criticalities.
+            /// Returns the criticality of an IE that is alone in a container, such as an
+            /// item of a list.
+            ///
+            /// Returns `None` for other IEs, and for an IE that has several
+            /// criticalities.
             pub fn item_criticality(id: u16) -> Option<$crate::Criticality> {
                 let mut items = crate::registry::ITEM_CRITICALITIES.iter();
                 items.find(|(known, _)| *known == id).map(|(_, criticality)| *criticality)
@@ -934,8 +900,9 @@ macro_rules! __protocol {
     };
 }
 
-/// `extract_ngap_ies!` and `extract_s1ap_ies!`: the IEs that the fields ask for, from a
-/// message, a transfer or a PDU, in one pass over its IEs, each decoded once.
+/// `extract_ngap_ies!` and `extract_s1ap_ies!`.
+///
+/// They read the IEs of the fields in one pass, and decode each one once.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __extract_ies {
@@ -1003,8 +970,7 @@ macro_rules! __extract_ies {
     };
 }
 
-/// The arms of the macro that extracts IEs that its expansion calls: the value of a field,
-/// the error of the IEs that could not be read, and what a field is after the pass.
+/// The parts of `__extract_ies!`: the value of a field, and the errors.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __extract_ie {
@@ -1094,8 +1060,7 @@ macro_rules! __extract_ie {
     };
 }
 
-/// `build_ngap!` and `build_s1ap!`: the PDU of a message and its IEs, with the
-/// criticality of the procedure of the message or the one written before it.
+/// `build_ngap!` and `build_s1ap!`.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __build {
@@ -1125,7 +1090,7 @@ macro_rules! __build {
     };
 }
 
-/// What the macro that builds a PDU does once the criticality of the PDU is an expression.
+/// `__build!` with the criticality of the PDU as an expression.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __build_pdu {
@@ -1141,9 +1106,7 @@ macro_rules! __build_pdu {
     }};
 }
 
-/// The IEs of a call of the macro that builds a PDU, one after the other, into the message
-/// that is written: each with its criticality, or with the one that the object set assigns
-/// it. `OPT` stands before an IE whose value is an `Option`.
+/// Writes the IEs of a call of `__build!` one after the other.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __build_ies {
@@ -1200,8 +1163,8 @@ macro_rules! __build_ies {
     };
 }
 
-/// The criticality that the object set of a message assigns to an IE, as a constant. An IE
-/// that the set does not have does not compile.
+/// The criticality of an IE in the object set of a message, as a constant. An IE that
+/// the message cannot have does not compile.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __assigned_criticality {
@@ -1222,8 +1185,7 @@ macro_rules! __assigned_criticality {
     };
 }
 
-/// Why the IEs of a call of the macro that builds a PDU are not written as they are read:
-/// the one that is not, by its name.
+/// Finds the IE of a call of `__build!` that has a wrong syntax, and reports it.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __ie_syntax {
@@ -1244,7 +1206,7 @@ macro_rules! __ie_syntax {
     };
 }
 
-/// The criticality of a line of the registry of a protocol, as ASN.1 names it.
+/// Converts a criticality of the registry.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __criticality {

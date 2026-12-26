@@ -21,7 +21,8 @@ use core::fmt;
 
 /// An error in an encoding that the reader could still read.
 ///
-/// X.691 allows one encoding for each value. Some encoders write others. See
+/// X.691 allows one encoding for each value of the types in this crate. Some
+/// encoders write others. See
 /// [`decode_with_faults`](crate::decode_with_faults) and
 /// [`Reader::noting`](crate::Reader::noting).
 ///

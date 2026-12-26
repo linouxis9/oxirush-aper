@@ -27,18 +27,23 @@
 //! fn main() -> Result<(), Box<dyn std::error::Error>> {
 //!     let mut octets = Vec::new();
 //!     let mut writer = Writer::new(&mut octets);
+//!     // unsigned(value, lower bound, upper bound, has an extension marker)
 //!     // INTEGER (0..7): three bits
 //!     writer.unsigned(5, 0, 7, false)?;
-//!     // INTEGER (0..255, ...): the extension bit, then one octet, aligned
+//!     // INTEGER (0..255, ...): the extension bit, then one aligned octet
 //!     writer.unsigned(200, 0, 255, true)?;
-//!     // ENUMERATED with 6 root values and an extension marker: the fourth
+//!     // index(index, number of values, has an extension marker)
+//!     // The fourth value of an ENUMERATED with six values and an extension marker
 //!     writer.index(3, 6, true)?;
-//!     // SIZE (1..256) of a SEQUENCE OF: its count, then its items
+//!     // size(count, lower bound, upper bound)
+//!     // The two items of a SEQUENCE (SIZE (1..256)) OF INTEGER (0..1)
 //!     writer.size(2, 1, 256)?;
 //!     writer.unsigned(1, 0, 1, false)?;
 //!     writer.unsigned(0, 0, 1, false)?;
 //!     assert_eq!(octets, [0xa0, 0xc8, 0x30, 0x01, 0x80]);
 //!
+//!     // The reader takes the same bounds. The second argument of `index` is the number
+//!     // of values after the extension marker
 //!     let mut reader = Reader::new(&octets);
 //!     assert_eq!(reader.unsigned(0, 7, false)?, 5);
 //!     assert_eq!(reader.unsigned(0, 255, true)?, 200);
@@ -46,8 +51,10 @@
 //!     assert_eq!(reader.size(1, 256)?, 2);
 //!     assert_eq!((reader.bit()?, reader.bit()?), (true, false));
 //!
+//!     // 8 does not fit in INTEGER (0..7)
 //!     let error = Writer::new(&mut Vec::new()).unsigned(8, 0, 7, false).unwrap_err();
-//!     assert_eq!(error.to_string(), "the value does not encode: 8 is outside its constraint (0..7)");
+//!     let refused = "the value does not encode: 8 is outside its constraint (0..7)";
+//!     assert_eq!(error.to_string(), refused);
 //!     Ok(())
 //! }
 //! ```
@@ -58,24 +65,12 @@
 //! - [`Reader`] and [`Writer`]: read and write the fields of a type.
 //! - [`decode`], [`encode`] and [`encode_into`]: convert whole values.
 //! - [`decode_with_faults`]: finds errors in the encoding of a peer.
-//! - [`check`]: checks the IEs of a message against its specification.
-//! - [`protocol`]: the macros of a protocol crate.
+//!
+//! [`check`] and [`protocol`] are the shared part of oxirush-ngap and
+//! oxirush-s1ap. You do not need them to write a codec.
 //!
 //! The [README](https://github.com/linouxis9/oxirush-aper#readme) has an
-//! example of each task.
-//!
-//! # Types
-//!
-//! | ASN.1 | Rust |
-//! |-------|------|
-//! | INTEGER, ENUMERATED | Native integers |
-//! | BOOLEAN, NULL | `bool`, `()` |
-//! | OCTET STRING of a fixed size | `[u8; N]` |
-//! | OCTET STRING, open type | [`Octets`] |
-//! | BIT STRING of up to 64 bits | [`Bits`] |
-//! | BIT STRING | [`BitString`] |
-//! | Character strings | `Cow<str>` |
-//! | OBJECT IDENTIFIER | [`ObjectIdentifier`] |
+//! example of each task, and a table of the ASN.1 types with their methods.
 //!
 //! # The OxiRush family
 //!
@@ -289,8 +284,8 @@ pub fn decode<'a, T: Decode<'a>>(octets: &'a [u8]) -> Result<T, Error> {
 
 /// Decodes a value and reports what is wrong with its encoding.
 ///
-/// X.691 allows one encoding for each value. Some encoders write others that
-/// are still readable, such as a length in two octets instead of one. This
+/// X.691 allows one encoding for each value of the types in this crate. Some
+/// encoders write others that are still readable, such as a length in two octets instead of one. This
 /// function returns those [`Faults`] with the value.
 ///
 /// It does not look inside the octets of an open type. Decode them separately.

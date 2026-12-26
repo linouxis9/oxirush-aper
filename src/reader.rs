@@ -37,7 +37,7 @@ const RESERVED: usize = 4096;
 ///
 /// | Argument | Meaning |
 /// |----------|---------|
-/// | `lower`, `upper` | The smallest and largest value or size, inclusive. Use [`UNBOUNDED`] for a size without a limit |
+/// | `lower`, `upper` | The smallest and largest value or size, inclusive. Use [`UNBOUNDED`] for a string without a limit |
 /// | `extensible` | Whether the constraint ends with `, ...` |
 ///
 /// # Errors
@@ -720,6 +720,9 @@ impl<'a> Reader<'a> {
 
     /// Reads the size of a string or a list whose `upper` is below 65,536.
     ///
+    /// If the constraint has an extension marker, read the extension bit first.
+    /// For a list without an upper bound, use [`length`](Self::length).
+    ///
     /// # Errors
     ///
     /// The size is outside its constraint.
@@ -880,9 +883,8 @@ impl<'a> Reader<'a> {
 
     /// Reads an OCTET STRING.
     ///
-    /// The octets are borrowed, except for a string of 16,384 octets or more
-    /// without an upper bound below 65,536. Such a string arrives in fragments
-    /// and is copied.
+    /// The octets are borrowed, except for `SIZE (1)`, `SIZE (2)` and a string
+    /// that comes in fragments (16,384 octets or more).
     #[inline(always)]
     pub fn octet_string(
         &mut self,

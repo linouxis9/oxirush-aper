@@ -15,40 +15,44 @@
    limitations under the License.
 */
 
-//! What the application protocols of 3GPP that are written in aligned PER have in common,
-//! as NGAP (TS 38.413) and S1AP (TS 36.413): a PDU of three directions holds the message of
-//! a procedure in an open type, a message is a container of protocol IEs, and each IE is
-//! its identifier, its criticality and its value in an open type. The ASN.1 gives each
-//! message the object set of the IEs that it can have.
+//! The common part of the 3GPP application protocols in aligned PER, such as NGAP
+//! (TS 38.413) and S1AP (TS 36.413).
 //!
-//! The bindings of a protocol implement the traits of this module from their registry, the
-//! list of the procedures and of the IEs that the generator writes from the ASN.1: a marker
-//! type for the protocol ([`Protocol`]), its PDU ([`Pdu`]), the IE of a container
-//! ([`Field`]), each message ([`Message`]) and each transfer of protocol IEs
-//! ([`Transfer`]), both of them containers ([`Container`]), and one marker type for each
-//! IE ([`Ie`]). The readers and the macros of
-//! the protocol crates are written once, here, for every protocol.
+//! A PDU contains the message of a procedure. The message is a list of information
+//! elements (IEs). An IE has an identifier, a criticality and a value. The criticality
+//! says what a receiver does if it does not know the IE.
 //!
-//! # Reading the IEs that a program needs
+//! The specification gives each message an object set: the IEs that it can have, with
+//! their criticality and whether they are mandatory.
 //!
-//! [`Ies`] reads every occurrence of one IE in a container, in order, and decodes that IE
-//! alone: from the octets of the message of a PDU, which it scans without allocating, or
-//! from a message or a transfer that is decoded. The protocol crates give it as `ies` and
-//! `ie` of a PDU and of each message, and `items` walks the items of a list of single
-//! containers, as the E-RAB lists of S1AP, without building the list.
+//! # Traits
 //!
-//! An IE that a message has twice stays visible to `ies`, which gives each occurrence, and
-//! `check()` of the PDU reports the second as [`Deviation::RepeatedIe`]: `ie`, and the
-//! macro that extracts IEs, take the first.
+//! The generated code of a protocol crate implements them:
 //!
-//! Decoding an IE checks its value, as its type reads it. `check_structure()` of a PDU
-//! checks what clause 10 of the specification has a receiver look at in the container of
-//! its message, its object set, without decoding the values; `check()` decodes each value
-//! too. A program that reads the IEs that it needs and checks the structure of the message
-//! pays for those IEs alone. A transfer of protocol IEs has its own object set, which
-//! `check` and `check_structure` of its type compare its octets with.
+//! | Trait | Implemented by |
+//! |---|---|
+//! | [`Protocol`] | A marker type for the protocol, such as `oxirush_ngap::Ngap` |
+//! | [`Pdu`] | The PDU |
+//! | [`Message`] | Each message |
+//! | [`Transfer`] | Each octet string that contains IEs |
+//! | [`Container`] | Messages and transfers |
+//! | [`Field`] | An IE in a message, not decoded |
+//! | [`Ie`] | A marker type for each IE, such as `ie::Cause` |
+//! | [`List`] | The marker types of the IEs that are lists of IEs |
 //!
-//! [`Deviation::RepeatedIe`]: crate::check::Deviation::RepeatedIe
+//! # Reading IEs
+//!
+//! `ie::<T>()` and `ies::<T>()` of a PDU or a message decode only the IE `T`.
+//! `items::<L>()` decodes the items of a list one by one. The iterators are [`Ies`] and
+//! [`Items`].
+//!
+//! # Checking a PDU
+//!
+//! - [`check`] compares a PDU with its specification, and decodes each IE that the
+//!   message can have.
+//! - [`check_structure`] does not decode the values. Use it if your program reads only
+//!   some IEs.
+//! - [`check_transfer`] and [`check_transfer_structure`] check a transfer.
 
 mod address;
 mod build;
@@ -73,28 +77,26 @@ pub use read::{
 use crate::check::Diagnostics;
 use crate::{AsnType, Decode, Encode, Error, Faults, Octets, Reader, Writer};
 
-/// The criticality of an IE or of a procedure in the application protocols of 3GPP, as
-/// their ASN.1 has it (`Criticality ::= ENUMERATED { reject, ignore, notify }`): what a
-/// receiver does with what it does not comprehend. The bindings of each protocol take
-/// this type for theirs. Its `Display`, and the trees, name it as ASN.1 does, as
-/// `reject`.
+/// What a receiver does with an IE or a procedure that it does not know.
+///
+/// `Display` and the trees show the name in ASN.1, such as `reject`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Criticality {
-    /// The receiver rejects the procedure.
+    /// Reject the procedure.
     Reject,
-    /// The receiver ignores the IE.
+    /// Ignore the IE or the procedure.
     Ignore,
-    /// The receiver ignores the IE, and notifies the sender.
+    /// Ignore the IE or the procedure, and notify the sender.
     Notify,
 }
 
 impl Criticality {
-    /// The three, in the order of their indexes in PER.
+    /// The three values, in the order of the ASN.1.
     pub const ALL: [Self; 3] = [Self::Reject, Self::Ignore, Self::Notify];
-    /// The names that ASN.1 gives them, in the same order.
+    /// Their names, in the same order.
     pub const NAMES: [&'static str; 3] = ["reject", "ignore", "notify"];
 
-    /// The name that ASN.1 gives it: `reject`, `ignore` or `notify`.
+    /// Returns the name in ASN.1: `reject`, `ignore` or `notify`.
     pub const fn name(self) -> &'static str {
         Self::NAMES[self as usize]
     }
@@ -124,7 +126,7 @@ impl Encode for Criticality {
     }
 }
 
-/// The tree of a criticality is its name, as ASN.1 gives it.
+// The tree is the name.
 #[cfg(feature = "inspect")]
 impl crate::json::Tree for Criticality {
     const NAME: &'static str = "Criticality";
@@ -141,28 +143,27 @@ impl crate::json::Tree for Criticality {
     }
 }
 
-/// Whether an IE of an object set is always there, as the ASN.1 of the application
-/// protocols of 3GPP has it (`Presence ::= ENUMERATED { optional, conditional, mandatory
-/// }`): a receiver checks the mandatory IEs alone, since a condition is prose. The
-/// bindings of each protocol take this type for theirs. Its `Display`, and the trees,
-/// name it as ASN.1 does, as `mandatory`.
+/// Whether a message must have an IE.
+///
+/// `Display` and the trees show the name in ASN.1, such as `mandatory`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Presence {
-    /// The IE may be there.
+    /// The message may have the IE.
     Optional,
-    /// The IE is there under a condition that the specification states.
+    /// The message has the IE under a condition, which is in the text of the
+    /// specification.
     Conditional,
-    /// The IE is always there.
+    /// The message must have the IE.
     Mandatory,
 }
 
 impl Presence {
-    /// The three, in the order of their indexes in PER.
+    /// The three values, in the order of the ASN.1.
     pub const ALL: [Self; 3] = [Self::Optional, Self::Conditional, Self::Mandatory];
-    /// The names that ASN.1 gives them, in the same order.
+    /// Their names, in the same order.
     pub const NAMES: [&'static str; 3] = ["optional", "conditional", "mandatory"];
 
-    /// The name that ASN.1 gives it: `optional`, `conditional` or `mandatory`.
+    /// Returns the name in ASN.1: `optional`, `conditional` or `mandatory`.
     pub const fn name(self) -> &'static str {
         Self::NAMES[self as usize]
     }
@@ -192,7 +193,7 @@ impl Encode for Presence {
     }
 }
 
-/// The tree of a presence is its name, as ASN.1 gives it.
+// The tree is the name.
 #[cfg(feature = "inspect")]
 impl crate::json::Tree for Presence {
     const NAME: &'static str = "Presence";
@@ -209,25 +210,25 @@ impl crate::json::Tree for Presence {
     }
 }
 
-/// The direction of a PDU, the alternative of the PDU that holds a message: the
-/// initiating message of a procedure, or its successful or unsuccessful outcome. Its
-/// `Display`, and the trees, name it as ASN.1 does, as `InitiatingMessage`.
+/// Whether a PDU starts a procedure or ends it.
+///
+/// `Display` and the trees show the name in ASN.1, such as `InitiatingMessage`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Direction {
-    /// The initiating message of a procedure.
+    /// The PDU starts the procedure.
     Initiating,
-    /// The successful outcome of a procedure.
+    /// The PDU ends the procedure with success.
     Successful,
-    /// The unsuccessful outcome of a procedure.
+    /// The PDU ends the procedure with a failure.
     Unsuccessful,
 }
 
 impl Direction {
-    /// The three directions, in the order of the alternatives of a PDU.
+    /// The three directions, in the order of the ASN.1.
     pub const ALL: [Self; 3] = [Self::Initiating, Self::Successful, Self::Unsuccessful];
 
-    /// The name that ASN.1 gives the alternative of the PDU: `InitiatingMessage`,
-    /// `SuccessfulOutcome` or `UnsuccessfulOutcome`.
+    /// Returns the name in ASN.1: `InitiatingMessage`, `SuccessfulOutcome` or
+    /// `UnsuccessfulOutcome`.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Initiating => "InitiatingMessage",
@@ -236,7 +237,7 @@ impl Direction {
         }
     }
 
-    /// The direction of a name, as [`name`](Self::name) gives it.
+    /// Returns the direction with this [`name`](Self::name).
     pub fn named(name: &str) -> Option<Self> {
         Self::ALL
             .into_iter()
@@ -250,39 +251,33 @@ impl core::fmt::Display for Direction {
     }
 }
 
-/// A protocol, as the marker type that its bindings give it: `oxirush_ngap::Ngap`,
-/// `oxirush_s1ap::S1ap`. Its registry implements it, with the tables that the readers of
-/// this module read.
+/// A protocol: the marker type `oxirush_ngap::Ngap` or `oxirush_s1ap::S1ap`.
 pub trait Protocol: Diagnostics + Copy + core::fmt::Debug + 'static {
-    /// The name of the protocol, as `NGAP`.
+    /// The name of the protocol, such as `NGAP`.
     const NAME: &'static str;
-    /// The PDU of the bindings, which borrows its octets for `'a`.
+    /// The PDU, which borrows its octets.
     type Pdu<'a>: Pdu<'a, Protocol = Self>;
-    /// The IE of a container of protocol IEs, `ProtocolIEField` of the bindings.
+    /// An IE in a message, not decoded: `ProtocolIEField`.
     type Field<'a>: Field<'a, Protocol = Self>;
-    /// The object set of each message.
+    // The object set of each message.
     #[doc(hidden)]
     const __OBJECT_SETS: &'static [ObjectSet];
-    /// Where each message is in the object sets, by its direction and its procedure code.
+    // The index in `__OBJECT_SETS`, by direction and procedure code.
     #[doc(hidden)]
     const __OBJECT_SET_INDEX: &'static [[u16; 256]; 3];
-    /// The identifier of each IE with the name that ASN.1 gives it after `id-`, in the
-    /// order of the identifiers.
+    // The identifier and the name of each IE, sorted by identifier.
     #[doc(hidden)]
     const __IE_NAMES: &'static [(u16, &'static str)];
-    /// The identifiers of the IEs whose type holds a key.
+    // The identifiers of the IEs that contain a key.
     #[doc(hidden)]
     const __KEY_IES: &'static [u16];
-    /// Decodes `octets` as the type of the IE `id`, and tells what is wrong with them.
+    /// Decodes `octets` as the IE `id`, and returns what is wrong with them:
     ///
-    /// `None` is for an identifier that has no one type. `Err` is the error of the codec
-    /// for octets that do not decode. A value that decodes comes with two notes:
+    /// - the error of an encoding that refuses a value outside the root of a constraint
+    /// - the faults of the encoding
     ///
-    /// - the error of an encoding that refuses a value outside the root of an extensible
-    ///   constraint;
-    /// - what of its encoding has another form than the one of X.691.
-    ///
-    /// The lists of single containers in the value are added to `lists`.
+    /// The lists of IEs in the value are added to `lists`. Returns `None` if the IE has
+    /// no single type, and an error if the octets do not decode.
     #[doc(hidden)]
     #[allow(clippy::type_complexity)]
     fn __decodes<'a>(
@@ -292,38 +287,34 @@ pub trait Protocol: Diagnostics + Copy + core::fmt::Debug + 'static {
     ) -> Option<Result<(Option<Error>, Faults), Error>>;
 }
 
-/// A message of a protocol, as its ASN.1 has it: the direction and the procedure code of
-/// its PDU, the name that ASN.1 gives it, the criticality of its procedure, which its PDU
-/// has, and the IEs of its object set in the order of the set, each as its identifier,
-/// the criticality that the set assigns it and its presence. A message that has no
-/// container of protocol IEs, as a private message, has no object set.
+/// A message of the specification, with the IEs that it can have.
 ///
-/// The marker type of each protocol finds them: `Ngap::object_set(Direction::Initiating,
-/// 42)` of oxirush-ngap is the object set of a UE CONTEXT RELEASE REQUEST.
+/// The marker type of a protocol finds them:
+/// `Ngap::object_set(Direction::Initiating, 42)` returns the UE CONTEXT RELEASE REQUEST.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ObjectSet {
-    /// The direction of its PDU.
+    /// The direction of the message.
     pub direction: Direction,
-    /// The code of its procedure.
+    /// The procedure code.
     pub procedure_code: u8,
-    /// The name that ASN.1 gives the message.
+    /// The name of the message in ASN.1.
     pub name: &'static str,
-    /// The criticality that ASN.1 assigns to its procedure.
+    /// The criticality of the procedure.
     pub criticality: Criticality,
-    /// The IEs of its object set.
+    /// The identifier, the criticality and the presence of each IE, in the order of the
+    /// specification. `None` for a private message, which has no protocol IEs.
     pub ies: Option<&'static [(u16, Criticality, Presence)]>,
 }
 
-/// The object set of the message of a direction and a procedure code, when the
-/// specification has one.
+/// Returns the message with this direction and procedure code.
 #[doc(hidden)]
 pub fn object_set<P: Protocol>(direction: Direction, code: u8) -> Option<&'static ObjectSet> {
     let at = P::__OBJECT_SET_INDEX[direction as usize][usize::from(code)];
     P::__OBJECT_SETS.get(usize::from(at))
 }
 
-/// The object set of the message of a name: its letters and its digits, whatever their
-/// case and whatever is between them, as `ue context release request`.
+/// Returns the message with this name. Only letters and digits are compared, without
+/// case: `ue context release request` works too.
 #[doc(hidden)]
 pub fn object_set_named<P: Protocol>(name: &str) -> Option<&'static ObjectSet> {
     let letters = |name: &'_ str| {
@@ -338,8 +329,7 @@ pub fn object_set_named<P: Protocol>(name: &str) -> Option<&'static ObjectSet> {
         .find(|set| letters(set.name) == name)
 }
 
-/// The criticality that ASN.1 assigns to the procedure of a message, as the registry of
-/// a protocol has it: its PDU has it when the macros are given no other.
+/// Returns the criticality that the specification gives a procedure.
 #[doc(hidden)]
 pub const fn __criticality_of(
     sets: &[ObjectSet],
@@ -350,8 +340,8 @@ pub const fn __criticality_of(
     sets[index[direction as usize][code as usize] as usize].criticality
 }
 
-/// For the registry of a protocol: where each message is in its object sets, by its
-/// direction and its procedure code; `u16::MAX` where the protocol has no message.
+/// Makes the index of the object sets, by direction and procedure code. `u16::MAX` means
+/// no message.
 #[doc(hidden)]
 pub const fn __object_set_index(sets: &[ObjectSet]) -> [[u16; 256]; 3] {
     let mut index = [[u16::MAX; 256]; 3];
@@ -364,7 +354,7 @@ pub const fn __object_set_index(sets: &[ObjectSet]) -> [[u16; 256]; 3] {
     index
 }
 
-/// The name that ASN.1 gives the IE of an identifier, after `id-`.
+/// Returns the name of an IE in ASN.1, without `id-`.
 #[doc(hidden)]
 pub fn name<P: Protocol>(id: u16) -> Option<&'static str> {
     let names = P::__IE_NAMES;
@@ -372,15 +362,13 @@ pub fn name<P: Protocol>(id: u16) -> Option<&'static str> {
     at.ok().map(|at| names[at].1)
 }
 
-/// The protocol of a type of its bindings: of a PDU, of an IE of a container, of a
-/// message and of a transfer, whatever the octets that it borrows.
+/// The protocol of a PDU, a message, a transfer or an IE.
 pub trait InProtocol {
     /// The protocol.
     type Protocol: Protocol;
 }
 
-/// Returns the criticality that an object set assigns to the IE `id`, or `None` if the set
-/// does not have it.
+// The criticality of the IE `id` in an object set.
 const fn assigned_in(ies: &[(u16, Criticality, Presence)], id: u16) -> Option<Criticality> {
     // A `const fn` has no iterator.
     let mut at = 0;
@@ -393,31 +381,27 @@ const fn assigned_in(ies: &[(u16, Criticality, Presence)], id: u16) -> Option<Cr
     None
 }
 
-/// The name of a type of the bindings, of its path as the registry writes it: without the
-/// modules before it and the lifetime after it.
+/// Returns the name of a type from its path, without modules and lifetime.
 #[doc(hidden)]
 pub fn __type_name(path: &'static str) -> &'static str {
     let name = path.rsplit(':').next().unwrap_or(path);
     name.split('<').next().unwrap_or(name).trim()
 }
 
-/// A PDU of a protocol: one of the three directions, with the code of its procedure, its
-/// criticality and its message in an open type. `'a` is how long the octets live that it
-/// borrows its message from.
+/// A PDU, which borrows its octets for `'a`.
 pub trait Pdu<'a>: Decode<'a> + Encode + InProtocol + Sized {
-    /// Its direction.
+    /// Returns the direction.
     fn direction(&self) -> Direction;
-    /// The code of its procedure.
+    /// Returns the procedure code.
     fn procedure_code(&self) -> u8;
-    /// Its criticality.
+    /// Returns the criticality.
     fn criticality(&self) -> Criticality;
-    /// The octets of the open type that holds its message.
+    /// Returns the octets of the message.
     fn value(&self) -> &Octets<'a>;
-    /// Make `value` the octets of its message.
+    /// Replaces the octets of the message.
     #[doc(hidden)]
     fn __set_value(&mut self, value: Octets<'a>);
-    /// The PDU of a direction, with the code of its procedure, its criticality and the
-    /// octets of its message.
+    /// Creates a PDU.
     #[doc(hidden)]
     fn __of(
         direction: Direction,
@@ -427,24 +411,20 @@ pub trait Pdu<'a>: Decode<'a> + Encode + InProtocol + Sized {
     ) -> Self;
 }
 
-/// An IE of a container of protocol IEs, `ProtocolIEField` of the bindings: its
-/// identifier, its criticality, and its value in an open type.
+/// An IE in a message, not decoded: `ProtocolIEField` of a protocol crate.
 pub trait Field<'a>: Decode<'a> + Encode + InProtocol + Clone {
-    /// Its identifier.
+    /// Returns the identifier.
     fn id(&self) -> u16;
-    /// Its criticality.
+    /// Returns the criticality.
     fn criticality(&self) -> Criticality;
-    /// The octets of its value.
+    /// Returns the octets of the value.
     fn value(&self) -> &Octets<'a>;
-    /// The IE of an identifier, a criticality and the octets of a value.
+    /// Creates an IE.
     #[doc(hidden)]
     fn __new(id: u16, criticality: Criticality, value: Octets<'a>) -> Self;
 }
 
-/// A type whose value is a container of protocol IEs, whose IEs the readers and the
-/// macros read, change and build: the type of a message, or of a transfer whose octets
-/// hold such a container, as `PDUSessionResourceSetupRequestTransfer` of NGAP. The
-/// registry implements it for each message and each transfer.
+/// A type that contains protocol IEs: a message or a transfer.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is no container of protocol IEs",
     label = "the type of a message, or of a transfer of protocol IEs, is expected here",
@@ -453,51 +433,38 @@ pub trait Field<'a>: Decode<'a> + Encode + InProtocol + Clone {
             the name of a type"
 )]
 pub trait Container<'a>: Decode<'a> + Encode + AsnType + InProtocol {
-    /// Whether the type is a container of protocol IEs: every message but a private one
-    /// is, and every transfer.
+    // False for a private message only.
     #[doc(hidden)]
     const __OF_PROTOCOL_IES: bool;
-    /// The IEs of its object set, in the order of the set, each as its identifier, the
-    /// criticality that the set assigns it and its presence: none for a private message.
+    // The object set. Empty for a private message.
     #[doc(hidden)]
     const __IES: &'static [(u16, Criticality, Presence)];
-    /// The IEs of the container, in their order: none for a private message.
+    /// Returns the IEs, in their order. A private message has none.
     #[doc(hidden)]
     fn __fields<'s>(&'s self) -> &'s [<Self::Protocol as Protocol>::Field<'s>];
 }
 
-/// A message of a protocol: the type of what the PDU of one procedure holds in one
-/// direction. `'a` is how long the octets live that the message borrows from.
+/// A message of the protocol, such as `UEContextReleaseRequest`.
 ///
-/// The registry of a protocol implements it for the type of each message that the ASN.1
-/// gives a procedure, and for no other type. So `decode_value` of a PDU takes the type of
-/// a message, and not that of an IE or of a transfer, which would decode from the same
-/// octets as another value.
-///
-/// The name that ASN.1 gives the message, as `UEContextReleaseRequest`, is the `NAME` of
-/// its type, which every type of the bindings has.
+/// [`AsnType::NAME`] is its name in ASN.1.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is no message of the protocol",
     label = "the type of a message is expected here",
     note = "expected a message, such as `UEContextReleaseRequest`"
 )]
 pub trait Message<'a>: Container<'a> {
-    /// The direction of the PDU that holds it.
+    /// The direction of its PDU.
     const DIRECTION: Direction;
-    /// The code of its procedure.
+    /// Its procedure code.
     const PROCEDURE_CODE: u8;
-    /// The criticality that the specification assigns to its procedure, which the PDU
-    /// that holds it has: what `of_message` is given for it, and what the macro that
-    /// builds a PDU gives one whose criticality it is not given.
+    /// The criticality that the specification gives its procedure.
     const CRITICALITY: Criticality;
 }
 
-/// A transfer of protocol IEs: the type of octets that an IE or a member of a value holds,
-/// which contain a container of protocol IEs, as `PDUSessionResourceSetupRequestTransfer`
-/// of NGAP. The ASN.1 gives it an object set as it gives a message one, and the registry
-/// of a protocol implements it for each such type, with that set: the macros give its IEs
-/// the criticality that the set assigns, and [`check_transfer`] compares its octets with
-/// the set.
+/// An octet string that contains protocol IEs, such as
+/// `PDUSessionResourceSetupRequestTransfer` of NGAP.
+///
+/// [`check_transfer`] compares one with its specification.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is no transfer of protocol IEs",
     label = "the type of a transfer of protocol IEs is expected here",
@@ -506,38 +473,33 @@ pub trait Message<'a>: Container<'a> {
 )]
 pub trait Transfer<'a>: Container<'a> {}
 
-/// An IE of a protocol, as a marker type: `oxirush_ngap::ie::AMF_UE_NGAP_ID`. The
-/// registry of the protocol writes one for each IE that has one type, by the names that
-/// the macros take it by, and implements this trait for it: the identifier of the IE,
-/// the name that ASN.1 gives it, and the type of its value.
+/// A marker type for an IE, such as `oxirush_ngap::ie::AMF_UE_NGAP_ID`.
 ///
-/// `ies::<T>()` and `ie::<T>()` of a PDU and of a message take it, as the macros take its
-/// name.
+/// `ie::<T>()` and `ies::<T>()` of a PDU or a message take it.
 pub trait Ie: Copy + core::fmt::Debug + 'static {
     /// The protocol of the IE.
     type Protocol: Protocol;
-    /// Its identifier.
+    /// The identifier of the IE.
     const ID: u16;
-    /// The name that ASN.1 gives it after `id-`, as `AMF-UE-NGAP-ID`.
+    /// The name of the IE in ASN.1 without `id-`, such as `AMF-UE-NGAP-ID`.
     const NAME: &'static str;
-    /// The type of its value, which borrows octets for `'a`.
+    /// The type of the value.
     type Value<'a>: Decode<'a> + Encode;
 
-    /// The value of the IE that `value` converts into, as the macros that build an IE
-    /// take it: a number for an identifier, as `AMF_UE_NGAP_ID(1u64)`.
+    /// Converts `value` to the type of this IE, such as a number to an `AMF_UE_NGAP_ID`.
     #[inline]
     fn value<'a>(value: impl Into<Self::Value<'a>>) -> Self::Value<'a> {
         value.into()
     }
 
-    /// The IE of a criticality and of the value that `value` converts into, as an entry
-    /// of a container of protocol IEs: an IE of a message or of a transfer of another
-    /// criticality than the one of its object set, or the IE that a single container
-    /// holds, as the item of a list of E-RABs of S1AP.
+    /// Creates an IE with this criticality.
+    ///
+    /// Use it for an IE that the message should not have, or with another criticality
+    /// than in the specification. Otherwise, use [`field_of`](Self::field_of).
     ///
     /// # Errors
     ///
-    /// An error of the kind `Encode` for a value that does not encode.
+    /// `Encode`: the value does not encode.
     fn field<'a>(
         criticality: Criticality,
         value: impl Into<Self::Value<'a>>,
@@ -545,15 +507,15 @@ pub trait Ie: Copy + core::fmt::Debug + 'static {
         build::field::<Self::Protocol, _>(Self::ID, criticality, &value.into())
     }
 
-    /// The IE of the value that `value` converts into, with the criticality that the
-    /// object set of the message or of the transfer `M` assigns it.
+    /// Creates an IE of the message or transfer `M`, with the criticality of the
+    /// specification.
+    ///
+    /// If `M` cannot have this IE, the call does not compile. [`field`](Self::field)
+    /// creates such an IE.
     ///
     /// # Errors
     ///
-    /// An error of the kind `Encode` for a value that does not encode.
-    ///
-    /// An IE that the object set of `M` does not have does not compile. [`field`](Self::field)
-    /// writes one, with a criticality.
+    /// `Encode`: the value does not encode.
     fn field_of<'m, 'a, M: Container<'m, Protocol = Self::Protocol>>(
         value: impl Into<Self::Value<'a>>,
     ) -> Result<<Self::Protocol as Protocol>::Field<'static>, Error> {
@@ -566,56 +528,50 @@ pub trait Ie: Copy + core::fmt::Debug + 'static {
         build::field::<Self::Protocol, _>(Self::ID, criticality, &value.into())
     }
 
-    /// The value of the IE that `octets` hold, which borrows nothing from them, for
-    /// octets that came in fragments and were gathered.
+    /// Decodes a value that borrows nothing from `octets`.
     #[doc(hidden)]
     // The marker of an IE names the lifetime of the octets, which its type borrows.
     #[allow(clippy::needless_lifetimes)]
     fn __owned<'a, 'b>(octets: &'a [u8]) -> Result<Self::Value<'b>, Error>;
 }
 
-/// An IE whose value is a list of single containers, each of which holds one IE, its
-/// item: as `E-RABToBeSetupListCtxtSUReq` of S1AP, whose items are each an
-/// `E-RABToBeSetupItemCtxtSUReq`. The registry declares it.
+/// An IE that is a list of IEs, such as `E-RABToBeSetupListCtxtSUReq` of S1AP. Each item
+/// is an IE in a container of its own.
 ///
-/// The type of the list has `from_items`, which makes it of its items, and `items`, which
-/// reads them.
+/// The type of the list has `from_items` to create it and `items` to read it.
 pub trait List: Ie {
     /// The IE of each item.
     type Item: Ie<Protocol = Self::Protocol>;
-    /// The object set of the items, and the size of the list.
+    // The object set of the items, and the size of the list.
     #[doc(hidden)]
     const __ITEMS: &'static __ItemSet;
 }
 
-/// A type of the bindings that is a list of single containers. The registry implements it
-/// for each.
+/// A type that is a list of IEs, each in a container of its own.
 #[doc(hidden)]
 pub trait __ListOfIes {
-    /// The object set of its items, and its size.
+    // The object set of the items, and the size of the list.
     const __ITEMS: &'static __ItemSet;
 }
 
-/// The object set of the items of a list of single containers, which has one IE, and the
-/// size of the list.
+/// The object set of the items of a list, which has one IE, and the size of the list.
 #[doc(hidden)]
 #[derive(Debug, PartialEq, Eq)]
 pub struct __ItemSet {
-    /// The name that ASN.1 gives the type of the list.
+    /// The name of the type of the list in ASN.1.
     pub list: &'static str,
     /// The identifier of the IE.
     pub id: u16,
-    /// The criticality that the set assigns to the IE.
+    /// The criticality of the IE.
     pub criticality: Criticality,
-    /// How many items the list has, at least and at most.
+    /// The minimum and maximum number of items.
     pub size: (usize, usize),
 }
 
-/// For the marker types of the IEs: `into_owned()` of a value whose type borrows nothing,
-/// which is the value itself. A type that borrows has its own, which a call prefers.
+/// `into_owned()` for a type that borrows nothing. A type that borrows has its own
+/// method, which a call prefers.
 #[doc(hidden)]
 pub trait __IntoOwned: Sized {
-    /// The value itself.
     #[inline]
     fn into_owned(self) -> Self {
         self

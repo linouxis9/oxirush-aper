@@ -15,20 +15,19 @@
    limitations under the License.
 */
 
-//! The tree of a message that the tables of a protocol make from a string of octets,
-//! which say each choice: whether an optional member or IE is there, which alternative
-//! or name, which number, how many entries and which octets. A tree that they make is
-//! a value of its message within the root of each constraint, as a sender of this
-//! version of the specification writes it, in the form that the tree of the PDU that
-//! it writes has: the tests and the fuzz targets of the protocols write it, encode and
-//! decode it, and compare the tree that they read back with it.
+//! Makes a valid tree of a message from a string of octets, for tests and fuzz targets.
 //!
-//! The IEs of a message and of a transfer are those of its object set, in its order: a
-//! mandatory one always, another by a choice. An IE that a value holds alone, and one
-//! of an extension container, is any IE of one type, as the trees take them. A list has
-//! at most four entries more than its lower bound, octets and text at most 64 and 32
-//! more; below a depth of 24 a value has its mandatory members alone, a CHOICE its
-//! first alternative and an IE that a value holds alone no other value.
+//! The octets make every choice: which optional members and IEs are there, which
+//! alternative, which number and how many items. The tree is a value of this version of
+//! the specification, in the form that `to_tree` returns. A test writes it, encodes and
+//! decodes it, and compares the result.
+//!
+//! - The IEs of a message and of a transfer are those of its object set, in its order.
+//! - An IE that is alone in a value, or in an extension container, is any IE of one
+//!   type.
+//! - A list has at most 4 items more than its minimum, octets at most 64 more and text
+//!   at most 32 more.
+//! - Below a depth of 24, a value has only its mandatory members.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -509,12 +508,12 @@ impl Made<'_, '_> {
     }
 }
 
-/// Checks each IE of a PDU of `protocol` alone, `ies` by their identifiers and octets in
-/// the order of the message, whose tree `shown` shows them: the walker of the table of
-/// its type reads the octets of each as a value that writes them back, exactly. A value
-/// that holds no container of IEs, which the walker writes by their identifiers, is the
-/// one that the tree shows. An IE of octets that contain a type is the value that they
-/// contain in the tree, and is left to the PDU.
+/// Checks that the table reads each IE of a PDU alone, and that its value encodes to the
+/// same octets.
+///
+/// `ies` has the IEs of the message in their order, and `shown` is the tree of the PDU.
+/// The value of an IE without a container of IEs must be the one in `shown`. An IE whose
+/// octets contain a type is skipped.
 pub fn each_ie_by_its_type(protocol: &'static Protocol, ies: &[(u16, &[u8])], shown: &Value) {
     let entries = shown.get("ies").and_then(Value::as_array);
     for (nth, (id, octets)) in ies.iter().enumerate() {

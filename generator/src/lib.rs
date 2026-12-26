@@ -15,28 +15,22 @@
    limitations under the License.
 */
 
-//! What the generators of oxirush-ngap and oxirush-s1ap share: the bindings of a
-//! protocol on `oxirush-aper`, from its ASN.1.
+//! The generator of oxirush-ngap and oxirush-s1ap: it reads ASN.1 and writes Rust.
 //!
-//! rasn-compiler parses the modules of a specification and resolves their references,
-//! their parameters and their constraints, and writes what it resolved as bindings
-//! for rasn. That text is the description of the protocol here:
+//! rasn-compiler parses the ASN.1 modules, resolves them and writes bindings for rasn.
+//! The generator reads these bindings.
 //!
-//! - [`containers`] gives the protocol IE and extension containers one type each;
-//! - [`bindings`] writes each type with its codec on `oxirush-aper`, its conversions
-//!   and its JSON form, and names each field by the rule of [`names`];
-//! - [`registry`] reads the procedures and the IEs from the ASN.1, and writes the list
-//!   that the macros of a protocol crate expand;
-//! - [`inspection`] writes what the `inspect` feature needs beside it, with the perfect
-//!   hashes of the names of the IEs and of the types that `hashing` computes, and
-//!   `fuzzing` the dictionaries of the fuzz targets;
-//! - [`asn1`] reads the modules, each checked against the digest that is recorded
-//!   for it.
+//! - [`protocol`] runs the whole generator. The `build/` of a protocol crate calls it.
+//! - [`asn1`] reads the modules and checks their digests.
+//! - [`containers`] merges the types of the containers of IEs.
+//! - [`bindings`] writes the types and their codecs.
+//! - [`names`] converts ASN.1 names to Rust names.
+//! - [`registry`] writes the list of the procedures and the IEs, which the macros of the
+//!   protocol crate read.
+//! - [`inspection`] writes the tables for the feature `inspect`.
 //!
-//! - [`protocol`] runs rasn-compiler and these in that order, and adds what a PDU of the
-//!   protocol does: the `build/` of a protocol crate calls it with the names of its
-//!   protocol. It also writes the bindings for rasn, which the benchmarks compare the
-//!   crate with: the same types with the codec of another implementation.
+//! It also writes the dictionaries of the fuzz targets, and the bindings for rasn of the
+//! benchmarks.
 
 pub mod asn1;
 pub mod bindings;

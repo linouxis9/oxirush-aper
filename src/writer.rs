@@ -388,6 +388,23 @@ impl<'a> Writer<'a> {
     /// assert_eq!(writer.length(40000), (32768, true));
     /// assert_eq!(writer.length(40000 - 32768), (7232, false));
     /// assert_eq!(octets, [0xc2, 0x9c, 0x40]);
+    ///
+    /// // SEQUENCE OF INTEGER (0..255), of any length
+    /// let items = [7; 300];
+    /// let (mut octets, mut left) = (Vec::new(), &items[..]);
+    /// let mut writer = Writer::new(&mut octets);
+    /// loop {
+    ///     let (now, more) = writer.length(left.len());
+    ///     for item in &left[..now] {
+    ///         writer.unsigned(*item, 0, 255, false)?;
+    ///     }
+    ///     left = &left[now..];
+    ///     if !more {
+    ///         break;
+    ///     }
+    /// }
+    /// assert_eq!(octets[..4], [0x81, 0x2c, 7, 7]);
+    /// # Ok::<(), oxirush_aper::Error>(())
     /// ```
     #[inline]
     pub fn length(&mut self, left: usize) -> (usize, bool) {
@@ -409,6 +426,9 @@ impl<'a> Writer<'a> {
     }
 
     /// Writes the size of a string or a list whose `upper` is below 65,536.
+    ///
+    /// If the constraint has an extension marker, write the extension bit first.
+    /// For a list without an upper bound, use [`length`](Self::length).
     ///
     /// ```
     /// use oxirush_aper::{Reader, Writer};

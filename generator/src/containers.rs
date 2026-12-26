@@ -1,11 +1,8 @@
-//! One Rust type for each protocol container.
+//! Merges the types that rasn-compiler makes of the containers of IEs.
 //!
-//! The containers of the Containers module take an object set as a
-//! parameter, and rasn-compiler resolves every use of one to types of its
-//! own: a field SEQUENCE, its criticality ENUMERATED and their SEQUENCE OF,
-//! for each message and each extensible type. An open type is opaque here, so
-//! all the fields of one kind have the same members and the same encoding.
-//! Each kind becomes one type, which takes the place of the resolved ones.
+//! A container takes an object set as a parameter. rasn-compiler writes three types of
+//! its own for each message and each extensible type. Their open types are opaque here,
+//! so they all have the same members and the same encoding. Each kind becomes one type.
 use std::collections::BTreeMap;
 
 use anyhow::{Result, anyhow, bail, ensure};

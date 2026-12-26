@@ -15,10 +15,11 @@
    limitations under the License.
 */
 
-//! The trees of the PDUs of an application protocol, through their views: each IE and each
-//! transfer of a message as its type is decoded, beside the octets that it was received
-//! as, which the tree has where its value has no place for them, and the message that a
-//! tree writes encoded again.
+//! Reads and writes the tree of a PDU.
+//!
+//! The tree is made through a view, which has each IE and each transfer decoded, beside
+//! the octets that were received. The tree has the octets if the decoded value would
+//! lose a part of them.
 
 use alloc::format;
 use alloc::string::ToString;
@@ -34,10 +35,9 @@ use crate::{Criticality, Decode, Direction, Encode, Error, ErrorKind, Presence, 
 
 /// How deep in a view an IE or a transfer is still decoded.
 const NESTING: usize = 64;
-/// The member of a view that marks an IE, a transfer or a message whose typed value
-/// encodes to other octets than those received: what a later version of its type adds,
-/// which the value has no place for, or another form than the canonical one. A tree has
-/// its octets in the place of its value.
+// Marks a value in a view that does not encode to the octets that were received. They
+// have additions of a later version, or are not canonical. A tree has the octets in
+// place of the value.
 pub(crate) const LOSSY: &str = "_lossy";
 
 /// The octets that `value` writes in hexadecimal.
@@ -366,17 +366,15 @@ impl Protocol {
     }
 }
 
-/// The tree of the PDU of `protocol` of a direction, a procedure code and a criticality,
-/// whose message is the octets `raw`: the name of its message and its IEs by name, in
-/// their order, and its criticality when it is not the one of its procedure.
+/// Returns the tree of a PDU, whose message is the octets `raw`.
 ///
-/// A procedure that the protocol does not have in that direction has its
-/// `procedure_code` and its `direction` in the place of the name, and its criticality,
-/// which the tables do not assign: its message is read as a container of IEs, which each
-/// message of the protocol but the private one is. A message that has no list of IEs, as
-/// the private one, one that does not decode, and one whose typed value has no place for
-/// what it was received with, which a later version of its type adds, has its `octets` in
-/// the place of its IEs. A PDU that decodes has a tree.
+/// The tree has the name of the message and its IEs by name. It has the criticality of
+/// the PDU if this is not the one of its procedure. Every PDU has a tree:
+///
+/// - An unknown procedure has a `procedure_code`, a `direction` and a `criticality` in
+///   place of the name.
+/// - A message has `octets` in place of its IEs if it is the private message, does not
+///   decode, or has additions of a later version.
 pub fn tree(
     protocol: &'static Protocol,
     direction: Direction,
@@ -387,11 +385,11 @@ pub fn tree(
     tree_showing(protocol, direction, code, criticality, raw, None, false)
 }
 
-/// [`tree`], with only the IEs of the message that `ie` names decoded, by their name as a
-/// path writes it or by their identifier in digits: each other IE of the message is its
-/// octets, `{"octets": "…"}`, with its name and its criticality, in its place. A path
-/// that goes into the IE `ie` selects in this tree what it selects in the tree of the
-/// PDU, and the PDU that [`tree_parts`] reads from it is the PDU of that tree.
+/// Returns the tree of a PDU with only the IE `ie` decoded. Each other IE has its
+/// octets.
+///
+/// `ie` is a name or an identifier in digits. A path into this IE selects the same
+/// values as in the result of [`tree`], and [`tree_parts`] returns the same PDU.
 pub fn tree_of_ie(
     protocol: &'static Protocol,
     direction: Direction,
@@ -403,9 +401,10 @@ pub fn tree_of_ie(
     tree_showing(protocol, direction, code, criticality, raw, Some(ie), false)
 }
 
-/// [`tree_of_ie`] without the other IEs of the message: the message has the IEs that `ie`
-/// names, decoded, and no other. A path that goes into the IE `ie` selects in this tree
-/// what it selects in the tree of the PDU; no PDU is read from it.
+/// Returns the tree of a PDU with only the IE `ie`, without the others.
+///
+/// A path into this IE selects the same values as in the result of [`tree`]. No PDU can
+/// be read from this tree.
 pub fn tree_with_ie_alone(
     protocol: &'static Protocol,
     direction: Direction,
@@ -447,9 +446,8 @@ fn tree_showing(
     tree_of(known, direction, code, criticality, ies, || hex(raw).into())
 }
 
-/// The tree of the PDU of a direction, a procedure code and a criticality, whose message is
-/// `known` when the tables have it, with the entries `ies` of a view, or the octets that
-/// `octets` gives.
+// The tree of a PDU with the IEs `ies` of a view, or with the octets of its message.
+// `known` is the message, if the tables have it.
 fn tree_of(
     known: Option<&Message>,
     direction: Direction,
@@ -511,15 +509,16 @@ fn message_octets(
     (protocol.message_typed(known).encode)(&message)
 }
 
-/// The parts of the PDU of `protocol` that a tree writes: a message by its name, or by
-/// the `procedure_code` and the `direction` of a procedure that the protocol does not
-/// have in that direction, with its IEs by name or its `octets`, as [`tree`] shows one.
+/// Reads the parts of a PDU from its tree, in the form that [`tree`] returns.
 ///
 /// # Errors
 ///
-/// What is no tree, a name that is no message of the protocol, a procedure that the
-/// protocol has written by its code, a criticality that the tables do not assign and the
-/// tree does not write, and an IE that is not written as its type.
+/// - The value is not a tree of a PDU.
+/// - The protocol has no message of this name.
+/// - The protocol has a message for this `procedure_code` and `direction`. Write its
+///   name.
+/// - A `criticality` is missing where the specification assigns none.
+/// - The value of an IE does not have its type.
 pub fn tree_parts(protocol: &'static Protocol, tree: &Value) -> Result<Parts, Error> {
     const FORM: &str = "a tree is {\"message\": NAME, \"ies\": [{NAME: VALUE}, …]}, or \
                         \"octets\" instead of \"ies\"";
@@ -706,10 +705,11 @@ pub fn tree_of_jer(protocol: &'static Protocol, view: &Value) -> Result<Value, E
 
 // ── The tree of a PDU in one pass ───────────────────────────────────────────
 
-/// What holds an IE, which gives its criticality and its type: the IEs of a message or
-/// of a transfer, of this one when the tables have it, an IE alone or as an entry of a
-/// list, or the IEs of an extension container of the type that the bindings give this
-/// name.
+// What an IE is in, which decides its criticality and its type:
+//
+// - `Ies`: a message or a transfer, or an unknown one.
+// - `Ie`: a value or a list whose items are IEs.
+// - `Extensions`: the extension container of this type.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Within {
     Ies(Option<Sent>),
@@ -1094,11 +1094,10 @@ const ONE_PASS: usize = 64;
 /// The octets that are reserved for a message, or for a transfer in it.
 const ROOM: usize = 128;
 
-/// The writing of the message of a PDU from its tree in one pass, with the table of the
-/// types: the IEs of each container by name, and each transfer as its decoded value. It
-/// writes the octets that the view of the tree writes, for a tree that its view writes
-/// as it is written; it refuses what else a tree may be, as a criticality that is not
-/// written as its name, and the view then writes it or says why it does not.
+// Writes the message of a PDU from its tree in one pass.
+//
+// It refuses some trees that are valid, such as one with an unusual spelling. The view
+// then writes them, or returns the error.
 pub(super) struct Written {
     protocol: &'static Protocol,
     rows: schema::Containers,
@@ -1258,11 +1257,9 @@ impl Written {
         Ok(())
     }
 
-    /// Write `entry`, the IE of a field of the row `row` within `within`, as a tree
-    /// writes it: its name with its value, or with its `octets`, and its criticality
-    /// beside them when it is not the one that the tables assign. `after` is the part of
-    /// the object set of the message where the IE is mostly found, which becomes the part
-    /// after it.
+    // Writes an IE of a tree: its name with its value or its `octets`, and its
+    // criticality if it is not the assigned one. `after` is the part of the object set
+    // in which the IE is searched first.
     pub(super) fn ie(
         &self,
         walk: &mut Walk<'_, '_>,

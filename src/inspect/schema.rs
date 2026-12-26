@@ -15,15 +15,15 @@
    limitations under the License.
 */
 
-//! The types of a protocol as one table, which the generator writes from the ASN.1, and
-//! a walker that reads the PER octets of a value of one of them as its tree and writes a
-//! tree as its octets, with the reader and the writer that the typed bindings use, in the
-//! same order and with the same errors.
+//! The table of the types of a protocol, which the generator writes from the ASN.1.
 //!
-//! The tree of a value is the one that the typed value of the bindings has: a SEQUENCE
-//! is an object of its members, by the names that ASN.1 gives them, in their order; a
-//! CHOICE is its alternative by name with its value; an ENUMERATED is the name of its
-//! value; a list is a list; a well-known type is in its readable [`Form`].
+//! [`tree`] and [`write`] convert between the PER octets of a value and its tree with
+//! this table. The generated types read and write the same octets and return the same
+//! errors.
+//!
+//! The tree of a SEQUENCE is an object with its members, by their names in ASN.1. A
+//! CHOICE is an object with its alternative, an ENUMERATED is a name, and a list is a
+//! list. Some types, such as an address, have a readable [`Form`].
 
 use alloc::borrow::Cow;
 use alloc::vec::Vec;
@@ -132,9 +132,7 @@ pub fn position(types: &[Type], name: &str) -> Option<usize> {
     types.binary_search_by(|ty| ty.name.cmp(name)).ok()
 }
 
-/// The rows of the containers of IEs in the table of the types of a protocol, which the
-/// walker of the trees reads the IEs of a message, of a transfer and of an extension
-/// container with.
+/// The rows of the containers of IEs in the table of the types.
 #[derive(Clone, Copy, Debug)]
 pub struct Containers {
     /// `ProtocolIE-Container`.

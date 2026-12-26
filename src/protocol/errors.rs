@@ -16,17 +16,16 @@ pub(crate) fn ie_name<P: Protocol>(id: u16) -> String {
     }
 }
 
-/// A PDU of the message of `direction` and `code`, which is read as the message that
-/// ASN.1 names `expected`.
+/// Creates the error for a PDU that is read as the message `expected` and has another
+/// one.
 #[doc(hidden)]
 pub fn __wrong_message<P: Protocol>(expected: &str, direction: Direction, code: u8) -> Error {
     let held = object_set::<P>(direction, code).map(|set| set.name);
     Error::wrong_message(expected, held, direction, code)
 }
 
-/// The IE `id`, which the field `field` requires, is not in a message, or a transfer, of
-/// the type `M`. The error is about that IE, with the criticality that the object set of
-/// the message assigns it.
+/// Creates the error for the mandatory IE `id`, which a message of the type `M` does not
+/// have.
 #[doc(hidden)]
 pub fn __missing_ie<'a, M: Container<'a>>(id: u16, field: &str) -> Error {
     let error = Error::missing_ie(M::NAME, &ie_name::<M::Protocol>(id), field);
@@ -37,9 +36,7 @@ pub fn __missing_ie<'a, M: Container<'a>>(id: u16, field: &str) -> Error {
     }
 }
 
-/// `error` is why the value of the IE `id` does not decode, in a message that ASN.1 names
-/// `message`. The error is about that IE, with the criticality that it was received with
-/// and its position in the message.
+/// Creates the error for the IE `id`, whose value does not decode because of `error`.
 #[doc(hidden)]
 pub fn __undecodable_ie<P: Protocol>(
     error: Error,
@@ -54,10 +51,8 @@ pub fn __undecodable_ie<P: Protocol>(
         .about_ie(about)
 }
 
-/// The error of the item at `position` of the list that ASN.1 names `list`, an IE of an
-/// identifier and of a criticality. `ie` is the IE of the message whose value is the list,
-/// when it is known, and `error` why the item does not decode; without one, the list has
-/// an item of another IE.
+// The error of the item at `position` of the type `list`. `ie` is the IE that has the
+// list, if it is known. Without `error`, the item is another IE than that of the list.
 #[cold]
 pub(crate) fn item_error<P: Protocol>(
     list: &'static str,

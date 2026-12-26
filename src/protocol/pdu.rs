@@ -1,6 +1,6 @@
-//! The protocol IEs of the message of a PDU, whatever the message: read, put back, and
-//! compared with the object set that the ASN.1 gives the message. The protocol crates give
-//! each as a method of their PDU.
+//! Reads, writes and checks the IEs of the message in a PDU.
+//!
+//! The protocol crates have these functions as methods of their PDU.
 
 use alloc::boxed::Box;
 use alloc::vec;
@@ -15,29 +15,25 @@ use crate::{
     Criticality, Decode, Encode, Error, ErrorKind, Faults, Octets, Presence, Reader, Writer,
 };
 
-/// A message of protocol IEs, as [`read_message`] reads it.
+// A message, as [`read_message`] reads it.
 struct Read<T> {
-    /// What the caller makes of its IEs.
+    // What the caller makes of the IEs.
     ies: T,
-    /// What of the message is in another form than the one that X.691 gives it, around
-    /// the values of its IEs, when its reader notes it.
+    // The faults around the values of the IEs, if the reader notes them.
     faults: Faults,
-    /// The octet at which the extension additions after its container start, when it has
-    /// some.
+    // The octet at which the extension additions start.
     additions: Option<usize>,
 }
 
-/// The protocol IEs of a message, in their order.
+// The IEs of a message, in their order.
 fn message_ies<P: Protocol>(octets: &[u8], noting: bool) -> Result<Read<Vec<P::Field<'_>>>, Error> {
     let list = |reader: &Reader<'_>, count| reader.list(count);
     read_message::<P, _>(octets, noting, list, |list, ie| list.push(ie))
 }
 
-/// Read a message, which the ASN.1 has as a SEQUENCE of one container of protocol IEs,
-/// which a later release may add to: the additions are skipped, and the octet at which
-/// they start is noted. `start` makes what `each` is given with each IE, from the count of
-/// the IEs. With `noting`, the faults of a reader that notes them too, around the values of
-/// the IEs, which are not read here.
+// Reads a message: a SEQUENCE of one container of protocol IEs, then extension
+// additions, which are skipped. `start` gets the number of IEs, and `each` each IE.
+// `noting` notes the faults around the values.
 #[inline(always)]
 fn read_message<'o, P: Protocol, T>(
     octets: &'o [u8],
@@ -75,15 +71,13 @@ fn read_message<'o, P: Protocol, T>(
     })
 }
 
-/// The octets of the message that has these protocol IEs, as the codec of the type writes
-/// them.
+/// Encodes a message that has these IEs.
 #[doc(hidden)]
 pub fn message_octets<'f, F: Field<'f>>(ies: &[F]) -> Result<Vec<u8>, Error> {
     written(ies, None)
 }
 
-/// The octets of the message that has these protocol IEs, then the octets of its
-/// extension additions when it has some, as they are.
+// Encodes a message that has these IEs, then the octets of its extension additions.
 fn written<'f, F: Field<'f>>(ies: &[F], additions: Option<&[u8]>) -> Result<Vec<u8>, Error> {
     let values: usize = ies.iter().map(|ie| ie.value().len() + 5).sum();
     // The writer stores eight octets at once, and keeps those that it needs.
@@ -99,9 +93,8 @@ fn written<'f, F: Field<'f>>(ies: &[F], additions: Option<&[u8]>) -> Result<Vec<
     Ok(octets)
 }
 
-/// The name that ASN.1 gives the message of `pdu`, when the specification has its
-/// procedure in that direction; an error for a message that has no container of protocol
-/// IEs.
+// The name of the message in ASN.1, if the specification has the procedure. An error for
+// a private message, which has no protocol IEs.
 fn message_of_protocol_ies<'p, X: Pdu<'p>>(pdu: &X) -> Result<Option<&'static str>, Error> {
     let set = object_set::<X::Protocol>(pdu.direction(), pdu.procedure_code());
     match set {
@@ -110,16 +103,12 @@ fn message_of_protocol_ies<'p, X: Pdu<'p>>(pdu: &X) -> Result<Option<&'static st
     }
 }
 
-/// The protocol IEs of the message of `pdu`, whatever the message is: each IE as it was
-/// received, with its identifier, its criticality and the octets of its value, which are
-/// borrowed from the PDU. An IE that the message cannot have, one that the protocol does
-/// not have and one that is there twice are all there, in the order of the message.
+/// Returns the IEs of the message of `pdu`, as they were received.
 ///
 /// # Errors
 ///
-/// An error of the kind `WrongMessage` for a private message, which has private IEs and no
-/// container of protocol IEs, and one of the kind `Decode` when the octets of the message
-/// are not a container of protocol IEs.
+/// - `WrongMessage`: a private message, which has no protocol IEs.
+/// - `Decode`: the message does not decode.
 #[doc(hidden)]
 pub fn protocol_ies<'s, 'p: 's, X: Pdu<'p>>(
     pdu: &'s X,
@@ -134,17 +123,14 @@ pub fn protocol_ies<'s, 'p: 's, X: Pdu<'p>>(
     ies.map(|read| read.ies)
 }
 
-/// Make `ies` the protocol IEs of the message of `pdu`: the PDU keeps its direction, its
-/// procedure code and its criticality, and its message is these IEs, in their order and
-/// as they are. The extension additions that a later version of the type of the message
-/// adds after its container, when it is one and has some, follow them as they were.
-/// Nothing is checked.
+/// Replaces the IEs of the message of `pdu`. The extension additions after the IEs stay.
+///
+/// The IEs are not checked. After an error, the PDU is unchanged.
 ///
 /// # Errors
 ///
-/// An error of the kind `WrongMessage` for a private message, which has no container of
-/// protocol IEs, and one of the kind `Encode` for more IEs than a container has, which is
-/// 65535. The PDU is as it was after an error.
+/// - `WrongMessage`: a private message, which has no protocol IEs.
+/// - `Encode`: more than 65,535 IEs.
 #[doc(hidden)]
 pub fn set_protocol_ies<'p, 'f, X: Pdu<'p>>(
     pdu: &mut X,
@@ -156,7 +142,7 @@ pub fn set_protocol_ies<'p, 'f, X: Pdu<'p>>(
     Ok(())
 }
 
-/// The octets of the message of `pdu` with these IEs, for [`set_protocol_ies`].
+// The octets of the message of `pdu` with these IEs.
 fn message_with<'p, 'f, X: Pdu<'p>>(
     pdu: &X,
     ies: &[<X::Protocol as Protocol>::Field<'f>],
@@ -170,13 +156,12 @@ fn message_with<'p, 'f, X: Pdu<'p>>(
         .map_err(|error| error.of_protocol_ies(ies.len()))
 }
 
-/// Makes `value` the value of the IE `T` in the message of `pdu`, or adds the IE, with the
-/// criticality and at the place that the object set of the message gives it.
+/// Changes the value of the IE `T` in the message of `pdu`, or adds the IE.
 ///
 /// # Errors
 ///
-/// - `Argument`: the object set of the message does not have the IE, or the specification
-///   does not have the procedure.
+/// - `Argument`: the message cannot have the IE and does not have it, or the procedure
+///   is unknown.
 /// - `Encode`: the value does not encode.
 /// - Those of [`protocol_ies`].
 #[doc(hidden)]
@@ -197,13 +182,11 @@ pub fn put_ie<'p, X: Pdu<'p>, T: Ie<Protocol = X::Protocol>>(
     Ok(())
 }
 
-/// The PDU that holds `message`: of the direction and the procedure code of the message,
-/// and of the criticality `criticality`. The message is encoded as it is, whatever its IEs
-/// are.
+/// Creates the PDU that contains `message`.
 ///
 /// # Errors
 ///
-/// A message that does not encode: a value outside a constraint of its type.
+/// A value of the message is outside its constraint.
 #[doc(hidden)]
 pub fn of_message<'m, M: Message<'m>>(
     message: &M,
@@ -220,20 +203,19 @@ pub fn of_message<'m, M: Message<'m>>(
     )
 }
 
-/// Whether the message of a direction and a procedure code may hold a key: its object set
-/// has an IE of a type that holds one. `Debug` of its PDU shows the length of the octets
-/// of the message, and not the octets.
+/// Returns whether a message can have an IE with a key. `Debug` of its PDU then shows a
+/// length in place of the octets.
 #[doc(hidden)]
 pub fn holds_key<P: Protocol>(direction: Direction, code: u8) -> bool {
     let ies = object_set::<P>(direction, code).and_then(|set| set.ies);
     ies.is_some_and(|ies| ies.iter().any(|(id, ..)| P::__KEY_IES.contains(id)))
 }
 
-/// Whether `octets` may have an IE of a key in them, at any depth.
+/// Returns whether `octets` may contain an IE with a key, at any depth.
 ///
-/// A peer may send a key where no object set has it, and in octets that do not decode. So
-/// this looks for the start of the IE in the octets: its identifier, which PER aligns, then
-/// a criticality. Other octets may be the same, which hides octets that are no key.
+/// A peer can send a key in a message that should not have one, or in octets that do not
+/// decode. This searches the octets for the header of such an IE. It can match octets
+/// that are not a key.
 #[doc(hidden)]
 pub fn holds_ie_of_key<P: Protocol>(octets: &[u8]) -> bool {
     octets.windows(3).any(|start| {
@@ -242,88 +224,63 @@ pub fn holds_ie_of_key<P: Protocol>(octets: &[u8]) -> bool {
     })
 }
 
-/// How `pdu` deviates from what the ASN.1 assigns its message, the value of each IE
-/// included: the criticality of its procedure, the object set of its IEs, the value of
-/// each IE of the set, which is decoded as its type, and what is written in another form
-/// than the one that ITU-T X.691 gives it. The list is empty for a PDU that is constructed
-/// as the specification has a sender construct it.
+/// Compares a PDU with its specification, and returns the deviations.
 ///
-/// | [`Deviation`] | Is |
+/// The list is empty if the PDU has no deviation. The order is: the criticality of the
+/// PDU, the encoding of the message, each IE in the order of the message, the missing
+/// IEs, and the extension additions.
+///
+/// | [`Deviation`] | Meaning |
 /// | --- | --- |
-/// | `PduCriticality` | A criticality of the PDU that is not that of its procedure |
-/// | `UnexpectedIe` | An IE that the object set of the message does not have |
-/// | `RepeatedIe` | An IE that the message has already |
-/// | `OutOfOrder` | An IE that comes after one that the object set has after it |
-/// | `IeCriticality` | A criticality of an IE that is not the one that the object set assigns it |
-/// | `MissingIe` | An IE whose presence is mandatory, and that the message does not have |
-/// | `UndecodableIe` | An IE of the object set whose value does not decode as its type |
-/// | `OutsideRoot` | An IE whose value is of a later version of its type: outside the root of an extensible constraint, or an index of an ENUMERATED or of a CHOICE that this version does not have |
-/// | `NotCanonical` | What is written in another form than the one that ITU-T X.691 gives it |
-/// | `InList` | One of these for an item of a list of single containers, which an IE has as its value or in it: an E-RAB of S1AP that has another identifier or another criticality than the list assigns, or whose value does not decode |
-/// | `ExtensionAdditions` | What a later version of the type of the message adds after its IEs |
-/// | `UnknownProcedure` | A procedure that the specification does not have in the direction of the PDU |
+/// | `PduCriticality` | The PDU has another criticality than its procedure |
+/// | `UnexpectedIe` | The message cannot have this IE |
+/// | `RepeatedIe` | The message has the IE twice |
+/// | `OutOfOrder` | The IE comes after one that it must precede |
+/// | `IeCriticality` | The IE has another criticality than in the specification |
+/// | `MissingIe` | A mandatory IE is missing |
+/// | `UndecodableIe` | The value of the IE does not decode |
+/// | `OutsideRoot` | A later version of the type defines the value of the IE |
+/// | `NotCanonical` | X.691 requires another encoding of the value |
+/// | `InList` | An item of a list deviates, such as an E-RAB of S1AP |
+/// | `InExtensions` | An extension of a value deviates |
+/// | `ExtensionAdditions` | The message has additions of a later version after its IEs |
+/// | `UnknownProcedure` | The specification does not have the procedure in this direction |
 ///
-/// The criticality of the PDU comes first, then what each IE deviates in, in the order of
-/// the message, then the IEs that are missing, in the order of the object set, then the
-/// extension additions.
+/// [`answer`](crate::check::answer) says what a receiver does with these deviations.
 ///
-/// It reports, and refuses nothing. The macros build a message whatever its IEs are, a
-/// tree writes one, and the codec encodes and decodes it: a test of what a peer does with
-/// such a message needs to send it. Clause 10.3 of TS 38.413 and of TS 36.413 has what a
-/// receiver does: with an IE that it does not comprehend, by the criticality that the IE
-/// has (10.3.4), with one that is missing, by the criticality that the specification
-/// assigns it (10.3.5), and with IEs in a wrong order or with too many occurrences, which
-/// reject the procedure (10.3.6).
+/// `check` decodes each IE that the message can have. If your program reads only some
+/// IEs, use [`check_structure`] instead.
 ///
-/// A value in another form than the one that ITU-T X.691 gives it is whole, and the
-/// encoder of a peer may write it: a receiver reads it and answers nothing for it. The
-/// octets before the message, which are the PDU itself, were read when the PDU was
-/// decoded.
+/// # What is not checked
 ///
-/// What it does not look at:
-///
-/// - a conditional IE, which is reported neither when it is missing nor when it is there:
-///   its condition is in the prose of the specification;
-/// - the IEs that a value holds in a transfer or in an extension container: the value of
-///   an IE of the message is decoded as its type, and what it holds as octets is not.
-///   [`check_transfer`] compares a transfer of protocol IEs with its object set;
-/// - the IEs of a private message, which has no object set: the criticality of its PDU
-///   alone is compared;
-/// - the message of a procedure that the specification does not have in that direction,
-///   as one that a later release adds: it is the one deviation `UnknownProcedure`, which a
-///   receiver answers by the criticality of the PDU (clause 10.3.4.1).
-///
-/// [`check_structure`] looks at the container alone, and decodes no value: what a receiver
-/// that reads the IEs that it needs, which checks their values as it decodes them, checks
-/// of the message.
+/// - Conditional IEs. Their conditions are in the text of the specification.
+/// - Octets inside a value, such as a transfer. Use [`check_transfer`] for a transfer.
+/// - The IEs of a private message and of an unknown procedure.
 ///
 /// # Errors
 ///
-/// An error of the kind `Decode` when the octets of the message are not a container of
-/// protocol IEs.
+/// `Decode`: the list of IEs cannot be read, for example because the octets end too
+/// early.
 pub fn check<'p, X: Pdu<'p>>(pdu: &X) -> Result<Vec<Deviation<X::Protocol>>, Error> {
     checked(pdu, true)
 }
 
-/// How `pdu` deviates from what the ASN.1 assigns its message, in the container of its
-/// IEs alone: the criticality of its procedure, and the object set of its IEs, their
-/// presence, their order, their repetition and their criticality, which is what clause
-/// 10.3 has a receiver answer, and the extension additions after them. The values of the
-/// IEs are not decoded: what [`check`] reports of them, `UndecodableIe`, `OutsideRoot`,
-/// `NotCanonical`, `InList` and `InExtensions`, is not here. A receiver that decodes the
-/// IEs that it reads finds which of them does not decode then, as the error of the kind
-/// `UndecodableIe` of the macro or of `ie::<T>()`, which [`Deviation::of`] makes a deviation
-/// of.
+/// Compares a PDU with its specification, but does not decode the values of the IEs.
+///
+/// It returns the deviations of [`check`], without `UndecodableIe`, `OutsideRoot`,
+/// `NotCanonical`, `InList` and `InExtensions`.
+///
+/// Use it in a program that reads only some IEs. Decoding an IE checks its value, and
+/// [`Deviation::of`] converts the error to a deviation.
 ///
 /// # Errors
 ///
-/// An error of the kind `Decode` when the octets of the message are not a container of
-/// protocol IEs.
+/// `Decode`: the list of IEs cannot be read, for example because the octets end too
+/// early.
 pub fn check_structure<'p, X: Pdu<'p>>(pdu: &X) -> Result<Vec<Deviation<X::Protocol>>, Error> {
     checked(pdu, false)
 }
 
-/// `check` with the values of the IEs, and `check_structure` without them.
 fn checked<'p, X: Pdu<'p>>(pdu: &X, values: bool) -> Result<Vec<Deviation<X::Protocol>>, Error> {
     const {
         let mut sets = <X::Protocol as Protocol>::__OBJECT_SETS;
@@ -360,38 +317,37 @@ fn checked<'p, X: Pdu<'p>>(pdu: &X, values: bool) -> Result<Vec<Deviation<X::Pro
     Ok(found)
 }
 
-/// How the transfer `T` that `octets` hold deviates from its object set, the value of each
-/// IE included: what [`check`] reports of the IEs of a message, without the criticality of
-/// a procedure, which a transfer has none of. The list is empty for a transfer that is
-/// constructed as the specification has a sender construct it.
+/// Compares a transfer with its specification, and returns the deviations.
 ///
-/// It looks at the container of the transfer as [`check`] looks at that of a message, and
-/// not at what the values of its IEs hold.
+/// A transfer is an octet string that contains IEs, such as
+/// `PDUSessionResourceSetupRequestTransfer` of NGAP. The deviations are those of
+/// [`check`], without the ones of a PDU and its procedure.
 ///
 /// # Errors
 ///
-/// An error of the kind `Decode` when the octets are not a container of protocol IEs.
+/// `Decode`: the list of IEs cannot be read, for example because the octets end too
+/// early.
 pub fn check_transfer<'a, T: Transfer<'a>>(
     octets: &[u8],
 ) -> Result<Vec<Deviation<T::Protocol>>, Error> {
     transfer_checked::<T>(octets, true)
 }
 
-/// How the transfer `T` that `octets` hold deviates from its object set, in its container
-/// alone: the presence, the order, the repetition and the criticality of its IEs, as
-/// [`check_structure`] has those of a message. The values of the IEs are not decoded.
+/// Compares a transfer with its specification, but does not decode the values of the
+/// IEs.
+///
+/// See [`check_structure`].
 ///
 /// # Errors
 ///
-/// An error of the kind `Decode` when the octets are not a container of protocol IEs.
+/// `Decode`: the list of IEs cannot be read, for example because the octets end too
+/// early.
 pub fn check_transfer_structure<'a, T: Transfer<'a>>(
     octets: &[u8],
 ) -> Result<Vec<Deviation<T::Protocol>>, Error> {
     transfer_checked::<T>(octets, false)
 }
 
-/// `check_transfer` with the values of the IEs, and `check_transfer_structure` without
-/// them.
 fn transfer_checked<'a, T: Transfer<'a>>(
     octets: &[u8],
     values: bool,
@@ -408,9 +364,8 @@ fn transfer_checked<'a, T: Transfer<'a>>(
     Ok(found)
 }
 
-/// What the IEs of the container that `octets` hold deviate in from its object set `set`,
-/// added to `found`: the container of the message or of the transfer that ASN.1 names
-/// `name`, with the value of each IE when `values` says so.
+// Adds to `found` the deviations of the IEs in `octets`, a container of the type `name`
+// with the object set `set`.
 fn container_deviations<P: Protocol>(
     name: &'static str,
     set: &'static [(u16, Criticality, Presence)],
@@ -438,9 +393,8 @@ fn container_deviations<P: Protocol>(
     Ok(())
 }
 
-/// What the IEs of a container deviate in, with the value of each: see
-/// [`container_deviations`]. Its value is the octet at which the extension additions after
-/// the container start.
+// [`container_deviations`] with the value of each IE. Returns the octet at which the
+// extension additions start.
 fn value_deviations<P: Protocol>(
     name: &'static str,
     set: &'static [(u16, Criticality, Presence)],
@@ -477,9 +431,9 @@ fn value_deviations<P: Protocol>(
     Ok(additions)
 }
 
-/// Adds to `found` what is wrong with `octets`, the value of the IE `ie`, which has an
-/// identifier, a criticality and a position. `undecodable` makes the error of a value that
-/// does not decode, and `lists` is empty before and after.
+// Adds to `found` the deviations of `octets`, the value of the IE `ie` (identifier,
+// criticality and position). `undecodable` makes the error of a value that does not
+// decode. `lists` is empty before and after.
 fn value_checked<P: Protocol>(
     ie: (u16, Criticality, usize),
     octets: &[u8],
@@ -517,10 +471,7 @@ fn value_checked<P: Protocol>(
     }
 }
 
-/// Adds to `found` what the IEs inside a value deviate in: the items of a list of single
-/// containers from the object set of the list, each as `InList`, and the extensions of a type
-/// from its extension set, each as `InExtensions`. `octets` is the value of the IE of an
-/// identifier and a position.
+// Adds to `found` the deviations of the lists and extensions inside a value.
 fn held_deviations<P: Protocol>(
     octets: &[u8],
     Held { of, at, count }: Held,
@@ -594,19 +545,14 @@ fn held_deviations<P: Protocol>(
     }));
 }
 
-/// The lists of single containers in a value, as a reader found them.
+// The lists of single containers and the extension containers that a reader found in a
+// value.
 #[doc(hidden)]
 #[derive(Default)]
 pub struct __Lists(pub(crate) Vec<Held>);
 
-/// What `octets`, the value of an IE of the type `T`, deviate in: the error of an encoding
-/// that refuses a value outside the root of an extensible constraint, and what is in
-/// another form than the one of X.691. The lists of single containers in the value are
-/// added to `lists`.
-///
-/// # Errors
-///
-/// The octets do not decode as a value of the type.
+/// Decodes `octets` as a `T`, and returns the error for a value outside the root of a
+/// constraint and the faults of the encoding.
 #[doc(hidden)]
 pub fn __deviating<'a, T: Decode<'a> + Encode>(
     octets: &'a [u8],
@@ -622,13 +568,14 @@ pub fn __deviating<'a, T: Decode<'a> + Encode>(
     Ok((outside, faults))
 }
 
-/// The methods of the PDU of a protocol and its `Display`, written once: the protocol
-/// calls it in its crate with the type of its PDU, its marker type, the name of its crate
-/// and of the module of its bindings, its specification with the clauses that its
-/// documentation cites, the octets of a UE CONTEXT RELEASE REQUEST and what `Display`
-/// shows of it, and the IEs of the identifiers of a UE, which `Display` shows: the two,
-/// then the IE of a pair of them with its CHOICE, the alternative of the pair and its
-/// members, and the alternative of the first alone.
+/// Writes the methods of the PDU of a protocol, and its `Display`.
+///
+/// A protocol crate calls it with:
+///
+/// - The type of its PDU, its marker type, and the names of its crate and its module.
+/// - Its specification, and the clauses that the documentation cites.
+/// - The octets of a UE CONTEXT RELEASE REQUEST, and its `Display`.
+/// - The IEs with the identifiers of a UE, which `Display` shows.
 #[doc(hidden)]
 #[macro_export]
 // A protocol calls it in its crate, whose items `crate::` names.
@@ -643,16 +590,17 @@ macro_rules! __pdu {
         pair $pair:ident $choice:ident $both:ident($first_member:ident, $second_member:ident) $alone:ident
     ) => {
         impl<'a> crate::$bindings::$pdu<'a> {
-            /// The PDU that `bytes` are, in aligned PER: the octets of one PDU, whole. Octets
-            /// after it are read past and not kept, and `decode_with_faults` of the codec
-            /// notes them (`Fault::TrailingOctets`). The octets of its message are
-            /// borrowed from `bytes`, and not looked into: what does not decode in them is
-            /// an error of `decode_value`, of `protocol_ies` and of `check`.
-            /// `into_owned()` gives the same PDU, which owns its octets and is kept after
-            /// `bytes`.
+            /// Decodes a PDU from the octets of one SCTP message.
             ///
-            /// The crate has no limit on the octets of a PDU, and a call on a PDU takes time
-            /// and memory in proportion to them: the caller bounds what it reads from a peer.
+            /// The PDU borrows the message from `bytes`. Call `into_owned()` to keep the
+            /// PDU after `bytes`.
+            ///
+            /// The octets of the message are not decoded here. [`ie`](Self::ie),
+            /// [`decode_value`](Self::decode_value) and [`check`](Self::check) decode
+            /// them.
+            ///
+            /// Octets after the PDU are ignored. The size of a PDU is not limited: limit
+            /// what you read from a peer.
             ///
             /// ```
             #[doc = concat!("use ", stringify!($name), "::{Direction, ErrorKind, ", stringify!($bindings), "::*};")]
@@ -673,6 +621,10 @@ macro_rules! __pdu {
             /// assert!(kept.to_string().starts_with("UEContextReleaseRequest"));
             #[doc = concat!("# Ok::<(), ", stringify!($name), "::Error>(())")]
             /// ```
+            ///
+            /// # Errors
+            ///
+            /// `Decode`: `bytes` are not a PDU.
             pub fn decode(bytes: &'a [u8]) -> Result<Self, $crate::Error> {
                 match $crate::protocol::__usual_pdu(bytes) {
                     Some((direction, code, criticality, value)) => {
@@ -683,7 +635,11 @@ macro_rules! __pdu {
                 }
             }
 
-            /// The octets of this PDU, in aligned PER.
+            /// Encodes this PDU.
+            ///
+            /// # Errors
+            ///
+            /// None at present: every PDU encodes.
             pub fn encode(&self) -> Result<alloc::vec::Vec<u8>, $crate::Error> {
                 // The octets of the message, after the few of the header and of its length.
                 let message = $crate::protocol::Pdu::value(self).len();
@@ -692,19 +648,23 @@ macro_rules! __pdu {
                 Ok(octets)
             }
 
-            /// Append the octets of this PDU, in aligned PER, to `octets`: a caller that
-            /// sends many PDUs keeps one buffer for them. After an error, `octets` are as
-            /// they were.
+            /// Appends the encoding of this PDU to `octets`.
+            ///
+            /// Use it to encode many PDUs into one buffer.
+            ///
+            /// # Errors
+            ///
+            /// None at present: every PDU encodes. After an error, `octets` is
+            /// unchanged.
             pub fn encode_into(&self, octets: &mut alloc::vec::Vec<u8>) -> Result<(), $crate::Error> {
                 $crate::encode_into(self, octets)
             }
 
-            /// The message that this PDU holds, as its type `T`, which borrows what it holds
-            /// of octets from the PDU: `into_owned()` of the message keeps it after the PDU.
+            /// Decodes the message of this PDU as the type `T`.
             ///
-            /// `T` is the type of the message that `kind()` says. For the type of another
-            /// message the error has the kind `WrongMessage`, as the octets of one message
-            /// may decode as another:
+            /// [`kind`](Self::kind) returns which message the PDU has. The message
+            /// borrows its octets from the PDU. Call `into_owned()` to keep the message
+            /// after the PDU.
             ///
             /// ```
             #[doc = concat!("use ", stringify!($name), "::{ErrorKind, ", stringify!($bindings), "::*};")]
@@ -720,8 +680,7 @@ macro_rules! __pdu {
             #[doc = concat!("# Ok::<(), ", stringify!($name), "::Error>(())")]
             /// ```
             ///
-            /// A type that is no message, as that of a transfer or an IE, does not compile.
-            #[doc = concat!("[`", stringify!($name), "::decode`] decodes any type from the octets of an open type.")]
+            /// `T` must be a message. The type of an IE or a transfer does not compile:
             ///
             /// ```compile_fail
             #[doc = concat!("use ", stringify!($name), "::", stringify!($bindings), "::*;")]
@@ -730,6 +689,13 @@ macro_rules! __pdu {
             ///     let _ = pdu.decode_value::<Cause>();
             /// }
             /// ```
+            ///
+            #[doc = concat!("Use `", stringify!($name), "::decode` for these types.")]
+            ///
+            /// # Errors
+            ///
+            /// - `WrongMessage`: the PDU has another message.
+            /// - `Decode`: the message does not decode.
             pub fn decode_value<'s, T: $crate::protocol::Message<'s, Protocol = crate::$protocol>>(
                 &'s self,
             ) -> Result<T, $crate::Error> {
@@ -742,7 +708,7 @@ macro_rules! __pdu {
                 $crate::decode(<Self as $crate::protocol::Pdu<'a>>::value(self))
             }
 
-            /// The procedure code of this PDU.
+            /// Returns the procedure code.
             pub fn procedure_code(&self) -> u8 {
                 match self {
                     Self::initiatingMessage(message) => message.procedure_code.0,
@@ -751,7 +717,7 @@ macro_rules! __pdu {
                 }
             }
 
-            /// The direction of this PDU: an initiating message, a successful outcome or an
+            /// Returns the direction: initiating message, successful outcome or
             /// unsuccessful outcome.
             pub fn direction(&self) -> $crate::Direction {
                 match self {
@@ -761,30 +727,23 @@ macro_rules! __pdu {
                 }
             }
 
-            /// The criticality of this PDU, which the specification assigns to its procedure
-            /// (`Message::CRITICALITY` of its message) in a PDU that is constructed as it has
-            /// a sender construct one.
+            /// Returns the criticality of this PDU.
+            ///
+            /// `Message::CRITICALITY` is the one that the specification assigns.
             pub fn criticality(&self) -> $crate::Criticality {
                 <Self as $crate::protocol::Pdu<'a>>::criticality(self)
             }
 
-            /// The protocol IEs of the message of this PDU, whatever the message is: the
-            /// container of the bindings, in which each IE is as it was received, with its
-            /// identifier, its criticality and the octets of its value, which are borrowed
-            /// from the PDU. An IE that the message cannot have, one that the protocol does
-            /// not have and one that is there twice are all in it, in the order of the
-            /// message.
+            /// Returns the IEs of the message, without decoding their values.
             ///
-            #[doc = concat!("Every message of ", $specification, " but the private one is a container of")]
-            /// protocol IEs, so this needs no type: `decode_value` takes the type of the
-            /// message that the PDU holds, and refuses another one. The message of a
-            /// procedure that the specification does not have in that direction is read as
-            /// a container of protocol IEs too.
+            /// Use it for a message of any type. The result has every IE in the received
+            /// order, with its identifier, its criticality and its octets. It includes
+            /// unknown and repeated IEs.
             ///
             /// ```
             #[doc = concat!("use ", stringify!($name), "::", stringify!($bindings), "::*;")]
             ///
-            /// // The Cause of a PDU, whatever its message, when it has one
+            /// // Returns the Cause of any message
             #[doc = concat!("fn cause(pdu: &", stringify!($pdu), ") -> Result<Option<Cause>, ", stringify!($name), "::Error> {")]
             ///     let ies = pdu.protocol_ies()?;
             ///     let Some(ie) = ies.0.iter().find(|ie| ie.id == ID_CAUSE) else {
@@ -802,18 +761,17 @@ macro_rules! __pdu {
             ///
             /// # Errors
             ///
-            /// An error of the kind `WrongMessage` for the private message, which has
-            /// private IEs and no container of protocol IEs, and one of the kind `Decode`
-            /// when the octets of the message are not a container of protocol IEs.
+            /// - `WrongMessage`: the private message, which has no protocol IEs.
+            /// - `Decode`: the list of IEs cannot be read, for example because the
+            ///   octets end too early.
             pub fn protocol_ies(&self) -> Result<crate::$bindings::ProtocolIEContainer<'_>, $crate::Error> {
                 $crate::protocol::protocol_ies(self).map(crate::$bindings::ProtocolIEContainer)
             }
 
-            /// Make `protocol_ies` the protocol IEs of the message of this PDU: the PDU keeps
-            /// its direction, its procedure code and its criticality, and its message is
-            /// these IEs, in their order and as they are, then the extension additions that
-            /// a later version of its type adds after them, when it has some, as they were.
-            /// With [`protocol_ies`](Self::protocol_ies), this amends a message of any type:
+            /// Replaces the IEs of the message.
+            ///
+            /// With [`protocol_ies`](Self::protocol_ies), this changes a message of any
+            /// type:
             ///
             /// ```
             #[doc = concat!("use ", stringify!($name), "::{Ie, ie, ", stringify!($bindings), "::*};")]
@@ -822,7 +780,7 @@ macro_rules! __pdu {
             #[doc = concat!("let octets = hex::decode(\"", $release, "\").unwrap();")]
             #[doc = concat!("let mut pdu = ", stringify!($pdu), "::decode(&octets)?;")]
             ///
-            /// // Its IEs, with one more: they are owned, as the PDU is changed
+            /// // Copy the IEs, and add one
             /// let mut ies = pdu.protocol_ies()?.into_owned();
             /// ies.0.push(ie::TimeToWait::field(Criticality::Ignore, TimeToWait::v5s)?);
             /// pdu.set_protocol_ies(ies)?;
@@ -832,13 +790,13 @@ macro_rules! __pdu {
             #[doc = concat!("# Ok::<(), ", stringify!($name), "::Error>(())")]
             /// ```
             ///
-            /// Nothing is checked: the IEs are those of any message, in any order.
+            /// The IEs are not checked. Extension additions after the IEs stay. After an
+            /// error, the PDU is unchanged.
             ///
             /// # Errors
             ///
-            /// An error of the kind `WrongMessage` for the private message, which has no
-            /// container of protocol IEs, and one of the kind `Encode` for more IEs than a
-            /// container has, which is 65535. The PDU is as it was after an error.
+            /// - `WrongMessage`: the private message, which has no protocol IEs.
+            /// - `Encode`: more than 65,535 IEs.
             pub fn set_protocol_ies(
                 &mut self,
                 protocol_ies: crate::$bindings::ProtocolIEContainer<'_>,
@@ -846,19 +804,20 @@ macro_rules! __pdu {
                 $crate::protocol::set_protocol_ies(self, &protocol_ies.0)
             }
 
-            /// Changes the value of the IE `T` in the message of this PDU, or adds the IE.
+            /// Changes the value of the IE `T`, or adds the IE.
             ///
-            /// An IE that the message has keeps its criticality and its place. One that it
-            /// does not have gets the criticality that the specification assigns it, and the
-            /// place that the specification gives it.
+            /// An IE that the message has keeps its criticality and its position. A new
+            /// IE gets the criticality and the position of the specification.
+            ///
+            /// After an error, the PDU is unchanged.
             ///
             /// # Errors
             ///
-            /// - `Argument`: the specification gives the message no such IE.
+            /// - `Argument`: the message cannot have this IE, and does not have it.
             /// - `Encode`: the value does not encode.
-            /// - Those of [`protocol_ies`](Self::protocol_ies).
-            ///
-            /// The PDU is as it was after an error.
+            /// - `WrongMessage`: the private message, which has no protocol IEs.
+            /// - `Decode`: the list of IEs cannot be read, for example because the
+            ///   octets end too early.
             pub fn put_ie<'v, T: $crate::protocol::Ie<Protocol = crate::$protocol>>(
                 &mut self,
                 value: impl Into<T::Value<'v>>,
@@ -866,16 +825,11 @@ macro_rules! __pdu {
                 $crate::protocol::put_ie::<_, T>(self, &value.into())
             }
 
-            /// Every occurrence of the IE `T` in the message of this PDU, in its order, each
-            /// decoded as the type of `T`. The octets of the message are read where they
-            /// are, without `decode_value` and without allocating, and an IE of another
-            /// identifier is passed over and not decoded: a value that does not decode is an
-            /// error of the kind `UndecodableIe`, and octets that are no container of
-            /// protocol IEs an error of the kind `Decode`, which ends the iterator.
+            /// Returns an iterator over every occurrence of the IE `T`.
             ///
-            /// An IE that the message has twice is there twice: `check()` reports the second
-            /// as [`Deviation::RepeatedIe`](oxirush_aper::check::Deviation::RepeatedIe), and
-            /// [`ie`](Self::ie) takes the first.
+            /// No other IE is decoded. A message should have an IE once:
+            /// [`ie`](Self::ie) returns the first one, and [`check`](Self::check)
+            /// reports the others.
             ///
             /// ```
             #[doc = concat!("use ", stringify!($name), "::{ie, ", stringify!($bindings), "::*};")]
@@ -891,6 +845,14 @@ macro_rules! __pdu {
             /// assert_eq!(causes.len(), 2);
             #[doc = concat!("# Ok::<(), ", stringify!($name), "::Error>(())")]
             /// ```
+            ///
+            /// # Errors
+            ///
+            /// - `UndecodableIe`: a value does not decode. The iterator continues with
+            ///   the next one.
+            /// - `WrongMessage`: the private message, which has no protocol IEs.
+            /// - `Decode`: the list of IEs cannot be read, for example because the
+            ///   octets end too early. The iterator ends.
             #[inline]
             pub fn ies<T: $crate::protocol::Ie<Protocol = crate::$protocol>>(
                 &self,
@@ -898,15 +860,15 @@ macro_rules! __pdu {
                 $crate::protocol::Source::__of_pdu(self).ies::<T>()
             }
 
-            /// The first occurrence of the IE `T` in the message of this PDU, decoded as the
-            /// type of `T`; `None` when the message does not have it. The octets of the
-            /// message are read up to that IE, and nothing else is decoded: see
-            /// [`ies`](Self::ies).
+            /// Decodes the first IE `T`, or returns `None` if the message does not have
+            /// it.
+            ///
+            /// No other IE is decoded.
             ///
             /// ```
             #[doc = concat!("use ", stringify!($name), "::{ie, ", stringify!($bindings), "::*};")]
             ///
-            /// // The Cause of a UE CONTEXT RELEASE REQUEST, read in the buffer that it came in
+            /// // The Cause of a UE CONTEXT RELEASE REQUEST
             #[doc = concat!("let octets = hex::decode(\"", $release, "\").unwrap();")]
             #[doc = concat!("let pdu = ", stringify!($pdu), "::decode(&octets)?;")]
             /// let cause = pdu.ie::<ie::Cause>().unwrap()?;
@@ -916,6 +878,13 @@ macro_rules! __pdu {
             /// assert!(pdu.ie::<ie::TimeToWait>().is_none());
             #[doc = concat!("# Ok::<(), ", stringify!($name), "::Error>(())")]
             /// ```
+            ///
+            /// # Errors
+            ///
+            /// - `UndecodableIe`: the value does not decode.
+            /// - `WrongMessage`: the private message, which has no protocol IEs.
+            /// - `Decode`: the list of IEs cannot be read, for example because the
+            ///   octets end too early.
             #[inline]
             pub fn ie<T: $crate::protocol::Ie<Protocol = crate::$protocol>>(
                 &self,
@@ -923,11 +892,13 @@ macro_rules! __pdu {
                 self.ies::<T>().next()
             }
 
-            /// Iterates over the items of the first list `L` in the message of this PDU.
+            /// Returns an iterator over the items of the first list `L`.
             ///
-            /// Each item is read in the octets of the PDU, and the list is not built. The
-            /// iterator is empty when the message has no such list. An item of another IE is
-            /// skipped, or is an error when its criticality is `reject`.
+            /// The items are decoded one by one, and the list is not allocated. The
+            /// iterator is empty if the message does not have the list.
+            ///
+            /// An item of another IE is skipped, unless its criticality is `reject`.
+            /// [`Items`](oxirush_aper::protocol::Items) lists the errors.
             #[inline]
             pub fn items<L: $crate::protocol::List<Protocol = crate::$protocol>>(
                 &self,
@@ -935,16 +906,15 @@ macro_rules! __pdu {
                 $crate::protocol::Source::__of_pdu(self).items::<L>()
             }
 
-            /// The PDU that holds `message`: of the direction and the procedure code of the
-            /// message, and of the criticality `criticality`, which is that of its procedure
-            #[doc = concat!("for a PDU as ", $specification, " clause ", $construction, " has a sender construct it.")]
-            /// The message is encoded as it is, whatever its IEs are, as the macro that
-            /// builds a PDU builds one from its IEs.
+            /// Creates the PDU that contains `message`.
+            ///
+            /// `M::CRITICALITY` is the criticality that the specification assigns. The
+            /// IEs are not checked.
             ///
             /// ```
             #[doc = concat!("use ", stringify!($name), "::", stringify!($bindings), "::*;")]
             ///
-            /// // A message that is at hand, as one that a test changed after it was decoded
+            /// // Change a message, and make a PDU of it
             #[doc = concat!("let octets = hex::decode(\"", $release, "\").unwrap();")]
             #[doc = concat!("let pdu = ", stringify!($pdu), "::decode(&octets)?;")]
             /// let mut message: UEContextReleaseRequest = pdu.decode_value()?;
@@ -957,7 +927,7 @@ macro_rules! __pdu {
             ///
             /// # Errors
             ///
-            /// A message that does not encode: a value outside a constraint of its type.
+            /// `Encode`: a value of the message is outside its constraint.
             pub fn of_message<'m, M: $crate::protocol::Message<'m, Protocol = crate::$protocol>>(
                 message: &M,
                 criticality: $crate::Criticality,
@@ -965,23 +935,18 @@ macro_rules! __pdu {
                 $crate::protocol::of_message(message, criticality)
             }
 
-            /// How this PDU deviates from what the ASN.1 assigns its message: the criticality
-            /// of its procedure, and the object set of its IEs. The list is empty for a PDU
-            #[doc = concat!("that is constructed as ", $specification, " clause ", $construction, " has a sender construct it.")]
+            /// Compares this PDU with its specification, and returns the deviations.
             ///
-            /// The deviations, and what `check` does not look at, are those of
-            /// [`oxirush_aper::protocol::check`], where each variant
-            /// of [`Deviation`](oxirush_aper::check::Deviation) is told. A deviation says what the
-            /// receiver of the message answers: the cause of
-            /// [`Deviation::cause`](oxirush_aper::check::Deviation::cause), and for the Criticality
-            /// Diagnostics the item of
-            /// [`Deviation::diagnostics_item`](oxirush_aper::check::Deviation::diagnostics_item),
-            /// which [`criticality_diagnostics`](Self::criticality_diagnostics) gathers into
-            #[doc = concat!("the IE of the answer. Clause 10.3 of ", $specification, " has what a receiver does.")]
+            /// The list is empty if the PDU has no deviation. It covers the criticality
+            /// of the PDU, and the presence, the order, the criticality and the value of
+            /// each IE. [`protocol::check`](oxirush_aper::protocol::check) lists the
+            /// deviations and what is not checked.
             ///
-            /// `check` decodes the value of each IE of the object set. A receiver that reads
-            /// the IEs that it needs, which their decoding checks, calls
-            /// [`check_structure`](Self::check_structure), which does not.
+            /// [`answer`](oxirush_aper::check::answer) says what a receiver does with
+            /// these deviations.
+            ///
+            /// This decodes each IE that the message can have. If your program reads
+            /// only some IEs, use [`check_structure`](Self::check_structure) instead.
             ///
             /// ```
             #[doc = concat!("use ", stringify!($name), "::{Deviation, ", stringify!($bindings), "::*};")]
@@ -1008,26 +973,21 @@ macro_rules! __pdu {
             ///
             /// # Errors
             ///
-            /// An error of the kind `Decode` when the octets of the message are not a
-            /// container of protocol IEs.
+            /// `Decode`: the list of IEs cannot be read, for example because the octets
+            /// end too early.
             pub fn check(&self) -> Result<alloc::vec::Vec<crate::Deviation>, $crate::Error> {
                 $crate::protocol::check(self)
             }
 
-            /// How this PDU deviates from what the ASN.1 assigns its message, in the
-            /// container of its IEs alone: the criticality of its procedure, and the object
-            /// set of its IEs, the presence, the order, the repetition and the criticality of
-            #[doc = concat!("each, which is what clause 10.3 of ", $specification, " has a receiver answer, and the")]
-            /// extension additions after them. The values of the IEs are not decoded, and what
-            /// [`check`](Self::check) reports of them is not here: `UndecodableIe`,
-            /// `OutsideRoot`, `NotCanonical`, `InList` and `InExtensions`.
+            /// Compares this PDU with its specification, but does not decode the values
+            /// of the IEs.
             ///
-            /// A receiver that checks the structure and reads the IEs that it needs, with the
-            /// macro that extracts IEs or [`ie`](Self::ie), pays for those IEs alone: the
-            /// decoding of each checks its value, and an IE that does not decode is the error
-            /// of the kind `UndecodableIe` there, which
-            /// [`Deviation::of`](oxirush_aper::check::Deviation::of) makes a deviation of. `check`
-            /// decodes every IE of the object set, for a tool that looks at every value.
+            /// It covers the criticality of the PDU, and the presence, the order and the
+            /// criticality of each IE.
+            ///
+            /// Use it in a program that reads only some IEs. Decoding an IE checks its
+            /// value, and [`Deviation::of`](oxirush_aper::check::Deviation::of) converts
+            /// the error to a deviation.
             ///
             /// ```
             #[doc = concat!("use ", stringify!($name), "::", stringify!($bindings), "::*;")]
@@ -1047,21 +1007,18 @@ macro_rules! __pdu {
             ///
             /// # Errors
             ///
-            /// An error of the kind `Decode` when the octets of the message are not a
-            /// container of protocol IEs.
+            /// `Decode`: the list of IEs cannot be read, for example because the octets
+            /// end too early.
             pub fn check_structure(&self) -> Result<alloc::vec::Vec<crate::Deviation>, $crate::Error> {
                 $crate::protocol::check_structure(self)
             }
 
-            /// The Criticality Diagnostics IE of the ERROR INDICATION with which the receiver
-            /// of this PDU answers it for `deviations`, which [`check`](Self::check) gave:
-            /// the procedure code, the triggering message and the procedure criticality of
-            #[doc = concat!("this PDU, which ", $specification, " clause ", $diagnostics, " has in an ERROR INDICATION alone,")]
-            /// as clause 10.3.4.1 has them for a procedure that the receiver does not
-            /// comprehend, and the item of each deviation that has one, as clauses 10.3.4.2
-            /// and 10.3.5 have them for an IE, 256 at most. No list of IEs where no deviation
-            /// has an item. The response of the procedure of this PDU has
-            /// [`criticality_diagnostics_for_response`](Self::criticality_diagnostics_for_response).
+            /// Creates the Criticality Diagnostics IE of an ERROR INDICATION that
+            /// answers this PDU.
+            ///
+            /// `deviations` is the result of [`check`](Self::check). The IE has the
+            /// procedure code, the direction and the criticality of this PDU, and up to
+            /// 256 IEs with errors.
             ///
             /// ```
             #[doc = concat!("use ", stringify!($name), "::", stringify!($bindings), "::*;")]
@@ -1084,6 +1041,9 @@ macro_rules! __pdu {
             /// assert_eq!(items.0[0].type_of_error, TypeOfError::missing);
             #[doc = concat!("# Ok::<(), ", stringify!($name), "::Error>(())")]
             /// ```
+            ///
+            /// In a response or a failure message, use
+            /// [`criticality_diagnostics_for_response`](Self::criticality_diagnostics_for_response).
             pub fn criticality_diagnostics(
                 &self,
                 deviations: &[crate::Deviation],
@@ -1096,11 +1056,10 @@ macro_rules! __pdu {
                 )
             }
 
-            /// The Criticality Diagnostics IE of the response of the procedure of this PDU,
-            /// with which its receiver answers it for `deviations`: the procedure criticality
-            /// of this PDU and the item of each deviation that has one, without the procedure
-            #[doc = concat!("code and the triggering message, which ", $specification, " clause ", $diagnostics, " keeps for an")]
-            /// ERROR INDICATION.
+            /// Creates the Criticality Diagnostics IE of a response or a failure message
+            /// that answers this PDU.
+            ///
+            #[doc = concat!("It has no procedure code and no triggering message (", $specification, " clause ", $diagnostics, ").")]
             ///
             /// ```
             #[doc = concat!("use ", stringify!($name), "::", stringify!($bindings), "::*;")]
@@ -1129,9 +1088,8 @@ macro_rules! __pdu {
             }
         }
 
-        /// The name of the message, its procedure code and its direction, then the
-        /// identifiers of the UE that the message has, by the names of their IEs, also
-        /// where one IE holds both or the first alone:
+        /// Shows the name of the message, its procedure code, its direction and the
+        /// identifiers of the UE:
         ///
         /// ```
         #[doc = concat!("use ", stringify!($name), "::", stringify!($bindings), "::", stringify!($pdu), ";")]
@@ -1142,8 +1100,7 @@ macro_rules! __pdu {
         #[doc = concat!("# Ok::<(), ", stringify!($name), "::Error>(())")]
         /// ```
         ///
-        /// A procedure that the specification does not have in that direction is an
-        /// unknown message, with its procedure code.
+        /// An unknown procedure is shown by its code.
         impl core::fmt::Display for crate::$bindings::$pdu<'_> {
             fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
                 use $crate::protocol::Ie;

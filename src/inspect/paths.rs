@@ -302,10 +302,8 @@ impl Protocol {
         Some(Sent { name: asn, ty, ies })
     }
 
-    /// The criticality that ASN.1 assigns to the IE `id` in a container of `shape`,
-    /// where the tables have it: that of the object set of a message, or of a transfer,
-    /// for its IEs, and that of the single containers for an IE that a value holds alone
-    /// or as an entry of a list. They have none for the IEs of an extension container.
+    // The criticality that the specification assigns to the IE `id` in a container of
+    // `shape`. The tables have none for an extension.
     pub(super) fn assigned(&self, container: Shape, id: u16) -> Option<Criticality> {
         match container {
             Shape::Ies(Some(message)) => {
@@ -682,12 +680,12 @@ impl Protocol {
         }
     }
 
-    /// The entry of an IE of `shape` in a container of `container`, as its name with its
-    /// value: the name that ASN.1 gives the IE, or its identifier in digits when it has
-    /// none. One that did not decode, or that contains a type and octets that are not
-    /// of that type, has the octets that it was received as, as `{"octets": "…"}`. Its
-    /// `criticality` is beside its name when it is not the one that the specification
-    /// assigns it there, and where the tables do not have that one.
+    // An IE of a container, as a tree has it: its name with its value.
+    //
+    // An IE without a name goes by its identifier. An IE has `{"octets": "…"}` if it did
+    // not decode, or if its value does not encode to the octets that were received. Its
+    // `criticality` is beside its name if it is not the assigned one, or if no table
+    // assigns one.
     fn ie_by_name(&self, mut entry: Map, shape: Shape, container: Shape) -> Result<Value, Error> {
         let id = match entry.get("id") {
             Some(Value::String(name)) => (self.ie_id)(name),
@@ -777,11 +775,10 @@ impl Protocol {
         }
     }
 
-    /// The entry that a view has for an IE of `shape` in a container of `container`,
-    /// which a tree writes as its name with its value: the name that ASN.1 gives the IE
-    /// or its identifier in digits, and `{"octets": "…"}` for the octets that it is sent
-    /// as. Its `criticality` is the one beside its name, or the one that the
-    /// specification assigns it there.
+    // An IE of a tree, as a view has it. This is the reverse of
+    // [`ie_by_name`](Self::ie_by_name).
+    //
+    // Without a `criticality`, the IE has the one that the specification assigns.
     fn entry_of(
         &self,
         ie: &Value,
@@ -842,11 +839,11 @@ impl Protocol {
 }
 
 impl Protocol {
-    /// `value`, a value of `shape` that another implementation wrote in the JSON Encoding
-    /// Rules (ITU-T X.697), as a tree has it: each value of a well-known type in its
-    /// readable form, where that form gives the same value back. In those rules a string
-    /// of decimal digits is octets, which a tree reads in two ways or as digits: the tests
-    /// read the values of their reference with this.
+    /// Converts a value in the JSON Encoding Rules (ITU-T X.697) to a tree.
+    ///
+    /// A value has its readable form if that form gives the same value back. A string of
+    /// decimal digits can be octets or digits: these rules mean octets. The tests read
+    /// their reference with this.
     pub fn from_jer(&self, value: &mut Value, shape: Shape) {
         self.of_jer(value, shape, 0);
     }
@@ -946,13 +943,14 @@ pub fn named_ies(protocol: &'static Protocol, message: &str, ies: Value) -> Resu
     protocol.by_name(ies, Shape::Ies(message))
 }
 
-/// The entries that a view has for the IEs of the message of `protocol` that ASN.1 names
-/// `message`, which `ies` has as a tree has them: as [`named_ies`] shows them.
+/// Converts the IEs of a message from a tree to a view. This is the reverse of
+/// [`named_ies`].
 ///
 /// # Errors
 ///
-/// An entry that is not one IE, the name of no IE, a criticality that is not written
-/// where no table has it, and a tree that nests deeper than 256.
+/// - An item is not one IE, or has an unknown name.
+/// - A criticality is missing where the specification assigns none.
+/// - The tree is nested deeper than 256.
 pub fn listed_ies(protocol: &'static Protocol, message: &str, ies: &Value) -> Result<Value, Error> {
     let message = protocol.message_named(message).map(Sent::of);
     protocol.written(ies, Shape::Ies(message), 0)

@@ -15,12 +15,13 @@
    limitations under the License.
 */
 
-//! What the tree of a value of each type of a protocol takes, made from its table of the
-//! types, as oxirush-utils says it ([`Takes`]): the members of a SEQUENCE, the
-//! alternatives of a CHOICE, the names of an ENUMERATED, the readable form of a
-//! well-known type, and the bounds of a number or the size of octets. The IEs of a
-//! container are a message, written as the tree of a message writes its IEs; a transfer
-//! is the value that its octets contain.
+//! What the tree of each type takes, as [`Takes`] of oxirush-utils says it. It is made
+//! from the table of the types.
+//!
+//! - A SEQUENCE takes its members, and a CHOICE its alternatives.
+//! - An ENUMERATED takes its names, and a number or octets their bounds.
+//! - A container of IEs takes them as the tree of a message does.
+//! - A transfer takes the value that its octets contain.
 
 use alloc::boxed::Box;
 use alloc::vec;

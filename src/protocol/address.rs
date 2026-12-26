@@ -18,8 +18,7 @@ pub fn __ip_addresses(octets: &[u8], length: usize) -> (Option<Ipv4Addr>, Option
     }
 }
 
-/// Writes the conversions of the type `$name`, a transport layer address, from and to IP
-/// addresses.
+/// Writes the conversions between a transport layer address and IP addresses.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __ip_address_conversions {
@@ -48,7 +47,7 @@ macro_rules! __ip_address_conversions {
             }
         }
 
-        /// Both addresses of a node, in 160 bits: the IPv4 address, then the IPv6 address.
+        /// 160 bits: the IPv4 address, then the IPv6 address.
         impl From<(::core::net::Ipv4Addr, ::core::net::Ipv6Addr)> for $name<'_> {
             fn from((v4, v6): (::core::net::Ipv4Addr, ::core::net::Ipv6Addr)) -> Self {
                 let mut octets = [0; 20];
@@ -61,8 +60,8 @@ macro_rules! __ip_address_conversions {
         impl $name<'_> {
             /// Returns the IPv4 address and the IPv6 address.
             ///
-            /// A string of 32 bits has the first, one of 128 bits the second and one of 160
-            /// bits both. A string of another length has none.
+            /// An address of 32 bits has the first, one of 128 bits the second, and one
+            /// of 160 bits both. Any other length has none.
             pub fn ip_addresses(
                 &self,
             ) -> (Option<::core::net::Ipv4Addr>, Option<::core::net::Ipv6Addr>) {

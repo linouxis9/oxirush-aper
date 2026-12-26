@@ -15,21 +15,22 @@
    limitations under the License.
 */
 
-//! The readers of the IEs of a message against `decode_value` and the macro that extracts
-//! IEs (`extract_ies!`, `extract_s1ap_ies!`), on the four messages that `protocol.rs`
-//! writes: for the first IE of each, and for every IE of each. And `check` against
-//! `check_structure`. oxirush-ngap and oxirush-s1ap take this file from oxirush-aper; the
-//! messages, with their IEs, are in `src/readers.rs` of the package of each.
+//! Times the readers of IEs against `decode_value` and the macro that extracts IEs, and
+//! `check` against `check_structure`.
 //!
 //! ```text
 //! cargo run --release --bin readers --features readers [WORD...]
 //! ```
 //!
-//! Each row is one operation on one message: the time of a call in the fastest of three
-//! runs of about 0.2 s each, and its allocations and the octets that they ask for. A word
-//! keeps the rows whose message or operation has it. Without the feature `readers`, the
-//! program has the operations of a crate that has no reader of its own, as the crate had
-//! before them: `decode_value` and the macro on the message, and `check`.
+//! Each row is one operation on one of the four messages of `protocol.rs`. It has the
+//! time of a call in the fastest of three runs of about 0.2 s, and the allocations and
+//! octets of a call. With a word, only the rows with this word are run.
+//!
+//! Without the feature `readers`, the program has only `decode_value`, the macro and
+//! `check`. Use it for a version of a crate without the readers.
+//!
+//! oxirush-ngap and oxirush-s1ap take this file from oxirush-aper. Their messages are in
+//! `src/readers.rs`.
 
 use benches::counting::{Counting, allocations};
 use benches::{Pdu, codec, extract_ies, types};

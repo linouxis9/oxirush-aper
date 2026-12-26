@@ -15,20 +15,18 @@
    limitations under the License.
 */
 
-//! The values of the tree of a PDU by their paths, as the family of the trees of an
-//! application protocol on the engine of `oxirush_utils::tree`.
+//! The paths in the tree of a PDU, on the engine of `oxirush_utils::tree`.
 //!
-//! The root is short for the IEs of the message. In a list of IEs, a name or a position
-//! selects the value of an IE, as the IEs of a NAS message are selected, and its entry
-//! for a removal or an insertion; after the value, `criticality` is the criticality
-//! beside it, and the name of the IE may follow once. A path is the names of the tree
-//! joined: the name after an IE is a member of its value, and `value`, which no tree has
-//! there, is refused with the path without it, but where the value has a member of that
-//! name, as a bit string with its length. In a container of IEs, as a
-//! transfer, a segment that names no member is taken in its list, and an IE that a value
-//! holds alone goes by its name after the member that holds it, or by its identifier in
-//! digits when it has none. A value has the members that its type gives it, read against
-//! the tables of the protocol.
+//! - The root, such as `/ngap`, stands for the list of the IEs of the message.
+//! - In a list of IEs, a name or a position selects the value of an IE. A removal and an
+//!   insertion take the whole entry.
+//! - After an IE, `criticality` selects the criticality beside its value. The name of
+//!   the IE may follow once more.
+//! - Every other part names a member of the value, as the type has it.
+//! - `value` after an IE is an error that gives the right path, unless the value has a
+//!   member of this name, as a bit string does.
+//! - An IE that is alone in a value goes by its name, or by its identifier if it has
+//!   none.
 
 use alloc::collections::BTreeMap;
 use alloc::format;
@@ -75,9 +73,8 @@ struct At {
     /// The place is the entry of an IE in a list, which the name of the IE stands for:
     /// an IE that a value holds alone goes by its name after the member that holds it.
     listed: bool,
-    /// Without a tree, the place is the value of an IE that a position or `*` selects in
-    /// a list whose IEs the tables do not say, of a container that extends this type:
-    /// the name of an IE after it says which IE it is.
+    // For a path without a tree: an IE that a position or `*` selects in a container
+    // that extends this type. The name of the IE can follow, and says which IE it is.
     any_ie: Option<&'static str>,
     /// The place is an alternative of a CHOICE, which an edit puts in the place of the
     /// one there.
@@ -409,11 +406,8 @@ impl Trees<'_> {
         }
     }
 
-    /// `done`, the end of a walk of `path` in `tree`, or the error that says the path of
-    /// the names of the tree where the path has `value` after the name of an IE: without
-    /// it, and without each `value` after another IE that a walk of that path meets. An
-    /// edit that refused the path for another reason, as an IE that is not there, and an
-    /// opening that opened nothing say this, which a walk of `tree` that selects finds.
+    // Returns `done`, or a better error if the path has `value` after the name of an IE:
+    // that error gives the path without it.
     fn joined<T>(
         &self,
         done: Result<T, tree::Error>,
@@ -1181,14 +1175,11 @@ pub fn insert(
     trees.joined(done, tree, path)
 }
 
-/// Decode, in `tree`, the tree of a PDU of `protocol`, the octets that `path` takes as a
-/// type that they may carry: those of an IE whose content the specification gives by
-/// reference, where the segment after the IE is the name that ASN.1 gives one of these
-/// types. The IE then has, in place of its octets, that type under that name.
+/// Decodes octets in the tree of a PDU as the type that `path` names after an IE.
 ///
 /// # Errors
 ///
-/// What [`select`] refuses: the tree is then as it was.
+/// Those of [`select`]. The tree is then unchanged.
 pub fn open(protocol: &'static Protocol, tree: &mut Value, path: &str) -> Result<(), Error> {
     let opened = |raw: Value, name: &str, shape: Shape| {
         let opened = protocol.opened(raw.clone(), name);

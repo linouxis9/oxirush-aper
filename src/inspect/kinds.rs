@@ -15,9 +15,7 @@
    limitations under the License.
 */
 
-//! What the paths of a protocol know of its types, made from its table of the types:
-//! each SEQUENCE and each CHOICE with the shape of each member, and each type that is a
-//! list or a bit string whose size varies.
+//! The members of each type, for the paths. They are made from the table of the types.
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -34,10 +32,9 @@ const CONTAINERS: [(&str, Shape); 4] = [
     ("ProtocolExtensionField", Shape::Extension(None, "")),
 ];
 
-/// What each type of `protocol` is, by its row: each SEQUENCE and each CHOICE with its
-/// members, and each type that is a list or a bit string whose size varies; `None` for
-/// the others, what `Protocol::kind_of` does not know. The members and the shapes of the
-/// lists are made once, for the life of the program, as a table of constants would be.
+/// Returns the members or the items of each type, by row. `None` for a type without any.
+///
+/// They are made once and kept for the life of the program.
 pub fn kinds(protocol: &Protocol) -> Vec<Option<Kind>> {
     let kind = |ty: &schema::Type| {
         if CONTAINERS

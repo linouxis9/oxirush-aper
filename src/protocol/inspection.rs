@@ -1,8 +1,6 @@
-//! The macros of the inspection of the protocol crates, written once: the tables of their
-//! trees, and the functions that read them.
+//! The macros that write the module `inspect` of a protocol crate.
 
-/// The functions of a type of the bindings of a protocol for its trees,
-/// which is written with the lifetime `'a` when it borrows, or without one in a function.
+/// Returns the functions that read and write the tree of a type.
 #[doc(hidden)]
 #[macro_export]
 // A protocol calls it in its crate, whose `inspect` module `crate::` names.
@@ -34,8 +32,8 @@ macro_rules! __typed {
     }};
 }
 
-/// The transfers of a protocol: the member that holds each, and the type that its octets
-/// contain. A member that has several types has its name alone.
+/// Takes the fields of a protocol that contain an encoded type, each with its type. A
+/// field that can contain several types has only its name.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __transfers {
@@ -54,9 +52,8 @@ macro_rules! __transfers {
     };
 }
 
-/// The IEs that the extension container of each type may hold: the name of the type in
-/// the bindings, in the order of the names, and the objects of its extension set, each
-/// the identifier of an IE with its criticality and its presence.
+/// Takes the extensions of each type: the identifier, the criticality and the presence
+/// of each IE.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __extension_sets {
@@ -69,10 +66,8 @@ macro_rules! __extension_sets {
     };
 }
 
-/// The IEs of a protocol whose octets may carry a type that the specification names and
-/// the ASN.1 does not: the identifier of each, the name that ASN.1 gives the type, and the
-/// type; then, after `of`, those whose octets may carry a type of another protocol, with
-/// the name of that protocol.
+/// Takes the IEs whose octets contain a type that only the text of the specification
+/// names. After `of`, it takes those that contain a type of another protocol.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __carried {
@@ -89,10 +84,10 @@ macro_rules! __carried {
     };
 }
 
-/// The tables of a protocol for its trees and their paths, and the functions of
-/// its module `inspect` that read them, written once: the protocol calls it in that module,
-/// with the module of its bindings, the type of its PDU, and a
-/// message that is a container of protocol IEs and nothing else.
+/// Writes the module `inspect` of a protocol crate.
+///
+/// It takes the module of the types, the type of the PDU, and a message that has only a
+/// container of protocol IEs.
 #[doc(hidden)]
 #[macro_export]
 // A protocol calls it in its crate, whose items `crate::` names.
@@ -121,11 +116,10 @@ macro_rules! __inspect {
         /// A tree: the JSON value of `oxirush-utils`.
         pub use $crate::json::Value;
 
-        /// The index in `IE_NAMES` of each identifier, made when the crate is compiled.
+        // The index in `IE_NAMES` of each identifier.
         const IE_INDEX: [u16; IE_NAMES[IE_NAMES.len() - 1].0 as usize + 1] =
             shared::schema::ie_index(IE_NAMES);
 
-        /// The tables of the protocol, as the paths read them.
         pub(crate) static TABLES: Protocol = Protocol {
             name: PROTOCOL,
             root: ROOT,
@@ -156,14 +150,14 @@ macro_rules! __inspect {
             any_message,
         };
 
-        /// The letters and the digits of a name, in lower case.
+        // The letters and digits of a name, in lower case.
         fn letters(name: &str) -> impl Iterator<Item = u8> + '_ {
             let letters = name.bytes().filter(u8::is_ascii_alphanumeric);
             letters.map(|letter| letter.to_ascii_lowercase())
         }
 
-        /// The number of the IE that ASN.1 names `id-<name>`, however the name is written:
-        /// the IE that the letters and the digits of the name find in `IE_HASH`.
+        // The identifier of the IE with this name. Only letters and digits are compared,
+        // without case.
         pub(crate) fn ie_id(name: &str) -> Option<u16> {
             // The letters of the name, on the stack for a name of the length that an IE has:
             // the longest has 51 of them.
@@ -181,27 +175,25 @@ macro_rules! __inspect {
             found_ie(&short[..length])
         }
 
-        /// The identifier of the IE whose name has the letters and the digits `letters`.
         fn found_ie(letters: &[u8]) -> Option<u16> {
             IE_HASH.find(letters).map(|at| IE_NAMES[at].0)
         }
 
-        /// The row of `SCHEMA` of the type that the bindings name `name`.
+        // The row of a type in `SCHEMA`.
         fn row_of(name: &str) -> Option<usize> {
             TYPE_HASH.find(name.as_bytes())
         }
 
-        /// What a type is, by its name in the bindings; `None` for a type of a value without
-        /// members, as an ENUMERATED.
+        // The members or the items of a type. `None` for a type without any, such as an
+        // ENUMERATED.
         fn kind_of(name: &str) -> Option<&'static Kind> {
             KINDS[row_of(name)?].as_ref()
         }
 
-        /// What each type that has members, or that is a list or a bit string whose size varies,
-        /// is, by its row: made once from the table of the types.
+        // The result of `kind_of`, by row.
         static KINDS: LazyLock<Vec<Option<Kind>>> = LazyLock::new(|| shared::kinds(&TABLES));
 
-        /// The readable form of the well-known type that the bindings name `name`.
+        // The readable form of a type such as an address.
         fn type_form(name: &str) -> Option<Form> {
             match SCHEMA[row_of(name)?].kind {
                 shared::schema::Kind::Alias { form, .. } => form,
@@ -209,7 +201,7 @@ macro_rules! __inspect {
             }
         }
 
-        /// The names of the values of the ENUMERATED that the bindings name `name`.
+        // The names of the values of an ENUMERATED.
         fn enumerated(name: &str) -> Option<&'static [&'static str]> {
             match SCHEMA[row_of(name)?].kind {
                 shared::schema::Kind::Enumerated { names, .. } => Some(names),
@@ -217,46 +209,46 @@ macro_rules! __inspect {
             }
         }
 
-        /// The values at `path` in `tree`, the tree of a PDU, in the order of the tree. See
-        /// [Paths](self#paths).
+        /// Returns the values at `path` in the tree of a PDU.
         ///
-        /// An IE that the message does not have selects nothing, and so does a member that its
-        /// type can have and the value does not have: an OPTIONAL member that is absent, or
-        /// another alternative of a CHOICE. A name that the type of the value cannot have is an
-        /// error, which says the members that it has. `*` is each entry of a list or each member
-        /// of a value; after it, a segment is an error when none of the values can have it.
+        /// The result is empty if the message does not have the IE, or if a value does
+        /// not have the optional member. See [Paths](self#paths).
         ///
-        /// After an IE, its name selects its value again: `0/Cause` is the first IE when it is a
-        /// Cause. A value that is its `octets`, as one that did not decode, has nothing under it.
+        /// # Errors
+        ///
+        /// `path` has a name that the type cannot have. The error lists the names that
+        /// it can have.
         pub fn select<'a>(tree: &'a Value, path: &str) -> Result<Vec<&'a Value>, Error> {
             shared::select(&TABLES, tree, path)
         }
 
-        /// Whether `path` can select a value in a message that ASN.1 names `message`: what
-        /// [`select`] says of a path without a tree to select in.
+        /// Checks that `path` can select a value in a message of this type.
         ///
-        /// The name is taken as [`message_named`](crate::inspect::message_named) takes it. Under
-        /// the root, the name of an IE has to be that of an IE of the object set of the message;
-        /// under an IE, each segment has to be a member that the type of the value has, through
-        /// the lists, the alternatives of a CHOICE and the transfers. A position or `*` stands for
-        /// each entry that a list could have, and `-` for the end of a list.
+        /// Use it to check a path before there is a message. `message` is the name of
+        /// the message, such as `UEContextReleaseRequest`. Only letters and digits are
+        /// compared, without case.
         ///
-        /// What is not known is not refused: the value of an IE selected by `@id=N` when the
-        /// identifier is unknown or has no type where it is, a segment under it, and whether a
-        /// position is within the bounds of its list.
+        /// Three things are not checked: a path under an IE of an unknown identifier
+        /// (`@id=N`), a path into the octets of an unknown type, and whether a list is
+        /// long enough for a position.
+        ///
+        /// # Errors
+        ///
+        /// - There is no message of this name.
+        /// - The message cannot have the IE, or its value cannot have the member.
         pub fn check_path(message: &str, path: &str) -> Result<(), Error> {
             shared::check_path(&TABLES, message, path)
         }
 
-        /// The names that the value at `path` can have in a message that ASN.1 names `message`,
-        /// when its type is an ENUMERATED: the names of its values as the specification spells
-        /// them, in the order of its definition. A name is compared as [`select`] compares one,
-        /// whatever its case and whatever is between its letters. A name that is not one of them
-        /// is never the value of a message, so a caller can refuse it before it compares one.
+        /// Returns the names that the value at `path` can have, if its type is an
+        /// ENUMERATED.
         ///
-        /// `None` for a value of another type, and for one whose type is not known: what
-        /// [`check_path`] does not refuse for that reason. A path that it refuses is an error
-        /// here too.
+        /// The names are those of the specification, in its order. Returns `None` for a
+        /// value of another type, or of an unknown one.
+        ///
+        /// # Errors
+        ///
+        /// Those of [`check_path`].
         pub fn enumerated_at(
             message: &str,
             path: &str,
@@ -264,87 +256,100 @@ macro_rules! __inspect {
             shared::enumerated_at(&TABLES, message, path)
         }
 
-        /// Each value of `tree`, the tree of a PDU, with the path that selects it, in the order
-        /// of the tree. A list of plain values is one value. The IEs of the message go by name
-        /// under the root, and those of a container by name in its place; an IE goes by its
-        /// position when its name is there twice.
+        /// Returns every value of the tree of a PDU, with its path.
         ///
-        /// What is nested deeper than 64 levels, the most segments that a path has, is one
-        /// value at the deepest path, whatever it holds: every path that is listed is one that
-        /// [`select`] takes.
+        /// A list of plain values is one value. An IE is named by its position if the
+        /// message has it twice. A value that is nested deeper than 64 levels is
+        /// returned whole, at the deepest path.
         pub fn paths(tree: &Value) -> Vec<(String, Value)> {
             shared::paths(&TABLES, tree)
         }
 
-        /// Give the value at `path` in `tree` the value `value`. `null` takes an optional member
-        /// out, and an alternative of a CHOICE takes the place of the one that is there. A value
-        /// is written as a tree writes it, and the value of an IE may be its `octets` in
-        /// hexadecimal: `{"octets": "…"}`.
+        /// Sets the value at `path` in the tree of a PDU.
         ///
-        /// A path that selects nothing is an error, and the tree is then as it was: an IE that
-        /// the message does not have is inserted at `/<root>/-`, as `{"<IE>": value}`. So is a
-        /// name that the type of a value cannot have, and a member that its type always has and
-        /// that would be taken out.
+        /// - `null` removes an optional member.
+        /// - An alternative of a CHOICE replaces the present one.
+        /// - An IE may also be written as octets: `{"octets": "…"}`.
+        ///
+        /// [`insert`] adds an IE that the message does not have.
+        ///
+        /// The value is not checked. `from_tree` reports a wrong one.
+        ///
+        /// # Errors
+        ///
+        /// - `path` selects nothing.
+        /// - The type cannot have the name, or always has the member that `null`
+        ///   removes.
+        ///
+        /// After an error, the tree is unchanged.
         pub fn set(tree: &mut Value, path: &str, value: Value) -> Result<(), Error> {
             shared::set(&TABLES, tree, path, value)
         }
 
-        /// Take the values at `path` out of `tree`: an IE with its criticality, a member or the
-        /// entries of a list. A path that selects nothing is an error, and so is a member that
-        /// its type always has.
+        /// Removes the values at `path` from the tree of a PDU: IEs, members or items of
+        /// a list.
+        ///
+        /// # Errors
+        ///
+        /// - `path` selects nothing.
+        /// - The type always has the member.
         pub fn remove(tree: &mut Value, path: &str) -> Result<(), Error> {
             shared::remove(&TABLES, tree, path)
         }
 
-        /// Add `value` to a list of `tree`: before each entry that `path` selects, or at the end
-        /// for a path that ends with `-`. An IE is written as the tree writes it, `{"<IE>":
-        /// value}`, with its `"criticality"` where it is not the one that the tables assign.
+        /// Adds a value to a list in the tree of a PDU.
+        ///
+        /// The value goes before each item that `path` selects, or to the end if `path`
+        /// ends with `-`. An IE is written `{"NAME": value}`, with a `"criticality"` if
+        /// it is not that of the specification.
+        ///
+        /// # Errors
+        ///
+        /// `path` is not in a list.
         pub fn insert(tree: &mut Value, path: &str, value: Value) -> Result<(), Error> {
             shared::insert(&TABLES, tree, path, value)
         }
 
-        /// What the tree of a value of each type of the table takes, by its row, made once.
+        // What the tree of a type takes, by row.
         static TAKES: LazyLock<Vec<&'static oxirush_utils::tree::Takes>> =
             LazyLock::new(|| shared::takes(&TABLES));
 
-        /// The type of the value at `path` of the tree of a PDU, a path of an IE of a message
-        /// (`/ngap/NAME`) and of what its value holds: its name, what its tree takes, and the
-        /// IEs of the object set of a transfer and of an extension container.
+        /// Returns the type of the value at `path`: its name and what its tree takes.
+        ///
+        /// `path` starts at an IE, such as `/ngap/Cause`. It takes the name of the IE,
+        /// not its number or its position. For a transfer and an extension container,
+        /// the result has the IEs that it can have.
         ///
         /// # Errors
         ///
-        /// A path that does not start at an IE, and a segment that the value before it has
-        /// no place for.
+        /// `path` does not start at an IE, or has a name that the type cannot have.
         pub fn at(path: &str) -> Result<shared::At, Error> {
             shared::at(&TABLES, &TAKES, path)
         }
 
-        /// The tree of the value at `path` that `octets` are, the complete encoding of a
-        /// value of its type, as the tree of a PDU shows it.
+        /// Returns the tree of `octets`, the encoding of the value at `path`.
         ///
         /// # Errors
         ///
-        /// What [`at`] refuses, and octets that are no value of the type.
+        /// - Those of [`at`].
+        /// - `octets` are not a value of the type.
         pub fn tree_at(path: &str, octets: &[u8]) -> Result<Value, Error> {
             shared::tree_at(&TABLES, &at(path)?, octets)
         }
 
-        /// The tables of the protocol, which the tests of the crate check with
-        /// `oxirush_aper::__inspect_tests!`.
+        // For `oxirush_aper::__inspect_tests!`.
         #[doc(hidden)]
         pub fn __tables() -> &'static Protocol {
             &TABLES
         }
 
-        /// The functions of the message of a procedure that the specification does not have in
-        /// that direction, which is read and written as what every message of the protocol but
-        /// the private one is: a container of protocol IEs and nothing else.
+        // The functions of the message of an unknown procedure: a container of protocol
+        // IEs.
         pub(crate) fn any_message() -> Typed {
             $crate::__typed!($any)
         }
 
-        /// The row of the type `T` in the table of the types, which has every type of the
-        /// bindings by the name that ASN.1 gives it.
+        // The row of the type `T` in the table of the types.
         pub(crate) fn row<T: AsnType>() -> usize {
             let row = $crate::inspect::schema::position(crate::inspect_registry::SCHEMA, T::NAME);
             row.unwrap_or_else(|| {
@@ -352,11 +357,9 @@ macro_rules! __inspect {
             })
         }
 
-        /// The value of the type `T` that the octets `raw` are, in its JSON form, and whether it
-        /// encodes back to them: it does not when they hold what a later version of the type
-        /// adds, which the value has no place for, or are in another form than the canonical
-        /// one. The typed decoder reads the value and says whether it is exact; the walker of
-        /// the table reads its tree from the same octets.
+        // The tree of a value of the type `T`, whether the value encodes to the same
+        // octets, and if not, why. The octets differ if they have additions of a later
+        // version or are not canonical.
         pub(crate) fn __decode_typed<'a, T>(
             raw: &'a [u8],
             row: usize,
@@ -396,72 +399,71 @@ macro_rules! __inspect {
             Ok((walked(true)?, exact, refused))
         }
 
-        /// The octets of the value of the type of the row `row` that `value` writes in its JSON
-        /// form: those that the walker of the table writes, which are those of the typed value that the tree
-        /// reads as, with the same errors.
+        // Encodes a tree as the type of this row.
         pub(crate) fn __encode_typed(row: usize, value: &Value) -> Result<Vec<u8>, Error> {
             $crate::inspect::schema::write(crate::inspect_registry::SCHEMA, row, value)
         }
 
-        /// The tree of a value of a type of the bindings, as the tree of a PDU shows it where
-        /// the value is: a value that is encoded, then read by the table of the types.
+        /// Returns the tree of a value, as the tree of a PDU shows it.
         ///
         /// # Errors
         ///
-        /// A value that does not encode, outside a constraint of its type.
+        /// The value is outside a constraint of its type.
         pub fn value_tree<T: Encode + AsnType>(value: &T) -> Result<Value, Error> {
             let octets = $crate::encode(value)?;
             $crate::inspect::schema::tree(crate::inspect_registry::SCHEMA, row::<T>(), &octets)
         }
 
-        /// The value of a type of the bindings that a tree writes, as [`value_tree`] shows it:
-        /// the tree is written by the table of the types, then decoded.
+        /// Reads a value from its tree. [`value_tree`] returns such a tree.
+        ///
+        /// `T` is a type without a lifetime, such as `TAI`. Read a message with
+        /// `from_tree` of the PDU.
         ///
         /// # Errors
         ///
-        /// A tree that is not a value of the type, which says why and where, and a value
-        /// outside a constraint of its type.
+        /// The tree is not a value of the type. The error has the path in the tree.
         pub fn value_from_tree<T: for<'a> Decode<'a> + AsnType>(tree: &Value) -> Result<T, Error> {
             let octets = __encode_typed(row::<T>(), tree)?;
             $crate::decode(&octets)
         }
 
-        /// How a tree shows the values of a well-known type.
         pub(crate) use $crate::inspect::Form;
 
-        /// The functions of a type of the registry.
         pub(crate) use $crate::inspect::Typed;
 
-        /// Decode, in `tree`, the octets that `path` takes as a type that they may carry: those
-        /// of an IE whose content the specification gives by reference, as the transparent
-        /// container of a handover, where the segment after the IE is the name that ASN.1 gives
-        /// one of these types. See [Octets that carry a type](self#octets-that-carry-a-type).
+        /// Decodes octets inside the tree of a PDU.
         ///
-        /// The IE then has, in place of its octets, that type under that name, which [`select`],
-        /// [`paths`] and the edits go into and `from_tree` of the PDU encodes back. Nothing in a
-        /// message says which type octets carry, so `to_tree` leaves them as they are, and a path
-        /// through the name of a type on octets that were not opened is an error that says so.
+        /// The specification names the type of some octets only in its text, such as
+        /// those of the transparent container of a handover. `to_tree` leaves them as
+        /// octets. `path` ends with, or goes through, the name of the type. See [Octets
+        /// that contain a type](self#octets-that-contain-a-type).
         ///
-        /// A path that goes through no such name changes nothing. A name that the type of a
-        /// value cannot have is an error, and the tree is then as it was.
+        /// Afterwards, [`select`], [`paths`] and the edits read the decoded value, and
+        /// `from_tree` of the PDU encodes it. A path without the name of such a type
+        /// changes nothing.
+        ///
+        /// # Errors
+        ///
+        /// The type cannot have a name in `path`. The tree is then unchanged.
+        ///
+        /// Octets that do not decode are no error. They become `{"octets": "…"}` under
+        /// the name of the type.
         pub fn open(tree: &mut Value, path: &str) -> Result<(), Error> {
             shared::open(&TABLES, tree, path)
         }
 
-        /// Register the tables of this protocol, so that the trees and the paths of the other
-        /// protocol of the family read and write the handover containers of this one
-        /// that the messages of that protocol carry: those of a handover between 5GS and EPS. A
-        /// program that has them calls it once; a call after the first changes nothing.
+        /// Lets the other protocol crate decode the containers of this protocol.
         ///
-        /// Without it, such a container is written and read as its octets alone, and its name
-        /// is an error that says to call this function.
+        /// A handover between 5GS and EPS puts a container of one protocol into a
+        /// message of the other. Without this call, the values inside it cannot be read.
+        ///
+        /// Call it once when the program starts. More calls do nothing.
         pub fn register() {
             shared::register(&TABLES);
         }
 
-        /// The tree of a view whose values another implementation wrote in the JSON Encoding
-        /// Rules of ITU-T X.697, as pycrate writes them: `from_tree` of the PDU reads it. The tests
-        /// read the values of their reference with it.
+        /// Converts a tree in the JSON Encoding Rules (ITU-T X.697), as pycrate writes
+        /// it, to a tree of this crate. The tests read their reference with it.
         #[doc(hidden)]
         pub fn __tree_of_jer(view: &Value) -> Result<Value, Error> {
             shared::tree_of_jer(&TABLES, view)

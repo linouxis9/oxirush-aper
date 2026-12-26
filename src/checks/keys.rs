@@ -15,11 +15,11 @@
    limitations under the License.
 */
 
-//! No error and no `Debug` prints a key.
+//! Checks that no error and no `Debug` prints a key.
 //!
-//! The trees that [`generated`](super::generated) makes have keys of one octet repeated,
-//! [`MARK`]. A PDU with such a key is printed, and its tree is written with each value of the
-//! IE of the key in another form.
+//! The trees that [`generated`](super::generated) makes have keys of one repeated octet,
+//! [`MARK`]. The checks print a PDU with such a key. They also write its tree with each
+//! value of the IE in another form.
 
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -32,13 +32,12 @@ use super::generated::{MARK, tree_of_ie};
 use crate::Error;
 use crate::inspect::Protocol;
 
-/// Whether `text` has four octets of a key, in hexadecimal or as numbers.
+// Returns whether `text` has four octets of a key, in hexadecimal or as numbers.
 fn shows_a_key(text: &str) -> bool {
     text.to_ascii_lowercase().contains(&MARK.repeat(4)) || text.contains("90, 90, 90, 90")
 }
 
-/// Each IE of a message whose type holds a key: the tree of the message with this IE alone,
-/// and the path of the IE.
+/// Returns a tree with a key for each IE that contains one, and the path of the IE.
 pub fn trees(protocol: &'static Protocol) -> Vec<(Value, String)> {
     let mut trees = Vec::new();
     for message in protocol.messages {
@@ -55,7 +54,7 @@ pub fn trees(protocol: &'static Protocol) -> Vec<(Value, String)> {
     trees
 }
 
-/// What may be written in the place of a value, each with a key.
+// Values that contain a key, to write in place of another value.
 fn written() -> Vec<Value> {
     let key = MARK.repeat(32);
     let texts = [
@@ -84,14 +83,14 @@ fn written() -> Vec<Value> {
     values
 }
 
-/// Panics where `error`, of the reading of `tree`, shows a key.
+// Panics if `error`, of the reading of `tree`, shows a key.
 fn shows_none(error: &Error, tree: &Value) {
     let text = format!("{error} {error:?} {}", error.reason());
     assert!(!shows_a_key(&text), "{tree}: {error}");
 }
 
-/// Panics where an error of `read` shows a key. `read` reads a value of a tree in the place
-/// of a key, and gets each value that has a key in another form.
+/// Panics if an error of `read` shows a key. `read` gets values that contain a key in
+/// every form.
 pub fn no_error_of_a_value(read: impl Fn(&Value) -> Result<(), Error>) {
     let mut refused = 0;
     for value in written() {
@@ -103,8 +102,8 @@ pub fn no_error_of_a_value(read: impl Fn(&Value) -> Result<(), Error>) {
     assert!(refused > 10, "{refused}");
 }
 
-/// The places of the values in `value`, itself first: each as the positions of the members
-/// and of the entries that lead to it.
+// The place of each value in `value`, as the positions of the members and items that
+// lead to it.
 fn places(value: &Value, at: &mut Vec<usize>, found: &mut Vec<Vec<usize>>) {
     found.push(at.clone());
     let inside: Vec<&Value> = match value {
@@ -119,7 +118,7 @@ fn places(value: &Value, at: &mut Vec<usize>, found: &mut Vec<Vec<usize>>) {
     }
 }
 
-/// `value` with `other` at a place.
+// Returns `value` with `other` at a place.
 fn replaced(value: &Value, at: &[usize], other: &Value) -> Value {
     let Some((index, at)) = at.split_first() else {
         return other.clone();
@@ -143,11 +142,11 @@ fn replaced(value: &Value, at: &[usize], other: &Value) -> Value {
     }
 }
 
-/// Panics where an error of `read`, which reads the tree of a PDU, shows a key.
+/// Panics if an error of `read` shows a key. `read` reads the tree of a PDU.
 ///
-/// `read` gets `tree`, a message with the IE of a key alone, with each value in the IE
-/// written as another one that has a key, and with such a value as the octets of the
-/// message.
+/// `tree` is a message with an IE that contains a key. `read` gets it with each value in
+/// the IE replaced by others that contain a key, and with such a value as the octets of
+/// the message.
 pub fn no_error_of_a_tree(tree: &Value, read: impl Fn(&Value) -> Result<(), Error>) {
     let mut found = Vec::new();
     let ie = &tree["ies"][0];
@@ -167,11 +166,10 @@ pub fn no_error_of_a_tree(tree: &Value, read: impl Fn(&Value) -> Result<(), Erro
     });
 }
 
-/// Panics where `print`, which decodes a PDU and prints it, shows a key.
+/// Panics if `print`, which decodes and prints a PDU, shows a key.
 ///
-/// `octets` are a PDU whose message has the IE of a key. They are decoded under each
-/// procedure code in each direction, because the object set of another message may have no
-/// key.
+/// `octets` are a PDU with a key. They are decoded with every procedure code and
+/// direction, because another message may have no key.
 pub fn no_debug_of_a_pdu(octets: &[u8], print: impl Fn(&[u8]) -> String) {
     assert!(tree::hex(octets).contains(&MARK.repeat(4)));
     let mut octets = octets.to_vec();

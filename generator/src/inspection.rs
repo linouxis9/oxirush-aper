@@ -49,15 +49,14 @@ pub(crate) fn well_known(asn: &str) -> Option<&'static str> {
     known.map(|(form, _)| *form)
 }
 
-/// The tables that only the inspection has: the transfers and the open types. The
-/// messages and the IEs are those of the registry; the members of the types and the
-/// readable forms are read from the table of the types.
+/// Writes the transfers, the open types, the extension sets and the hashes for
+/// `inspect`.
 ///
-/// `carried` are the IEs whose octets ASN.1 leaves open and the specification gives a
-/// type of the protocol, each as the name of the IE after `id-` and the name of that
-/// type: the ASN.1 does not say them. `foreign` are those that it gives a type of another
-/// protocol, each as the name of the IE, the name of that protocol and the name that it
-/// gives the type.
+/// - `carried`: the IEs whose octets contain a type that only the text of the
+///   specification names. Each has the name of the IE without `id-` and the name of the
+///   type.
+/// - `foreign`: the IEs whose octets contain a type of another protocol. Each has the
+///   name of the IE, of the protocol and of the type.
 pub fn generate(
     protocol: &str,
     asn: &str,

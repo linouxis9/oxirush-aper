@@ -1,5 +1,4 @@
-//! What the macros that build a PDU and an IE call: the octets of a message, written IE by
-//! IE, and the criticality that an object set assigns.
+//! The functions behind the macros that build a PDU and an IE.
 
 use alloc::format;
 use alloc::vec::Vec;
@@ -8,8 +7,7 @@ use core::marker::PhantomData;
 use super::{__ListOfIes, Container, Field, Ie, Message, Pdu, Presence, Protocol};
 use crate::{Criticality, Encode, Error, ErrorKind, Octets, Writer};
 
-/// One entry of the IEs of a container, which is the identifier of an IE, its criticality
-/// and its value in an open type, or why the value does not encode.
+// Encodes a value as an IE.
 pub(super) fn field<P: Protocol, T: Encode>(
     id: u16,
     criticality: Criticality,
@@ -19,12 +17,11 @@ pub(super) fn field<P: Protocol, T: Encode>(
     Ok(P::Field::__new(id, criticality, octets))
 }
 
-/// The entries of the list of single containers `L` for `items`, each an IE `T` with the
-/// criticality that the list assigns it.
+/// Encodes the items of the list `L`, with the criticality of its object set.
 ///
 /// # Errors
 ///
-/// An error of the kind `Encode`, which says which item does not encode.
+/// `Encode`: an item does not encode. The error has its index.
 #[doc(hidden)]
 #[allow(clippy::type_complexity)]
 pub fn __items_of<'a, L: __ListOfIes, T: Ie>(
@@ -43,10 +40,10 @@ pub fn __items_of<'a, L: __ListOfIes, T: Ie>(
     items.collect()
 }
 
-/// Returns the criticality that the object set of `M` assigns to the IE `id`.
+/// Returns the criticality of the IE `id` in the object set of `M`.
 ///
-/// It is for a `const` block: an IE that the set does not have is an error of the compiler,
-/// with the text `why`.
+/// Call it in a `const` block: an IE that the set does not have is then an error of the
+/// compiler, with the text `why`.
 #[doc(hidden)]
 pub const fn __assigned<'a, M: Container<'a>>(id: u16, why: &str) -> Criticality {
     match super::assigned_in(M::__IES, id) {
@@ -55,8 +52,7 @@ pub const fn __assigned<'a, M: Container<'a>>(id: u16, why: &str) -> Criticality
     }
 }
 
-/// For `set_ie` of a message and of a transfer: the value of the first occurrence of the
-/// IE `T` among `fields` is `value`, in an open type; `false` when there is none.
+/// Changes the value of the first IE `T`. Returns `false` if there is none.
 #[doc(hidden)]
 pub fn __set_ie<'a, T: Ie, F: Field<'a>>(
     fields: &mut [F],
@@ -70,9 +66,8 @@ pub fn __set_ie<'a, T: Ie, F: Field<'a>>(
     Ok(true)
 }
 
-/// For `put_ie` of a message, of a transfer and of a PDU: `value` is the value of the IE `T`
-/// among `fields`, the IEs of a container that ASN.1 names `name` and whose object set is
-/// `set`. An IE that is not there is added after those that the set has before it.
+/// Changes the value of the IE `T`, or adds the IE after those that precede it in the
+/// object set `set`. `name` is the name of the container in ASN.1.
 #[doc(hidden)]
 pub fn __put_ie<'a, T: Ie, F: Field<'a>>(
     name: &str,
@@ -94,21 +89,22 @@ pub fn __put_ie<'a, T: Ie, F: Field<'a>>(
     Ok(())
 }
 
-/// For the macro that builds a PDU: the message that is being written, a container of
-/// protocol IEs. Each IE is written into the octets of the message, with its value in its
-/// open type, so that a PDU is built without octets for each IE.
+/// A message that is being written.
+///
+/// Each IE is written into the octets of the message at once, without a buffer of its
+/// own.
 #[doc(hidden)]
 pub struct __Message<P: Protocol> {
     octets: Vec<u8>,
     count: usize,
-    /// Why the first IE that did not encode did not.
+    // The error of the first IE that did not encode.
     error: Option<Error>,
     protocol: PhantomData<P>,
 }
 
 impl<P: Protocol> __Message<P> {
-    /// A message without an IE yet: its extension bit, and the place of the count of its
-    /// IEs, which is two octets (X.691 (02/2021) §19.1, §20.6, §11.5.7.3).
+    /// Starts a message with its extension bit and room for the number of its IEs (X.691
+    /// §19.1, §20.6, §11.5.7.3).
     #[doc(hidden)]
     #[allow(clippy::new_without_default)]
     #[inline]
@@ -125,7 +121,7 @@ impl<P: Protocol> __Message<P> {
         }
     }
 
-    /// One more IE: its identifier, its criticality, and its value in an open type.
+    /// Writes an IE.
     #[doc(hidden)]
     #[inline]
     pub fn ie<T: Encode>(&mut self, id: u16, criticality: Criticality, value: &T) {
@@ -149,8 +145,8 @@ impl<P: Protocol> __Message<P> {
         }
     }
 
-    /// The PDU of the message `M` of these IEs, with the direction and the procedure code
-    /// of that message, or the first error of an IE that did not encode.
+    /// Returns the PDU of the message `M`, or the error of the first IE that did not
+    /// encode.
     #[doc(hidden)]
     pub fn pdu<'a, M: Message<'a, Protocol = P>>(
         mut self,
@@ -178,8 +174,7 @@ impl<P: Protocol> __Message<P> {
     }
 }
 
-/// For the macro that builds one IE: `M` is a message, or a transfer, and a container of
-/// protocol IEs.
+/// Does not compile if `M` is a private message, which has no protocol IEs.
 #[doc(hidden)]
 #[inline]
 pub fn __message_of_protocol_ies<'a, M: Container<'a>>() {

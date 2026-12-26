@@ -15,14 +15,11 @@
    limitations under the License.
 */
 
-//! The type of the value at a path of the tree of a PDU, from the table of the types of
-//! its protocol: what a tree takes there, the IEs that it may hold there, and the tree of
-//! octets of that type.
+//! The type of the value at a path in the tree of a PDU.
 //!
-//! A path starts at an IE of a message, `/ngap/NAME`, and goes as the paths of a tree go:
-//! a member of a SEQUENCE, an alternative of a CHOICE, the position of an entry of a list
-//! (or `*`), and an IE by its name after what holds it: a transfer, an extension
-//! container, or a value that holds one IE.
+//! A path starts at an IE of a message, such as `/ngap/Cause`. After it come members of
+//! a SEQUENCE, alternatives of a CHOICE, positions of items or `*`, and the IEs of a
+//! transfer or of an extension container.
 
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -35,22 +32,21 @@ use super::views::Within;
 use super::{Protocol, Sent};
 use crate::{Criticality, Error, ErrorKind, Presence, Reader};
 
-/// The IEs of an object set, each with its criticality and its presence.
+/// The identifier, the criticality and the presence of each IE of an object set.
 pub type Ies = &'static [(u16, Criticality, Presence)];
 
 /// The type of the value at a path.
 #[derive(Clone, Copy, Debug)]
 pub struct At {
-    /// The name that ASN.1 gives the type, or what it is for a member of a type of no
-    /// name: `INTEGER`, `OCTET STRING`, `SEQUENCE OF`.
+    /// The name of the type in ASN.1. For a member without a type of its own, it is such
+    /// as `INTEGER`, `OCTET STRING` or `SEQUENCE OF`.
     pub name: &'static str,
-    /// The IE whose value it is, where the path ends at an IE.
+    /// The identifier of the IE, if the path ends at an IE.
     pub ie: Option<u16>,
-    /// What its tree takes.
+    /// What the tree of the value takes.
     pub takes: Takes,
-    /// The IEs that it may hold, as its object set lists them: those of a transfer and
-    /// those of an extension container. `None` for a value that holds no IEs, and for
-    /// one that holds an IE of no set that the tables have.
+    /// The IEs that a transfer or an extension container can have. `None` for another
+    /// value.
     pub ies: Option<Ies>,
     /// The field of the value, and what holds it.
     field: Field,
@@ -69,15 +65,11 @@ impl Protocol {
     }
 }
 
-/// The type of the value at `path` of the tree of a PDU of `protocol`, whose rows take
-/// `rows` (`inspect::takes`). A member of a type of no name that is a list of a
-/// type of no name, or a string of bits whose size varies, says what it takes in values
-/// that are made for the call and kept.
+/// Returns the type of the value at `path`. `rows` is the result of `takes`.
 ///
 /// # Errors
 ///
-/// A path that does not start at an IE of the protocol, and a segment that the value
-/// before it has no place for.
+/// `path` does not start at an IE, or has a name that the type cannot have.
 pub fn at(protocol: &'static Protocol, rows: &[&'static Takes], path: &str) -> Result<At, Error> {
     let refused = |why: String| Error::new(ErrorKind::Path, why);
     let segments = tree::segments(path).map_err(|error| refused(format!("{error}")))?;
@@ -95,12 +87,11 @@ pub fn at(protocol: &'static Protocol, rows: &[&'static Takes], path: &str) -> R
     Ok(described(protocol, rows, place))
 }
 
-/// The tree of the value of the type at `at` that `octets` are, its complete encoding, as
-/// the tree of a PDU shows it.
+/// Returns the tree of `octets`, the encoding of the value at `at`.
 ///
 /// # Errors
 ///
-/// Octets that are no value of the type.
+/// `octets` are not a value of the type.
 pub fn tree_at(protocol: &'static Protocol, at: &At, octets: &[u8]) -> Result<Value, Error> {
     super::views::field_tree(protocol, &at.field, at.within, &mut Reader::new(octets))
 }

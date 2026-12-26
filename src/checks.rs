@@ -15,10 +15,11 @@
    limitations under the License.
 */
 
-//! What the tables that the generator writes for a protocol hold, checked by the tests of
-//! each protocol crate: `__registry_tests!` and `__inspect_tests!` write a test for each
-//! check. Each check panics where the tables break what it says. The feature `__checks`,
-//! which the protocol crates take for their tests alone, builds them: no part of the API.
+//! Checks of the tables that the generator writes. The tests of each protocol crate call
+//! them.
+//!
+//! `__registry_tests!` and `__inspect_tests!` write one test for each check. A check
+//! panics if a table is wrong. The feature `__checks` is only for these tests.
 
 use crate::Direction;
 use crate::protocol::{Protocol, name, object_set};
@@ -333,10 +334,8 @@ mod inspect {
         }
     }
 
-    /// Each type of the table says what its tree takes, and each IE of one type has the
-    /// form of its type.
-    /// The extension sets are in the order of the names of the types that they extend,
-    /// and each IE of a set has a name and a type where it extends its type.
+    /// The extension sets are sorted by the name of their type. Each IE of a set has a
+    /// name and a type.
     pub fn each_extension_of_a_set_has_a_name_and_a_type_there(p: &'static Protocol) {
         let sets = p.extension_sets;
         assert!(sets.windows(2).all(|pair| pair[0].0 < pair[1].0));

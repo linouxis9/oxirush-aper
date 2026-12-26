@@ -15,22 +15,14 @@
    limitations under the License.
 */
 
-//! What the bindings of the application protocols of 3GPP share with the `inspect`
-//! feature: the tree of a PDU, the paths into it, read against the types and the object
-//! sets of the protocol on the engine of `oxirush_utils::tree`, and the view that the
-//! tree is decoded and encoded through, which keeps the octets received.
+//! The trees of the PDUs of a protocol, and the paths into them.
 //!
-//! A protocol crate gives its tables, which its generator writes, as a [`Protocol`],
-//! and its own calls take it: `select`, `check_path`, `enumerated_at`, `paths`, `set`,
-//! `remove`, `insert` and `open` of `oxirush-ngap` and of `oxirush-s1ap` are these
-//! functions with the tables of the protocol. The root is short for the IEs of the
-//! message, and an IE goes by its name, its position or `@id=N` to its value, as the IEs
-//! of a NAS message do; the IEs of a container go by name in its place.
+//! The generator writes the tables of a protocol as a [`Protocol`]. The functions of
+//! `oxirush_ngap::inspect` and `oxirush_s1ap::inspect` call the ones here with these
+//! tables.
 //!
-//! It is the plumbing of the generated crates, which takes their tables as they are
-//! written today: hidden from the documentation, and no part of the API that a version
-//! number of this crate promises. A program calls the functions of oxirush-ngap and of
-//! oxirush-s1ap, which are.
+//! This module is for the protocol crates only, and changes with them. A program calls
+//! the functions of `oxirush_ngap` or `oxirush_s1ap`.
 
 mod at;
 pub mod hashed;
@@ -57,49 +49,41 @@ pub use views::{
     Parts, message_in_one_pass, tree, tree_of_ie, tree_of_jer, tree_parts, tree_with_ie_alone,
 };
 
-/// What a type of a protocol makes of octets: the JSON form of their value, whether that
-/// value encodes back to them, and why a reader that takes the one encoding of X.691
-/// alone refuses them. The value does not encode back to octets that hold what a later
-/// version of the type adds, which the value has no place for, nor to octets in another
-/// form than the canonical one, which that reader refuses.
+/// What the octets of a value decode to: its tree, whether the value encodes to the same
+/// octets, and if not, why.
+///
+/// The octets differ if they have additions of a later version, or are not canonical.
 pub type Decoded = (Value, bool, Option<Error>);
 
-/// The functions of a type of a protocol: the JSON form of the value that octets are,
-/// and the octets of the value that a JSON form writes.
+/// The functions that read and write the tree of a type.
 #[derive(Clone, Copy)]
 pub struct Typed {
-    /// The JSON form of the value of the type that the octets are, and whether that
-    /// value encodes back to them.
+    /// Decodes octets to a tree.
     pub decode: fn(&[u8]) -> Result<Decoded, Error>,
-    /// The octets of the value of the type that the JSON form writes.
+    /// Encodes a tree.
     pub encode: fn(&Value) -> Result<Vec<u8>, Error>,
-    /// The row of the type in the table of the types of the protocol.
+    /// Returns the row of the type in the table of the types.
     pub row: fn() -> usize,
 }
 
-/// A message of a protocol, as its tables have it: its object set, the functions of its
-/// type, and the path of its type in the bindings.
+/// A message: its object set, the functions of its type, and the path of its type.
 pub type Message = (&'static crate::ObjectSet, fn() -> Typed, &'static str);
 
-/// The IEs that the extension container of each type may hold: the name of the type in
-/// the bindings, and the identifier, the criticality and the presence of each IE of its
-/// extension set.
+/// The IEs that can extend each type: the name of the type, then the identifier, the
+/// criticality and the presence of each IE.
 pub type ExtensionSets = &'static [(
     &'static str,
     &'static [(u16, crate::Criticality, crate::Presence)],
 )];
 
-/// A transfer of protocol IEs of a protocol, as its tables have it: the name that ASN.1
-/// gives it, the name of its type in the bindings, and the IEs of its object set.
+/// A transfer: its name in ASN.1, the name of its type, and its object set.
 pub type Transfer = (
     &'static str,
     &'static str,
     &'static [(u16, crate::Criticality, crate::Presence)],
 );
 
-/// The tables of an application protocol that the paths read, which its generator
-/// writes from the ASN.1 of the specification. Each list is in the order that its
-/// documentation says, which the lookups take.
+/// The tables of a protocol, which its generator writes from the ASN.1.
 pub struct Protocol {
     /// The name of the protocol: `NGAP`.
     pub name: &'static str,
@@ -145,14 +129,11 @@ pub struct Protocol {
     pub lists: &'static [(&'static str, &'static crate::protocol::__ItemSet)],
     /// The transfers of protocol IEs, each with its object set.
     pub transfers: &'static [Transfer],
-    /// The identifier of the IE of a name, however the name is written: the protocol
-    /// keeps the index that it reads, made once.
+    /// The identifier of the IE with this name. Only letters and digits are compared,
+    /// without case.
     pub ie_id: fn(&str) -> Option<u16>,
-    /// What a type is, by its name in the bindings: each SEQUENCE with its members and
-    /// each CHOICE with its alternatives, by the names that ASN.1 gives them, and each
-    /// type that is a list or a bit string whose size varies, as `kinds` makes them
-    /// from the table of the types. The protocol keeps the index that it reads, made
-    /// once.
+    /// The members or the items of the type with this name. `None` for a type without
+    /// any.
     pub kind_of: fn(&str) -> Option<&'static Kind>,
     /// The names of the values of the ENUMERATED that the bindings name so, as the
     /// specification spells them, in the order of their indexes in PER.
@@ -178,9 +159,8 @@ pub struct Protocol {
     /// The functions of a type that the octets of an IE may carry, by the name that
     /// ASN.1 gives it.
     pub carried_typed: fn(&str) -> Option<Typed>,
-    /// The functions of the message of a procedure that the protocol does not have in
-    /// that direction, which is read and written as what every message of the protocol
-    /// but the private one is: a container of protocol IEs and nothing else.
+    /// The functions of the message of an unknown procedure: a container of protocol
+    /// IEs.
     pub any_message: fn() -> Typed,
 }
 
@@ -242,10 +222,10 @@ pub enum Shape {
 #[cfg(feature = "std")]
 static REGISTERED: std::sync::RwLock<Vec<&'static Protocol>> = std::sync::RwLock::new(Vec::new());
 
-/// Register `protocol`, so that the trees and the paths of another protocol
-/// read and write the types of `protocol` that the octets of its IEs carry, as its
-/// [`foreign`](Protocol::foreign) IEs have them. A protocol that is registered again is
-/// registered once. Without the feature `std`, which has the register, it does nothing.
+/// Lets another protocol read and write the types of `protocol` that its IEs contain.
+///
+/// More calls with the same protocol do nothing. Without the feature `std`, this does
+/// nothing.
 pub fn register(protocol: &'static Protocol) {
     #[cfg(feature = "std")]
     {
@@ -367,10 +347,11 @@ pub enum Kind {
     Is(Shape),
 }
 
-/// The IE of a message that `path`, a path of the tree of a PDU of `protocol`, names
-/// after the root, by its name: `None` for a path that names none by its name, as `*`, a
-/// position, `-`, an identifier (`@id=N`), or a path of no message. [`tree_of_ie`] of
-/// that IE is the tree in which the path selects and edits as in the tree of the PDU.
+/// Returns the name of the IE that `path` starts with, after the root.
+///
+/// Returns `None` if the path starts with `*`, a position, `-` or an identifier
+/// (`@id=N`), or is not a path into the IEs of a message. Such a path selects in the
+/// result of [`tree_of_ie`] what it selects in the tree of the PDU.
 pub fn named_ie<'p>(protocol: &Protocol, path: &'p oxirush_utils::tree::Path) -> Option<&'p str> {
     match path.segments() {
         [root, ie, ..]
@@ -385,14 +366,13 @@ pub fn named_ie<'p>(protocol: &Protocol, path: &'p oxirush_utils::tree::Path) ->
     }
 }
 
-/// Whether two names are the same: they have the same letters and digits, whatever their
-/// case and whatever is between them. A name without a letter or a digit is no name.
+/// Returns whether two names have the same letters and digits, without case. A name
+/// without any is equal to none.
 pub fn same_name(a: &str, b: &str) -> bool {
     oxirush_utils::tree::same_name(a, b)
 }
 
-/// The last segment of the path of a type in the bindings, without the lifetime after
-/// it: its name.
+/// Returns the name of a type from its path, without modules and lifetime.
 pub fn type_name(path: &'static str) -> &'static str {
     let name = path.rsplit(':').next().unwrap_or(path);
     name.split('<').next().unwrap_or(name).trim()
