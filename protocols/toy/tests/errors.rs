@@ -321,9 +321,13 @@ fn an_ie_that_does_not_decode_is_an_error_for_a_required_and_for_an_optional_fie
     assert_eq!(required.kind(), ErrorKind::UndecodableIe);
     assert_eq!(
         required.to_string(),
-        "the UE-Core-ID of this ReleaseRequest does not decode: the octets end before the \
-         value does"
+        "the UE-Core-ID of this ReleaseRequest does not decode: a size of 8 is outside its constraint (1..5)"
     );
+    // A valid length without the integer is a separate failure.
+    let mut truncated = undecodable(10);
+    truncated.value = Octets::from([0]);
+    let error = ids(&request(vec![truncated])).unwrap_err();
+    assert_eq!(error.reason(), "the octets end before the value does");
     assert_eq!(source(&required), None);
 
     // The one that may be absent is there: it is not `None`.
@@ -336,10 +340,8 @@ fn an_ie_that_does_not_decode_is_an_error_for_a_required_and_for_an_optional_fie
     );
 }
 
-/// The RELEASE REQUEST with the one octet of its Cause spoiled: `e4` for `04`, which
-/// is the alternative 7 of a CHOICE of five. The IE has the criticality "ignore", so a
-/// receiver that does not comprehend it goes on as if it had not been received (TS
-/// 38.413 clause 10.3.4.2).
+/// The Cause uses spare root index 7 in a CHOICE of five alternatives.
+/// A lax reader skips the value. Full validation reports a transfer syntax error.
 const SPOILED_CAUSE: &str = "00024014000003000a0002002a000b00020007000f4001e4";
 
 fn spoiled_request() -> ReleaseRequest<'static> {

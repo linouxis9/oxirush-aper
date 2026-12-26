@@ -1669,3 +1669,20 @@ fn an_extension_index_must_fit_the_result_type() {
     );
     assert!(Reader::new(&[0x81]).index(u64::MAX, 2, true).is_err());
 }
+
+#[test]
+fn a_constrained_integer_length_must_fit_the_permitted_range() {
+    // A three-octet maximum gives two length bits. The fourth code is unused.
+    let good = [0x80, 1, 0, 0];
+    assert_eq!(Reader::new(&good).unsigned(0, 65536, false).unwrap(), 65536);
+    for (upper, code) in [
+        (65536, 0xc0),
+        (1 << 32, 0xa0),
+        (1 << 40, 0xc0),
+        (1 << 48, 0xe0),
+    ] {
+        let invalid = [code, 0, 0, 0, 0, 0, 0, 0, 0];
+        let error = Reader::new(&invalid).unsigned(0, upper, false).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Decode);
+    }
+}

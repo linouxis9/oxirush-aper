@@ -868,7 +868,7 @@ impl Named<'_> {
                 extensible,
             } => {
                 let additions = alternatives.len() as u64 - root;
-                let index = reader.index(*root, additions, *extensible)?;
+                let index = reader.choice_index(*root, additions, *extensible)?;
                 let index = (index as usize).min(alternatives.len() - 1);
                 let field = &alternatives[index];
                 let value = match index < *root as usize {

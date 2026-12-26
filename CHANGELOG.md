@@ -140,6 +140,7 @@ All notable changes to `oxirush-aper` are recorded here.
 
 ### Fixed
 
+- Reject spare constrained-integer lengths and truncated open types of unknown CHOICE additions.
 - Decode each known extension using the type assigned by its enclosing object set.
 - `ErrorKind::Limit` distinguishes a local representation limit from a protocol error. An object identifier accepts the full 32-bit range of its second arc under 2.
 - `answer` prioritizes transfer syntax errors regardless of IE criticality. `Deviation::inner` exposes nested diagnoses. `omitted_diagnostics_items` reports truncation.

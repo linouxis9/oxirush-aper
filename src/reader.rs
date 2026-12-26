@@ -614,14 +614,17 @@ impl<'a> Reader<'a> {
             _ => {
                 let most = (64 - span.leading_zeros() as usize).div_ceil(8);
                 let length_bits = usize::BITS as usize - (most - 1).leading_zeros() as usize;
-                self.offset_with_length(length_bits)
+                self.offset_with_length(length_bits, most)
             }
         }
     }
 
     // The indefinite length case (X.691 §11.5.7.4).
-    fn offset_with_length(&mut self, length_bits: usize) -> Result<u64, Error> {
+    fn offset_with_length(&mut self, length_bits: usize, most: usize) -> Result<u64, Error> {
         let length = self.word(length_bits)? as usize + 1;
+        if length > most {
+            return Err(Error::size_read_outside(length, 1, Some(most)));
+        }
         let octets = self.octets(length)?;
         if length > 1 && octets[0] == 0 {
             self.note(Fault::LongNumber, self.position() - length * 8);
@@ -790,11 +793,12 @@ impl<'a> Reader<'a> {
         Ok(bitmap)
     }
 
-    /// Reads the index of an ENUMERATED value or a CHOICE alternative.
+    /// Reads the index of an ENUMERATED value.
+    ///
+    /// For a CHOICE, use [`choice_index`](Self::choice_index).
     ///
     /// `root` is the number of values before the `...`, and `additions` the
-    /// number after it. The first addition has the index `root`. The content of
-    /// a CHOICE addition follows as an [open type](Self::open_type).
+    /// number after it. The first addition has the index `root`.
     ///
     /// # Errors
     ///
@@ -825,6 +829,30 @@ impl<'a> Reader<'a> {
                 .ok_or_else(|| Error::does_not_fit(64));
         }
         Err(no_index(index, " after its extension marker").of_later_version())
+    }
+
+    /// Reads the index of a CHOICE alternative.
+    ///
+    /// The arguments and indexes are those of [`index`](Self::index).
+    /// Read a known addition as an [open type](Self::open_type).
+    ///
+    /// # Errors
+    ///
+    /// A spare root index or a truncated open type is a decoding error.
+    /// For an unknown addition, this checks the open type's length before
+    /// returning [`Error::is_of_later_version`].
+    #[inline]
+    pub fn choice_index(
+        &mut self,
+        root: u64,
+        additions: u64,
+        extensible: bool,
+    ) -> Result<u64, Error> {
+        let result = self.index(root, additions, extensible);
+        if matches!(&result, Err(error) if error.is_of_later_version()) {
+            self.skip_open_type()?;
+        }
+        result
     }
 
     /// Skips the extensions of a SEQUENCE.

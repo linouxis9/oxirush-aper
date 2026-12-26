@@ -134,3 +134,23 @@ fn a_size_outside_the_root_inside_an_addition_is_reported() -> Result<(), Error>
     );
     Ok(())
 }
+
+#[test]
+fn an_unknown_choice_addition_still_needs_its_open_type() -> Result<(), Error> {
+    // Target has three additions. Index 3 therefore belongs to a later version.
+    let later = checked(vec![0x83, 1, 0])?;
+    assert!(matches!(later[..], [Deviation::OutsideRoot { id: 47, .. }]));
+    for truncated in [
+        vec![0x83],
+        vec![0x83, 1],
+        vec![0x83, 0xc1],
+        vec![0x83, 0xc5],
+    ] {
+        let deviations = checked(truncated)?;
+        assert!(matches!(
+            deviations[..],
+            [Deviation::UndecodableIe { id: 47, .. }]
+        ));
+    }
+    Ok(())
+}

@@ -247,7 +247,7 @@ fn read_type(types: &'static [Type], ty: usize, reader: &mut Reader<'_>) -> Resu
             extensible,
         } => {
             let additions = alternatives.len() as u64 - root;
-            let index = reader.index(*root, additions, *extensible)?;
+            let index = reader.choice_index(*root, additions, *extensible)?;
             // The last alternative is the one of every other index.
             let index = (index as usize).min(alternatives.len() - 1);
             let value = match index < *root as usize {

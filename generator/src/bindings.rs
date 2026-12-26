@@ -1792,7 +1792,7 @@ impl Bindings {
         )?;
         writeln!(
             out,
-            "Ok(match reader.index({root}, {additions}, {extensible})? {{"
+            "Ok(match reader.choice_index({root}, {additions}, {extensible})? {{"
         )?;
         for (index, member) in members.iter().enumerate() {
             // The last alternative is the one of every other index, which the reader

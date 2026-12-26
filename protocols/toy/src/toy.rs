@@ -42,7 +42,7 @@ pub mod toy_common_data_types {
     impl<'a> Decode<'a> for PrivateIEID {
         #[inline]
         fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
-            Ok(match reader.index(2, 0, false)? {
+            Ok(match reader.choice_index(2, 0, false)? {
                 0 => Self::local(reader.unsigned(0, 65535, false)? as u16),
                 _ => Self::global(reader.object_identifier()?),
             })
@@ -693,7 +693,7 @@ pub mod toy_ies {
     impl<'a> Decode<'a> for Cause {
         #[inline]
         fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
-            Ok(match reader.index(5, 0, false)? {
+            Ok(match reader.choice_index(5, 0, false)? {
                 0 => Self::radioNetwork(CauseRadioNetwork::decode(reader)?),
                 1 => Self::nas(CauseNas::decode(reader)?),
                 2 => Self::protocol(CauseProtocol::decode(reader)?),
@@ -2167,7 +2167,7 @@ pub mod toy_ies {
     impl<'a> Decode<'a> for Mode {
         #[inline]
         fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
-            Ok(match reader.index(2, 1, true)? {
+            Ok(match reader.choice_index(2, 1, true)? {
                 0 => Self::first(reader.unsigned(0, 7, false)? as u8),
                 1 => Self::second(()),
                 _ => reader.addition(
@@ -2274,7 +2274,7 @@ pub mod toy_ies {
     impl<'a> Decode<'a> for NodeID {
         #[inline]
         fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
-            Ok(match reader.index(4, 0, false)? {
+            Ok(match reader.choice_index(4, 0, false)? {
                 0 => Self::macro_NodeID(reader.bits_sized(20, 20)?),
                 1 => Self::home_NodeID(reader.bits_sized(28, 28)?),
                 2 => Self::unassigned(()),
@@ -2576,7 +2576,7 @@ pub mod toy_ies {
     }
     impl<'a> Decode<'a> for ResetType<'a> {
         fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
-            Ok(match reader.index(3, 0, false)? {
+            Ok(match reader.choice_index(3, 0, false)? {
                 0 => Self::all(ResetAll::decode(reader)?),
                 1 => Self::partOfInterface(ConnectionListRes::decode(reader)?),
                 _ => Self::choice_Extensions({
@@ -2920,7 +2920,7 @@ pub mod toy_ies {
     }
     impl<'a> Decode<'a> for Target<'a> {
         fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
-            Ok(match reader.index(1, 3, true)? {
+            Ok(match reader.choice_index(1, 3, true)? {
                 0 => Self::node(NodeID::decode(reader)?),
                 1 => reader.addition(
                     |reader| Ok(Self::uE_ID_pair(UEIDPair::decode(reader)?)),
@@ -3234,7 +3234,7 @@ pub mod toy_ies {
     }
     impl<'a> Decode<'a> for Tunnel<'a> {
         fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
-            Ok(match reader.index(3, 0, false)? {
+            Ok(match reader.choice_index(3, 0, false)? {
                 0 => Self::gTPTunnel(GTPTunnel::decode(reader)?),
                 1 => Self::unassigned(()),
                 _ => Self::choice_Extensions({
@@ -3400,7 +3400,7 @@ pub mod toy_ies {
     }
     impl<'a> Decode<'a> for UEIDs {
         fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
-            Ok(match reader.index(3, 0, false)? {
+            Ok(match reader.choice_index(3, 0, false)? {
                 0 => Self::uE_ID_pair(UEIDPair::decode(reader)?),
                 1 => Self::uE_Core_ID(UECoreID::decode(reader)?),
                 _ => Self::choice_Extensions({
@@ -4146,7 +4146,7 @@ pub mod toy_pdu_descriptions {
     impl<'a> Decode<'a> for TOYPDU<'a> {
         #[inline]
         fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
-            Ok(match reader.index(3, 0, true)? {
+            Ok(match reader.choice_index(3, 0, true)? {
                 0 => Self::initiatingMessage(InitiatingMessage::decode(reader)?),
                 1 => Self::successfulOutcome(SuccessfulOutcome::decode(reader)?),
                 _ => Self::unsuccessfulOutcome(UnsuccessfulOutcome::decode(reader)?),
