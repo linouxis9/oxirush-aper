@@ -51,8 +51,8 @@ impl TOYPDU<'_> {
             value,
         ))
     }
-    /// The values at `path` in the tree of this PDU, with the IE of the message that it
-    /// names alone decoded, as [`select`](crate::inspect::select) gives them in the tree.
+    /// Selects the values at `path` as [`select`] would in the PDU tree.
+    /// A path naming one IE decodes only that IE.
     pub fn select_at(&self, path: &crate::tree::Path) -> Result<Vec<Value>, Error> {
         let tree = self.tree_for(path);
         Ok(shared::select(&TABLES, &tree, path)?
@@ -61,8 +61,8 @@ impl TOYPDU<'_> {
             .collect())
     }
 
-    /// This PDU with `value` at `path`, as [`from_tree`](Self::from_tree) writes the tree
-    /// of the PDU after [`set`](crate::inspect::set) there: the other IEs keep their octets.
+    /// Applies [`set`] at `path` and rebuilds the PDU.
+    /// A path naming one IE preserves the bytes of other IE values.
     pub fn set_at(&mut self, path: &crate::tree::Path, value: Value) -> Result<(), Error> {
         let mut tree = self.tree_for(path);
         shared::set(&TABLES, &mut tree, path, value)?;
