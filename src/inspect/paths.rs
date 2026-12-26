@@ -30,7 +30,8 @@ use oxirush_utils::tree::{Map, Value};
 
 use super::views::LOSSY;
 use super::{
-    Kind, Member, Message, Protocol, Sent, Shape, foreign, registered, same_name, type_name,
+    Kind, Member, Message, Protocol, Sent, Shape, foreign, octets_of, registered, same_name,
+    type_name,
 };
 use crate::{Criticality, Direction, Error, ErrorKind};
 
@@ -738,8 +739,10 @@ impl Protocol {
             ));
         }
         let shape = self.resolved(shape);
-        // A type of another protocol, as its tables write it.
         if let Shape::Foreign(name, protocol) = shape {
+            if octets_of(value).is_some() {
+                return Ok(value.clone());
+            }
             let other = foreign(name, protocol)?;
             return other.written(value, other.carried_shape(name), depth);
         }

@@ -28,7 +28,7 @@ use oxirush_utils::tree::{Map, Reading, Refused, Value};
 
 use super::paths::{extended, member_name, member_shape, of_a_transfer, written_ie};
 use super::schema::{self, Field, Walk};
-use super::{Message, Protocol, Sent, Shape, Typed, foreign, same_name};
+use super::{Message, Protocol, Sent, Shape, Typed, foreign, octets_of, same_name};
 use crate::json::{self, hex};
 use crate::{Criticality, Decode, Direction, Encode, Error, ErrorKind, Presence, Reader, Writer};
 
@@ -258,8 +258,11 @@ impl Protocol {
                 format!("inspection nesting exceeds {}", 4 * NESTING),
             ));
         }
-        // A type of another protocol, by its tables.
         if let Shape::Foreign(name, protocol) = shape {
+            if let Some(octets) = octets_of(value) {
+                *value = octets.clone();
+                return Ok(());
+            }
             let other = foreign(name, protocol)?;
             return other.collapse(value, member, depth, other.carried_shape(name));
         }
@@ -1381,8 +1384,8 @@ impl Written {
         if !names.any(|(_, known)| same_name(known, name)) {
             return Err(refused(reading));
         }
-        if !held.is_object() {
-            return reading.octets(held);
+        if let Some(octets) = octets_of(held) {
+            return reading.octets(octets);
         }
         if let Some(typed) = (protocol.carried_typed)(name) {
             return self.contained(walk, (typed.row)(), held, reading);

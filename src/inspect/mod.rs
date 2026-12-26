@@ -295,6 +295,15 @@ pub(crate) fn foreign(name: &str, protocol: &str) -> Result<&'static Protocol, E
     ))
 }
 
+/// Returns the raw octets of a contained type in either spelling.
+pub(crate) fn octets_of(value: &Value) -> Option<&Value> {
+    match value.as_object() {
+        Some(members) if members.len() == 1 => members.get("octets"),
+        Some(_) => None,
+        None => value.is_string().then_some(value),
+    }
+}
+
 impl Protocol {
     /// Whether the octets of the IE `id` may carry a type, of this protocol or of
     /// another.

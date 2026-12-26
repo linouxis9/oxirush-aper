@@ -122,6 +122,8 @@ All notable changes to `oxirush-aper` are recorded here.
 
 ### Fixed
 
+- `from_tree` accepts raw octets of a type from an unregistered protocol.
+  Use a hex string or `{"octets": "…"}`.
 - An ENUMERATED or a CHOICE of a later version is `Deviation::OutsideRoot`, and its cause is
   the one of the criticality of the IE (clause 10.3 of TS 38.413 and TS 36.413). It was
   `Deviation::UndecodableIe` with `transfer_syntax_error`.

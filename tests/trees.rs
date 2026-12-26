@@ -999,7 +999,28 @@ fn a_type_of_a_protocol_that_is_not_registered_is_refused_with_the_call_that_reg
     let mut tree = tree!({"message": "SetupRequest", "ies": [
         {"Container": hex(&ies(&[(15, 0, &[7]), (16, 1, &[1])]))},
     ]});
+    let octets = written(&tree).unwrap();
     inspect::open(&TOY, &mut tree, "/toy/Container/GhostBlob").unwrap();
+    assert_eq!(written(&tree).unwrap(), octets);
     let error = inspect::select(&TOY, &tree, path).unwrap_err();
     assert!(error.to_string().contains(CALL), "{error}");
+}
+
+#[test]
+fn raw_octets_of_an_unregistered_protocol_round_trip() {
+    for octets in [tree!("0701"), tree!({"octets": "0701"})] {
+        let tree = tree!({"message": "SetupRequest", "ies": [
+            {"Container": {"GhostBlob": (octets.clone())}},
+        ]});
+        assert_eq!(written(&tree).unwrap(), ies(&[(18, 1, &[7, 1])]));
+        let nested = tree!({"message": "SetupRequest", "ies": [
+            {"Cause": {"choice-Extensions": {"Container": {"GhostBlob": (octets)}, "criticality": "ignore"}}},
+        ]});
+        assert_eq!(
+            written(&nested).unwrap(),
+            ies(&[(15, 1, &[3, 0, 18, 1, 2, 7, 1])])
+        );
+    }
+    let tree = tree!({"message": "SetupRequest", "ies": [{"Container": {"GhostBlob": "07x1"}}]});
+    assert!(written(&tree).is_err());
 }
