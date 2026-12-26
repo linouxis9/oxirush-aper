@@ -296,7 +296,9 @@ fn unusual(octets: &[u8], at: usize) -> Result<(u16, Criticality, Value<'_>, usi
         .map_err(crate::in_field("id"))? as u16;
     let criticality = Criticality::decode(&mut reader).map_err(crate::in_field("criticality"))?;
     let start = at + reader.position().div_ceil(8);
-    let value = reader.open_type_slice().map_err(crate::in_field("value"))?;
+    let value = reader
+        .octets_in_one_piece()
+        .map_err(crate::in_field("value"))?;
     let next = at + reader.position() / 8;
     let value = match value {
         Some(value) => Value::Whole(value),

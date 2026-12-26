@@ -20,7 +20,7 @@
 #[path = "common/allocations.rs"]
 mod counter;
 use counter::allocations;
-use oxirush_aper::{BitString, Bits};
+use oxirush_aper::{BitString, Bits, ErrorKind, Reader, Writer};
 
 #[test]
 fn a_bit_string_of_64_bits_or_fewer_allocates_nothing() {
@@ -33,4 +33,27 @@ fn a_bit_string_of_64_bits_or_fewer_allocates_nothing() {
     // The octets of a longer one are kept in one allocation.
     let (count, _, key) = allocations(|| BitString::from([0x5a; 32]));
     assert_eq!((count, key.len()), (1, 256));
+}
+
+#[test]
+fn a_fragmented_integer_is_checked_without_assembling_it() {
+    for size in [16_384, 65_535, 65_536] {
+        let mut octets = Vec::new();
+        Writer::new(&mut octets).open_type(&vec![1; size]);
+        let mut reader = Reader::new(&octets);
+        let (_, bytes, error) = allocations(|| reader.signed_unbounded().unwrap_err());
+        assert_eq!(error.kind(), ErrorKind::Limit);
+        assert!(
+            bytes < size,
+            "allocated {bytes} bytes for a {size}-octet number"
+        );
+        assert!(reader.rest().is_empty());
+
+        // A missing final length or truncated body still takes precedence.
+        octets.pop();
+        let mut reader = Reader::new(&octets);
+        let (_, bytes, error) = allocations(|| reader.unsigned_from(0, false).unwrap_err());
+        assert_eq!(error.kind(), ErrorKind::Decode);
+        assert!(bytes < size);
+    }
 }

@@ -635,14 +635,17 @@ impl<'a> Reader<'a> {
     // A length and a number (X.691 §11.7, §11.8). Extra leading octets are
     // accepted up to the size of a 64-bit number, plus one for a sign.
     fn whole_number(&mut self, signed: bool) -> Result<i128, Error> {
-        let octets = self.open_type()?;
+        let Some(octets) = self.octets_in_one_piece()? else {
+            // Even the first fragment exceeds the range of a 64-bit integer.
+            return Err(Error::does_not_fit(64));
+        };
         if octets.is_empty() {
             return Err(Error::decode("a whole number has no octet"));
         }
         if octets.len() > if signed { 9 } else { 8 } {
             return Err(Error::does_not_fit(64));
         }
-        if let [first, second, ..] = &octets[..] {
+        if let [first, second, ..] = octets {
             let extends = match signed {
                 true => (*first == 0 && *second < 0x80) || (*first == 0xff && *second >= 0x80),
                 false => *first == 0,
@@ -1083,18 +1086,18 @@ impl<'a> Reader<'a> {
     }
 
     fn skip_open_type(&mut self) -> Result<(), Error> {
-        self.open_type_slice().map(|_| ())
+        let start = self.position().next_multiple_of(8);
+        if self.octets_in_one_piece()? == Some(&[]) {
+            self.note(Fault::EmptyOpenType, start);
+        }
+        Ok(())
     }
 
-    // Validate the entire open type. Only a value in one piece can be borrowed.
-    pub(crate) fn open_type_slice(&mut self) -> Result<Option<&'a [u8]>, Error> {
-        let start = self.position().next_multiple_of(8);
+    // Validate all fragments. A value in one piece can be borrowed.
+    pub(crate) fn octets_in_one_piece(&mut self) -> Result<Option<&'a [u8]>, Error> {
         let (mut count, mut more) = self.length()?;
         let first = self.octets(count)?;
         if !more {
-            if count == 0 {
-                self.note(Fault::EmptyOpenType, start);
-            }
             return Ok(Some(first));
         }
         while more {
