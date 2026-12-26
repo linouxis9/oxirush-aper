@@ -507,7 +507,7 @@ fn held_deviations<P: Protocol>(
     };
     for position in 0..count {
         // The value was decoded, and each of its IEs was read.
-        let (id, criticality, value, next) = field::<P>(octets, at)?;
+        let (id, criticality, value, next) = field(octets, at)?;
         at = next;
         let assigned = match of {
             Of::List(list) if list.id == id => {
@@ -564,7 +564,7 @@ fn held_deviations<P: Protocol>(
                 assigned,
             });
         }
-        let value = value.octets::<P>()?;
+        let value = value.octets()?;
         let item = (id, criticality, position);
         let extended = match of {
             Of::List(_) => None,
@@ -615,13 +615,13 @@ pub struct __Lists {
 impl __Lists {
     // The entries from the index `first` are in `octets`, an addition in fragments, unless
     // they are in one inside it.
-    pub(crate) fn gathered(&mut self, first: usize, octets: &[u8]) {
+    pub(crate) fn gathered(&mut self, first: usize, octets: Vec<u8>) {
         let index = self.gathered.len();
         let own = self.held.iter_mut().skip(first);
         let mut own = own.filter(|held| held.gathered.is_none()).peekable();
         if own.peek().is_some() {
             own.for_each(|held| held.gathered = Some(index));
-            self.gathered.push(octets.to_vec());
+            self.gathered.push(octets);
         }
     }
 }

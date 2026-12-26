@@ -135,18 +135,18 @@ impl<'s, P: Protocol> Source<'s, P> {
 #[derive(Clone, Copy)]
 pub(super) enum Value<'s> {
     Whole(&'s [u8]),
-    // The octets of the IE from its identifier, if its value came in fragments.
+    // The open type including all its length determinants.
     Fragmented(&'s [u8]),
 }
 
 impl<'s> Value<'s> {
     // The octets of the value. Fragments are copied into one piece.
-    pub(super) fn octets<P: Protocol>(&self) -> Result<Cow<'s, [u8]>, Error> {
+    pub(super) fn octets(&self) -> Result<Cow<'s, [u8]>, Error> {
         match self {
             Value::Whole(octets) => Ok(Cow::Borrowed(octets)),
-            Value::Fragmented(field) => {
-                let field = P::Field::decode(&mut Reader::new(field))?;
-                Ok(Cow::Owned(field.value().to_vec()))
+            Value::Fragmented(encoded) => {
+                let value = Reader::new(encoded).open_type()?;
+                Ok(Cow::Owned(value.into_vec()))
             }
         }
     }
@@ -177,7 +177,7 @@ impl<'s, P: Protocol> __Entry<'s, P> {
             Value::Whole(octets) => crate::decode::<T::Value<'s>>(octets),
             Value::Fragmented(_) => self
                 .value
-                .octets::<P>()
+                .octets()
                 .and_then(|octets| gathered::<T>(&octets)),
         };
         match read {
@@ -271,10 +271,10 @@ pub fn __usual_pdu(octets: &[u8]) -> Option<(Direction, u8, Criticality, &[u8])>
 
 // The IE at the octet `at`, and the octet after it.
 #[inline(always)]
-pub(super) fn field<'s, P: Protocol>(
-    octets: &'s [u8],
+pub(super) fn field(
+    octets: &[u8],
     at: usize,
-) -> Result<(u16, Criticality, Value<'s>, usize), Error> {
+) -> Result<(u16, Criticality, Value<'_>, usize), Error> {
     match usual(&octets[at..]) {
         Some((id, criticality, value, rest)) => Ok((
             id,
@@ -282,26 +282,27 @@ pub(super) fn field<'s, P: Protocol>(
             Value::Whole(value),
             octets.len() - rest.len(),
         )),
-        None => unusual::<P>(octets, at),
+        None => unusual(octets, at),
     }
 }
 
 // The same for an IE in another layout, read by the codec.
 #[cold]
 #[inline(never)]
-fn unusual<'s, P: Protocol>(
-    octets: &'s [u8],
-    at: usize,
-) -> Result<(u16, Criticality, Value<'s>, usize), Error> {
+fn unusual(octets: &[u8], at: usize) -> Result<(u16, Criticality, Value<'_>, usize), Error> {
     let mut reader = Reader::new(&octets[at..]);
-    let field = P::Field::decode(&mut reader)?;
-    // An open type ends on an octet.
+    let id = reader
+        .unsigned(0, 65535, false)
+        .map_err(crate::in_field("id"))? as u16;
+    let criticality = Criticality::decode(&mut reader).map_err(crate::in_field("criticality"))?;
+    let start = at + reader.position().div_ceil(8);
+    let value = reader.open_type_slice().map_err(crate::in_field("value"))?;
     let next = at + reader.position() / 8;
-    let value = match field.value().as_borrowed() {
+    let value = match value {
         Some(value) => Value::Whole(value),
-        None => Value::Fragmented(&octets[at..next]),
+        None => Value::Fragmented(&octets[start..next]),
     };
-    Ok((field.id(), field.criticality(), value, next))
+    Ok((id, criticality, value, next))
 }
 
 impl<'s, P: Protocol> __Walk<'s, P> {
@@ -346,7 +347,7 @@ impl<'s, P: Protocol> __Walk<'s, P> {
                 while count > 0 {
                     // The identifier of the IE at `here`, and the octet after it; the walk
                     // gives the error of one that does not read.
-                    let Ok((found, _, _, next)) = field::<P>(octets, here) else {
+                    let Ok((found, _, _, next)) = field(octets, here) else {
                         break;
                     };
                     if found == id {
@@ -397,7 +398,7 @@ impl<'s, P: Protocol> __Walk<'s, P> {
                     *self = Self::Failed(end.err());
                     return self.next();
                 }
-                match field::<P>(octets, *at) {
+                match field(octets, *at) {
                     Ok((id, criticality, value, next)) => {
                         let entry = __Entry {
                             position: *position,
@@ -504,7 +505,7 @@ impl<'s, P: Protocol> Walking<'s, P> {
         message: &'static str,
         set: &'static __ItemSet,
     ) -> Result<Self, Error> {
-        let octets = match list.value.octets::<P>() {
+        let octets = match list.value.octets() {
             Ok(octets) => octets,
             Err(error) => return Err(list.undecodable(error, message)),
         };
@@ -570,27 +571,23 @@ impl<'s, T: Ie> Iterator for Items<'s, T> {
                     let read = match &walking.octets {
                         Cow::Borrowed(octets) => {
                             let octets: &'s [u8] = octets;
-                            field::<T::Protocol>(octets, walking.at).map(
-                                |(id, criticality, value, next)| {
-                                    let value = (id == T::ID).then(|| match value {
-                                        Value::Whole(value) => crate::decode(value),
-                                        value => value
-                                            .octets::<T::Protocol>()
-                                            .and_then(|octets| T::__owned(&octets)),
-                                    });
-                                    (value, id, criticality, next)
-                                },
-                            )
+                            field(octets, walking.at).map(|(id, criticality, value, next)| {
+                                let value = (id == T::ID).then(|| match value {
+                                    Value::Whole(value) => crate::decode(value),
+                                    value => value.octets().and_then(|octets| T::__owned(&octets)),
+                                });
+                                (value, id, criticality, next)
+                            })
                         }
-                        Cow::Owned(octets) => field::<T::Protocol>(octets, walking.at).map(
-                            |(id, criticality, value, next)| {
+                        Cow::Owned(octets) => {
+                            field(octets, walking.at).map(|(id, criticality, value, next)| {
                                 let value = (id == T::ID).then(|| {
-                                    let octets = value.octets::<T::Protocol>();
+                                    let octets = value.octets();
                                     octets.and_then(|octets| T::__owned(&octets))
                                 });
                                 (value, id, criticality, next)
-                            },
-                        ),
+                            })
+                        }
                     };
                     match read {
                         Ok((value, id, criticality, next)) => {
@@ -712,7 +709,7 @@ impl<'s, P: Protocol> Source<'s, P> {
         let (extended, count) = head(octets).map_err(|error| error.of_message(Some(message)))?;
         let mut at = 3;
         for position in 0..count {
-            let (id, criticality, value, next) = match field::<P>(octets, at) {
+            let (id, criticality, value, next) = match field(octets, at) {
                 Ok(field) => field,
                 Err(error) => {
                     return Err(error.in_field("protocol_ies").of_message(Some(message)));

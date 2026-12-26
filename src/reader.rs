@@ -1011,16 +1011,17 @@ impl<'a> Reader<'a> {
 
     #[cold]
     fn more_fragments(&mut self, first: &[u8]) -> Result<Vec<u8>, Error> {
-        let mut gathered = first.to_vec();
-        let mut fragment = first.len();
-        loop {
-            let (count, more) = self.length_after(fragment)?;
-            gathered.extend_from_slice(self.octets(count)?);
-            if !more {
-                return Ok(gathered);
-            }
-            fragment = count;
+        // Validate the second fragment before reserving room for both.
+        let (mut fragment, mut more) = self.length_after(first.len())?;
+        let second = self.octets(fragment)?;
+        let mut gathered = Vec::with_capacity(first.len() + second.len());
+        gathered.extend_from_slice(first);
+        gathered.extend_from_slice(second);
+        while more {
+            (fragment, more) = self.length_after(fragment)?;
+            gathered.extend_from_slice(self.octets(fragment)?);
         }
+        Ok(gathered)
     }
 
     // For the bindings: an extension addition of a CHOICE, in its open type (X.691 §23.8).
@@ -1038,7 +1039,7 @@ impl<'a> Reader<'a> {
             self.note(Fault::EmptyOpenType, start);
         }
         let Some(octets) = octets.as_borrowed() else {
-            return self.gathered(start, &octets, gather);
+            return self.gathered(start, octets.into_vec(), gather);
         };
         // Until the addition ends, its end is the end of the reader.
         let (length, beyond, rest) = (self.length, self.beyond, self.rest);
@@ -1057,10 +1058,10 @@ impl<'a> Reader<'a> {
     fn gathered<T>(
         &mut self,
         start: usize,
-        octets: &[u8],
+        octets: Vec<u8>,
         read: impl FnOnce(&mut Reader<'_>) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        let mut reader = Reader::new(octets);
+        let mut reader = Reader::new(&octets);
         let Some(notes) = &mut self.notes else {
             return read(&mut reader);
         };
@@ -1082,21 +1083,25 @@ impl<'a> Reader<'a> {
     }
 
     fn skip_open_type(&mut self) -> Result<(), Error> {
+        self.open_type_slice().map(|_| ())
+    }
+
+    // Validate the entire open type. Only a value in one piece can be borrowed.
+    pub(crate) fn open_type_slice(&mut self) -> Result<Option<&'a [u8]>, Error> {
         let start = self.position().next_multiple_of(8);
-        let mut octets = 0;
         let (mut count, mut more) = self.length()?;
-        loop {
-            self.octets(count)?;
-            octets += count;
-            if !more {
-                break;
+        let first = self.octets(count)?;
+        if !more {
+            if count == 0 {
+                self.note(Fault::EmptyOpenType, start);
             }
+            return Ok(Some(first));
+        }
+        while more {
             (count, more) = self.length_after(count)?;
+            self.octets(count)?;
         }
-        if octets == 0 {
-            self.note(Fault::EmptyOpenType, start);
-        }
-        Ok(())
+        Ok(None)
     }
 
     /// Reads a BIT STRING of up to 64 bits.
