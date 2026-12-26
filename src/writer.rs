@@ -578,9 +578,10 @@ impl<'a> Writer<'a> {
     /// Writes an OCTET STRING of exactly `N` octets.
     #[inline]
     pub fn octet_array<const N: usize>(&mut self, octets: &[u8; N]) {
-        match N > 2 {
-            true => self.octets(octets),
-            false => self.short(octets, N * 8),
+        match N {
+            0..=2 => self.short(octets, N * 8),
+            3..=65535 => self.octets(octets),
+            _ => self.octets_in_fragments(octets),
         }
     }
 

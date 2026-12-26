@@ -1686,3 +1686,46 @@ fn a_constrained_integer_length_must_fit_the_permitted_range() {
         assert_eq!(error.kind(), ErrorKind::Decode);
     }
 }
+
+/// A fixed OCTET STRING omits its length only below 64K (X.691 §17.7 and §17.8).
+#[test]
+fn a_large_fixed_octet_array_uses_fragment_lengths() {
+    fn check<const N: usize>() {
+        let data = [0x55; N];
+        let encoded = written(|writer| {
+            writer.bit(true);
+            writer.octet_array(&data);
+            writer.bit(true);
+        });
+        let generic = written(|writer| {
+            writer.bit(true);
+            writer.octet_string(&data, N, N, false).unwrap();
+            writer.bit(true);
+        });
+        assert!(encoded == generic, "{N} octets");
+        assert_eq!(encoded[0], 0x80);
+        if N >= 65_536 {
+            assert_eq!(encoded[1], 0xc4);
+            assert_eq!(encoded[65_538], (N - 65_536) as u8);
+        } else {
+            assert_eq!(encoded[1], 0x55);
+        }
+        let mut reader = Reader::new(&encoded);
+        assert!(reader.bit().unwrap());
+        assert!(reader.octet_array::<N>().unwrap() == data);
+        assert!(reader.bit().unwrap());
+        let mut short = Reader::new(&encoded[..encoded.len() - 2]);
+        assert!(short.bit().unwrap());
+        assert!(short.octet_array::<N>().is_err());
+    }
+    check::<65_535>();
+    check::<65_536>();
+    check::<65_537>();
+
+    // A readable but incorrect count is a constraint error.
+    let mut excess = vec![0xc4];
+    excess.extend([0x55; 65_536]);
+    excess.extend([1, 0x55]);
+    assert!(Reader::new(&excess).octet_array::<65_536>().is_err());
+    assert!(Reader::new(&[1, 0x55]).octet_array::<65_536>().is_err());
+}

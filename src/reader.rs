@@ -918,7 +918,18 @@ impl<'a> Reader<'a> {
     #[inline]
     pub fn octet_array<const N: usize>(&mut self) -> Result<[u8; N], Error> {
         let mut array = [0; N];
-        if N > 2 {
+        if N >= 65536 {
+            // Fixed lengths of 64K and above have length determinants (X.691 §17.8).
+            let mut used = 0;
+            self.visit_octets(|part| {
+                let end = used + part.len();
+                if let Some(place) = array.get_mut(used..end) {
+                    place.copy_from_slice(part);
+                }
+                used = end;
+            })?;
+            check_size(used, N, N)?;
+        } else if N > 2 {
             array.copy_from_slice(self.octets(N)?);
         } else {
             let short = self.bits(N * 8)?.to_be_bytes();

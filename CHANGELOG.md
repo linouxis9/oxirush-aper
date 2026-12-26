@@ -65,6 +65,7 @@ Regenerate the protocol bindings when updating the generator.
 
 ### Fixed
 
+- Fixed octet arrays of 65,536 octets or more use length determinants and fragmentation, as required by X.691 §17.8.
 - `answer` prioritizes transfer syntax errors regardless of IE criticality.
   Unknown additions still use the IE's criticality.
 - Criticality Diagnostics retains a reportable terminating IE when truncating a long list.
