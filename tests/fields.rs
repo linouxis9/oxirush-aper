@@ -1659,3 +1659,13 @@ fn utf8_bounds_use_character_counts_for_fixed_and_extensible_sizes() {
         oxirush_aper::ErrorKind::Argument
     );
 }
+
+#[test]
+fn an_extension_index_must_fit_the_result_type() {
+    // The first addition fits, but the second would wrap the returned index.
+    assert_eq!(
+        Reader::new(&[0x80]).index(u64::MAX, 2, true).unwrap(),
+        u64::MAX
+    );
+    assert!(Reader::new(&[0x81]).index(u64::MAX, 2, true).is_err());
+}

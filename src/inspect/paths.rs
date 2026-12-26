@@ -43,7 +43,7 @@ const WRITTEN: usize = 256;
 // ── The errors ──────────────────────────────────────────────────────────────
 
 /// The kinds of the errors of the crate, by the code that the engine carries for them.
-const KINDS: [ErrorKind; 10] = [
+const KINDS: [ErrorKind; 11] = [
     ErrorKind::Decode,
     ErrorKind::Encode,
     ErrorKind::WrongMessage,
@@ -54,6 +54,7 @@ const KINDS: [ErrorKind; 10] = [
     ErrorKind::UnknownIe,
     ErrorKind::Path,
     ErrorKind::Value,
+    ErrorKind::Limit,
 ];
 
 /// The code that the engine carries for an error of this kind.

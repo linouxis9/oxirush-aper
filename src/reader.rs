@@ -581,7 +581,8 @@ impl<'a> Reader<'a> {
         let start = self.extension();
         let number = self.whole_number(true)?;
         if number < 0 {
-            return Err(Error::decode(alloc::format!("{number} is negative")));
+            return Err(Error::decode(alloc::format!("{number} is negative"))
+                .with_kind(crate::ErrorKind::Limit));
         }
         let number = u64::try_from(number).map_err(|_| Error::does_not_fit(64))?;
         self.note_root((lower..=upper).contains(&number), start);
@@ -819,7 +820,9 @@ impl<'a> Reader<'a> {
         self.note_later();
         let index = self.small()?;
         if index < additions {
-            return Ok(root + index);
+            return root
+                .checked_add(index)
+                .ok_or_else(|| Error::does_not_fit(64));
         }
         Err(no_index(index, " after its extension marker").of_later_version())
     }

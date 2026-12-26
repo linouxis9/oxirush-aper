@@ -249,6 +249,7 @@ pub fn holds_key<P: Protocol>(direction: Direction, code: u8) -> bool {
 ///
 /// `Decode`: the list of IEs cannot be read, for example because the octets end too
 /// early.
+/// `Limit`: a value exceeds the local decoder's range. No peer cause is inferred.
 pub fn check<'p, X: Pdu<'p>>(pdu: &X) -> Result<Vec<Deviation<X::Protocol>>, Error> {
     checked(pdu, true)
 }
@@ -315,6 +316,7 @@ fn checked<'p, X: Pdu<'p>>(pdu: &X, values: bool) -> Result<Vec<Deviation<X::Pro
 ///
 /// `Decode`: the list of IEs cannot be read, for example because the octets end too
 /// early.
+/// `Limit`: a value exceeds the local decoder's range. No peer cause is inferred.
 pub fn check_transfer<'a, T: Transfer<'a>>(
     octets: &[u8],
 ) -> Result<Vec<Deviation<T::Protocol>>, Error> {
@@ -413,7 +415,7 @@ fn value_deviations<P: Protocol>(
         let about = (id, criticality, position);
         value_checked(about, ie.value(), &mut lists, compared.found, |error| {
             __undecodable_ie::<P>(error, name, id, criticality, position)
-        });
+        })?;
     }
     compared.end();
     Ok(additions)
@@ -428,7 +430,7 @@ fn value_checked<P: Protocol>(
     lists: &mut __Lists,
     found: &mut Vec<Deviation<P>>,
     undecodable: impl FnOnce(Error) -> Error,
-) {
+) -> Result<(), Error> {
     let (id, criticality, position) = ie;
     let named = || super::name::<P>(id).unwrap_or_default();
     match P::__decodes(id, octets, lists) {
@@ -451,14 +453,19 @@ fn value_checked<P: Protocol>(
             let __Lists { held, gathered } = core::mem::take(lists);
             for list in held {
                 let octets = list.gathered.map_or(octets, |index| &gathered[index]);
-                held_deviations(octets, list, (id, position), found);
+                held_deviations(octets, list, (id, position), found)?;
             }
         }
         Some(Err(error)) => {
             *lists = __Lists::default();
-            found.push(Deviation::of_undecodable(ie, named(), undecodable(error)));
+            let error = undecodable(error);
+            if error.kind() == ErrorKind::Limit {
+                return Err(error);
+            }
+            found.push(Deviation::of_undecodable(ie, named(), error));
         }
     }
+    Ok(())
 }
 
 // Adds to `found` the deviations of the lists and extensions inside a value.
@@ -467,7 +474,7 @@ fn held_deviations<P: Protocol>(
     Held { of, at, count, .. }: Held,
     ie: (u16, usize),
     found: &mut Vec<Deviation<P>>,
-) {
+) -> Result<(), Error> {
     let (mut wrong, mut lists) = (Vec::new(), __Lists::default());
     // The first position of each known extension and the latest object in the set.
     let mut first: Vec<(usize, usize)> = Vec::new();
@@ -476,13 +483,11 @@ fn held_deviations<P: Protocol>(
         (Some(count), _) => (at, count),
         // The number of the extensions, 1 to 65535.
         (None, Some(&[high, low])) => (at + 2, usize::from(u16::from_be_bytes([high, low])) + 1),
-        (None, _) => return,
+        (None, _) => return Err(Error::ended()),
     };
     for position in 0..count {
         // The value was decoded, and each of its IEs was read.
-        let Ok((id, criticality, value, next)) = field::<P>(octets, at) else {
-            break;
-        };
+        let (id, criticality, value, next) = field::<P>(octets, at)?;
         at = next;
         let assigned = match of {
             Of::List(list) if list.id == id => {
@@ -541,13 +546,11 @@ fn held_deviations<P: Protocol>(
         }
         // The value of an extension stays octets.
         let Of::List(list) = of else { continue };
-        let Ok(value) = value.octets::<P>() else {
-            break;
-        };
+        let value = value.octets::<P>()?;
         let item = (id, criticality, position);
         value_checked(item, &value, &mut lists, &mut wrong, |error| {
             item_error::<P>(list.list, Some(ie), item, Some(error))
-        });
+        })?;
     }
     let (id, position) = ie;
     let ie = (id, super::name::<P>(id).unwrap_or_default(), position);
@@ -563,6 +566,7 @@ fn held_deviations<P: Protocol>(
             extension: Box::new(wrong),
         },
     }));
+    Ok(())
 }
 
 // The lists of single containers and the extension containers that a reader found in a

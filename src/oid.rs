@@ -47,9 +47,6 @@ impl ObjectIdentifier {
             [first, second, ..] if first < 2 && second >= 40 => Err(argument(format!(
                 "the second arc of an object identifier is below 40 under {first}, not {second}"
             ))),
-            [2, second, ..] if second > u32::MAX - 80 => Err(argument(format!(
-                "the second arc of an object identifier, {second}, is more than this crate holds"
-            ))),
             _ => Ok(Self(arcs)),
         }
     }
@@ -83,9 +80,12 @@ impl ObjectIdentifier {
         for octet in contents {
             started = true;
             number = number << 7 | u64::from(octet & 0x7f);
-            if number > u64::from(u32::MAX) {
-                return Err(Error::decode(
-                    "an arc of an object identifier is more than 32 bits",
+            // The first subidentifier combines arcs 0 and 1 (X.690 §8.19).
+            let maximum = u64::from(u32::MAX) + if arcs.is_empty() { 80 } else { 0 };
+            if number > maximum {
+                return Err(Error::new(
+                    ErrorKind::Limit,
+                    "object identifier arc exceeds 32 bits",
                 ));
             }
             if octet & 0x80 == 0 {
@@ -164,6 +164,7 @@ mod tests {
             vec![0, 39],
             vec![1, 39, 0],
             vec![2, 0],
+            vec![2, u32::MAX],
             vec![2, 999, u32::MAX, 0, 127, 128, 16383, 16384],
             vec![0, 4, 0, 1989, 0],
         ] {
@@ -182,8 +183,9 @@ mod tests {
 
         let padded = ObjectIdentifier::from_contents(&[0x2a, 0x80, 0x01]).unwrap();
         assert_eq!(padded.arcs(), [1, 2, 1]);
-        // No arc, an arc that does not end, and an arc of more than 32 bits.
-        for contents in [&[][..], &[0x81], &[0x2a, 0x90, 0x80, 0x80, 0x80, 0x00]] {
+        let large = ObjectIdentifier::from_contents(&[0x2a, 0x90, 0x80, 0x80, 0x80, 0x00]);
+        assert_eq!(large.unwrap_err().kind(), ErrorKind::Limit);
+        for contents in [&[][..], &[0x81]] {
             let error = ObjectIdentifier::from_contents(contents).unwrap_err();
             assert_eq!(error.kind(), ErrorKind::Decode, "{contents:02x?}");
         }

@@ -140,6 +140,7 @@ All notable changes to `oxirush-aper` are recorded here.
 
 ### Fixed
 
+- `ErrorKind::Limit` distinguishes a local representation limit from a protocol error. An object identifier accepts the full 32-bit range of its second arc under 2.
 - `answer` prioritizes transfer syntax errors regardless of IE criticality. `Deviation::inner` exposes nested diagnoses. `omitted_diagnostics_items` reports truncation.
 - Use exact ASN.1 names for registry entries. Reject unresolved types and object sets.
 - Check the relative order of known extension IDs, even if both use Ignore.

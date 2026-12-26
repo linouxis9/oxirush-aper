@@ -273,8 +273,8 @@ impl Encode for bool {
 ///
 /// # Errors
 ///
-/// [`ErrorKind::Decode`]: the octets do not hold a value of this type. The error
-/// names the type.
+/// - [`ErrorKind::Decode`]: the octets cannot be decoded as this type.
+/// - [`ErrorKind::Limit`]: the value exceeds the range supported by the decoder.
 pub fn decode<'a, T: Decode<'a>>(octets: &'a [u8]) -> Result<T, Error> {
     if octets.is_empty() {
         return Err(Error::decode("there are no octets").decoding(T::NAME));
@@ -338,8 +338,8 @@ fn decode_noting<'a, T: Decode<'a>>(
 ///
 /// # Errors
 ///
-/// [`ErrorKind::Decode`]: [`decode`] fails, or [`decode_with_faults`] would report
-/// a fault.
+/// The errors of [`decode`], or [`ErrorKind::Decode`] if [`decode_with_faults`]
+/// would report a fault.
 pub fn decode_strict<'a, T: Decode<'a>>(octets: &'a [u8]) -> Result<T, Error> {
     let (value, faults) = decode_with_faults(octets)?;
     match faults.first() {

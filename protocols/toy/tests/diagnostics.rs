@@ -781,3 +781,34 @@ fn bounded_diagnostics_keep_the_ie_that_terminates_the_procedure() {
         0
     );
 }
+
+#[test]
+fn a_decoder_limit_is_not_a_transfer_syntax_error() -> Result<(), Error> {
+    let count = Counts {
+        count_ul: 0,
+        counts: None,
+        count_dl: u64::MAX,
+        ie_extensions: None,
+    };
+    let mut request = build_toy!(SetupRequest, Areas(areas()), Counts(count))?;
+    let mut ies = request.protocol_ies()?.into_owned();
+    let value = ies.0[1].value.to_mut();
+    let at = value.len() - 9;
+    assert_eq!(value[at - 1], 9);
+    assert_eq!(value[at], 0);
+    // A positive extension INTEGER that needs more than 64 bits.
+    value[at] = 1;
+    request.set_protocol_ies(ies)?;
+    assert_eq!(request.check_structure()?, []);
+    let error = request.check().unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Limit);
+    assert_eq!(error.ie().unwrap().id, 28);
+    assert_eq!(error.fields().collect::<Vec<_>>(), ["count_dl"]);
+    let read = request
+        .ie::<oxirush_toy::ie::Counts>()
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(read.kind(), ErrorKind::Limit);
+    assert_eq!(Deviation::of(&error), None);
+    Ok(())
+}

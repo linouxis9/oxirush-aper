@@ -10,13 +10,16 @@ use crate::Criticality;
 
 /// The kind of an [`Error`].
 ///
-/// This crate itself returns `Decode`, `Encode` and `Argument`. The other kinds
+/// This crate returns `Decode`, `Limit`, `Encode` and `Argument`. The other kinds
 /// come from the protocol crates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ErrorKind {
     /// The octets are not a valid encoding of the type.
     Decode,
+    /// The decoder cannot represent the value, for example an integer
+    /// wider than 64 bits. This does not establish a wire error.
+    Limit,
     /// The value cannot be encoded, for example because it is outside its
     /// constraint.
     Encode,
@@ -380,7 +383,7 @@ impl Error {
 
     #[cold]
     pub(crate) fn does_not_fit(bits: u32) -> Self {
-        Self::decode(format!("the number does not fit in {bits} bits"))
+        Self::decode(format!("the number does not fit in {bits} bits")).with_kind(ErrorKind::Limit)
     }
 
     fn write_fields(&self, text: &mut String) {
@@ -499,8 +502,11 @@ impl Error {
     #[must_use]
     #[doc(hidden)]
     pub fn undecodable_ie(self, message: &str, ie: &str) -> Self {
-        self.of(format!("the {ie} of this {message} does not decode"))
-            .with_kind(ErrorKind::UndecodableIe)
+        let error = self.of(format!("the {ie} of this {message} does not decode"));
+        match error.kind() {
+            ErrorKind::Limit => error,
+            _ => error.with_kind(ErrorKind::UndecodableIe),
+        }
     }
 
     /// Creates the error for a list that has an IE which is not its item.
