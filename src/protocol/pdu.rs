@@ -203,25 +203,12 @@ pub fn of_message<'m, M: Message<'m>>(
     )
 }
 
-/// Returns whether a message can have an IE with a key. `Debug` of its PDU then shows a
-/// length in place of the octets.
+/// Returns whether the message's object set permits an IE that holds a key.
+/// This does not inspect the received bytes or detect misplaced values.
 #[doc(hidden)]
 pub fn holds_key<P: Protocol>(direction: Direction, code: u8) -> bool {
     let ies = object_set::<P>(direction, code).and_then(|set| set.ies);
     ies.is_some_and(|ies| ies.iter().any(|(id, ..)| P::__KEY_IES.contains(id)))
-}
-
-/// Returns whether `octets` may contain an IE with a key, at any depth.
-///
-/// A peer can send a key in a message that should not have one, or in octets that do not
-/// decode. This searches the octets for the header of such an IE. It can match octets
-/// that are not a key.
-#[doc(hidden)]
-pub fn holds_ie_of_key<P: Protocol>(octets: &[u8]) -> bool {
-    octets.windows(3).any(|start| {
-        let id = u16::from_be_bytes([start[0], start[1]]);
-        start[2] < 0xc0 && P::__KEY_IES.contains(&id)
-    })
 }
 
 /// Compares a PDU with its specification, and returns the deviations.
@@ -581,7 +568,7 @@ fn held_deviations<P: Protocol>(
 // The lists of single containers and the extension containers that a reader found in a
 // value.
 #[doc(hidden)]
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct __Lists {
     pub(crate) held: Vec<Held>,
     // The octets of the extension additions in fragments that hold some of them.

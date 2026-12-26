@@ -67,7 +67,7 @@ pub use build::{__Message, __assigned, __items_of, __message_of_protocol_ies, __
 pub use errors::{__missing_ie, __undecodable_ie, __wrong_message};
 pub use pdu::{
     __Lists, __deviating, check, check_structure, check_transfer, check_transfer_structure,
-    holds_ie_of_key, holds_key, message_octets, of_message, protocol_ies, put_ie, set_protocol_ies,
+    holds_key, message_octets, of_message, protocol_ies, put_ie, set_protocol_ies,
 };
 pub use read::{
     __Entry, __Holds, __Source, __Walk, __items_of_list, __pdu_holds, __read_items, __usual_pdu,

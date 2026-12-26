@@ -4,7 +4,6 @@ use alloc::format;
 use alloc::vec::Vec;
 use core::fmt;
 
-use crate::octets::write_hex;
 use crate::{Error, ErrorKind, Octets};
 
 /// A BIT STRING of up to 64 bits, held as a number.
@@ -440,7 +439,9 @@ impl From<Bits> for BitString<'_> {
 /// Writes the octets in hexadecimal and the length, such as `abcde0/20`.
 impl fmt::Debug for BitString<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write_hex(self.as_octets(), formatter)?;
+        for octet in self.as_octets() {
+            write!(formatter, "{octet:02x}")?;
+        }
         write!(formatter, "/{}", self.len())
     }
 }

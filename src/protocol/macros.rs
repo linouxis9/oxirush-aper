@@ -483,7 +483,7 @@ macro_rules! __ies {
             }
         }
 
-        // The IEs with a key. `Debug` shows a length in place of their octets.
+        // IE types that can contain a key.
         pub(crate) const KEY_IES: &[u16] = &[$($({ let _ = stringify!($key); $id },)?)*];
 
         // The criticality of each IE that is alone in a container.

@@ -634,7 +634,7 @@ pub fn tree_parts(protocol: &'static Protocol, tree: &Value) -> Result<Parts, Er
             match written {
                 Some(octets) => {
                     // The two ways write the same octets.
-                    debug_assert_eq!(viewed().ok().as_ref(), Some(&octets), "{tree}");
+                    debug_assert!(viewed().is_ok_and(|value| value == octets));
                     octets
                 }
                 None => viewed()?,

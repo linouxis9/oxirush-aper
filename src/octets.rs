@@ -7,8 +7,10 @@ use core::ops::Deref;
 
 /// An OCTET STRING or the content of an open type, borrowed or owned.
 ///
-/// Decoding borrows from the input, so reading a NAS-PDU copies nothing. Call
-/// [`into_owned`](Self::into_owned) to keep the octets longer than the input.
+/// Decoding can borrow the input. Call [`into_owned`](Self::into_owned) to keep
+/// the octets after the input is dropped.
+///
+/// `Debug` shows only the length. Use [`as_slice`](Self::as_slice) for the bytes.
 ///
 /// ```
 /// use oxirush_aper::Octets;
@@ -26,7 +28,7 @@ use core::ops::Deref;
 ///
 /// // Kept after `received` is gone
 /// let kept: Octets<'static> = borrowed.into_owned();
-/// assert_eq!(format!("{kept:?}"), "7e0041");
+/// assert_eq!(format!("{kept:?}"), "3 octets");
 /// ```
 #[derive(Clone, Default)]
 pub struct Octets<'a>(Cow<'a, [u8]>);
@@ -241,18 +243,11 @@ impl crate::json::Tree for Octets<'_> {
     }
 }
 
-/// Writes lower-case hexadecimal.
+/// Shows the length of the value. Open types may contain keys.
 impl fmt::Debug for Octets<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write_hex(self.as_slice(), formatter)
+        write!(formatter, "{} octets", self.len())
     }
-}
-
-pub(crate) fn write_hex(octets: &[u8], formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-    for octet in octets {
-        write!(formatter, "{octet:02x}")?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -286,6 +281,6 @@ mod tests {
         let mut changed = borrowed;
         changed.to_mut().push(4);
         assert_eq!(changed, [1, 2, 3, 4]);
-        assert_eq!(format!("{changed:?}"), "01020304");
+        assert_eq!(format!("{changed:?}"), "4 octets");
     }
 }

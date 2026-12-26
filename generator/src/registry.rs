@@ -877,8 +877,7 @@ pub mod toy {
 }"#;
 
     fn read(asn: &str) -> Result<Registry> {
-        let parsed =
-            crate::bindings::bindings(GENERATED, Default::default(), &[], BTreeMap::new())?;
+        let parsed = crate::bindings::bindings(GENERATED, &[], &[], BTreeMap::new())?;
         Registry::read(
             "TOY",
             GENERATED,

@@ -207,7 +207,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let kept: Octets<'static> = borrowed.into_owned();
     drop(received);
     assert!(!kept.is_borrowed());
-    assert_eq!(format!("{kept:?}"), "7e0041");
+    assert_eq!(kept.as_slice(), [0x7e, 0x00, 0x41]);
     Ok(())
 }
 ```

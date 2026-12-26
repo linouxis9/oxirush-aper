@@ -81,11 +81,11 @@ fn debug_of_a_message_with_a_key_shows_the_length_of_its_octets() -> Result<(), 
         printed.contains(&format!("value: {} octets", octets.len() - 4)),
         "{printed}"
     );
-    // Its IEs: the area is printed, and the key is 32 octets
+    // The IDs and criticalities are visible, but open values show only lengths.
     let ies = pdu.protocol_ies()?;
     let printed = format!("{ies:?}");
     assert!(has_no_key(&printed), "{printed}");
-    assert!(printed.contains("02f839"), "{printed}");
+    assert!(!printed.contains("02f839"));
     assert!(
         printed.contains("id: ProtocolIEID(21), criticality: Reject, value: 32 octets"),
         "{printed}"
@@ -171,7 +171,7 @@ fn debug_of_a_reader_and_of_a_writer_shows_no_octet() {
 }
 
 #[test]
-fn debug_of_a_message_without_a_key_shows_its_octets() -> Result<(), Error> {
+fn debug_shows_only_lengths_for_open_values_even_in_a_message_without_keys() -> Result<(), Error> {
     // A RELEASE REQUEST: its object set has no IE that holds a key
     let pdu = build_toy!(
         ReleaseRequest,
@@ -181,9 +181,12 @@ fn debug_of_a_message_without_a_key_shows_its_octets() -> Result<(), Error> {
         NAS_PDU(vec![0x7e, 0x00, 0x5d]),
     )?;
     let printed = format!("{pdu:?}");
-    assert!(printed.contains("7e005d"), "{printed}");
-    let printed = format!("{:?}", pdu.protocol_ies()?);
-    assert!(printed.contains("value: 037e005d"), "{printed}");
+    assert!(!printed.contains("7e005d"));
+    let fields = pdu.protocol_ies()?;
+    let printed = format!("{fields:?}");
+    assert!(!printed.contains("7e005d"));
+    assert!(printed.contains("value: 4 octets"));
+    assert_eq!(fields.0[3].value.as_slice(), [3, 0x7e, 0, 0x5d]);
     Ok(())
 }
 
@@ -246,4 +249,32 @@ fn a_refusal_of_octets_shows_nothing_of_what_is_written() {
         assert!(has_no_key(&error), "{ie}: {error}");
         assert!(error.contains("of 66 characters"), "{ie}: {error}");
     }
+}
+
+#[test]
+fn malformed_headers_and_private_fields_do_not_expose_open_values() {
+    // The bytes resemble a nested IE with a spare criticality.
+    let bytes = [0, 21, 0xc0, 4, 0x42, 0x42, 0x42, 0x42];
+    let ie = field(123, &bytes);
+    let private = AnonymousPrivateMessagePrivateIEs {
+        id: PrivateIEID::local(123),
+        criticality: Criticality::Ignore,
+        value: bytes.to_vec().into(),
+    };
+    let message = InitiatingMessage {
+        procedure_code: ProcedureCode(2),
+        criticality: Criticality::Ignore,
+        value: bytes.to_vec().into(),
+    };
+    for shown in [
+        format!("{ie:?}"),
+        format!("{private:#?}"),
+        format!("{message:?}"),
+        format!("{:?}", message.value),
+    ] {
+        assert!(!shown.contains("42424242"));
+        assert!(!shown.contains("66, 66, 66, 66"));
+        assert!(shown.contains("8 octets"));
+    }
+    assert_eq!(message.value.as_slice(), bytes);
 }

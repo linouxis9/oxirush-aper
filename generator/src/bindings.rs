@@ -149,19 +149,8 @@ pub struct Written {
     /// values of each ENUMERATED: names that a tree and a path write.
     pub names: BTreeSet<String>,
     pub borrowing: BTreeSet<String>,
-    /// The types that hold a key: the types of [`Keys::types`], and those that hold one.
+    /// Types that represent a key or contain one.
     pub keys: BTreeSet<String>,
-}
-
-/// What the bindings are told of the keys of a protocol: `Debug` prints no octet of one.
-#[derive(Clone, Copy, Default)]
-pub struct Keys<'a> {
-    /// The types that are a key, each a string with a name: `Debug` shows their length.
-    pub types: &'a [&'a str],
-    /// The SEQUENCE types whose open type holds the value of another type, which may
-    /// hold a key: each with the expression, of `self`, that says whether it does.
-    /// `Debug` then shows the length of the octets of the open type.
-    pub holders: &'a [(&'a str, &'a str)],
 }
 
 /// The bindings on oxirush-aper of the description that rasn-compiler gave.
@@ -175,7 +164,7 @@ pub struct Keys<'a> {
 /// `extensions` has the extension set of each type, by the name that ASN.1 gives the type.
 pub(crate) fn bindings(
     description: &str,
-    keys: Keys<'_>,
+    keys: &[&str],
     plmns: &[&str],
     extensions: BTreeMap<String, Vec<Assigned>>,
 ) -> Result<Written> {
@@ -735,9 +724,6 @@ struct Bindings {
     keys: BTreeSet<String>,
     /// The types that are a key themselves.
     key_types: BTreeSet<String>,
-    /// The types whose open type may hold a key, each with the expression that says
-    /// whether it does.
-    key_holders: BTreeMap<String, String>,
     /// The types that are a PLMN identity, each with the types that it is a name for,
     /// down to the one that is three octets: none when it is three octets itself.
     plmns: BTreeMap<String, Vec<String>>,
@@ -751,7 +737,7 @@ struct Bindings {
 }
 
 impl Bindings {
-    fn new(modules: &[Module], keys: Keys<'_>, plmns: &[&str]) -> Result<Self> {
+    fn new(modules: &[Module], keys: &[&str], plmns: &[&str]) -> Result<Self> {
         let definitions = || {
             modules
                 .iter()
@@ -769,24 +755,16 @@ impl Bindings {
                 definition.name
             );
         }
-        for name in keys
-            .types
-            .iter()
-            .chain(keys.holders.iter().map(|(name, _)| name))
-        {
-            ensure!(names.contains(name), "{name}, of the keys, is no type");
+        for name in keys {
+            ensure!(names.contains(name), "unknown key type {name}");
         }
-        let key_types: BTreeSet<String> = keys.types.iter().map(|name| name.to_string()).collect();
-        let holders = keys.holders.iter();
+        let key_types: BTreeSet<String> = keys.iter().map(|name| name.to_string()).collect();
         let mut bindings = Self {
             borrowing: BTreeSet::new(),
             copied: BTreeSet::new(),
             plain: BTreeSet::new(),
             keys: key_types.clone(),
             key_types,
-            key_holders: holders
-                .map(|(name, holds)| (name.to_string(), holds.to_string()))
-                .collect(),
             plmns: BTreeMap::new(),
             open_fields: BTreeMap::new(),
             containers: BTreeSet::new(),
@@ -1236,47 +1214,23 @@ impl Bindings {
         })
     }
 
-    // Writes `Debug` of a key and of a type that may contain one. It shows the length of
-    // the octets.
-    fn debug(&self, out: &mut String, definition: &Definition, named: &str) -> Result<()> {
+    // Open values use the length-only Debug implementation of Octets.
+    fn key_debug(out: &mut String, definition: &Definition, named: &str) -> Result<()> {
         let name = &definition.name;
+        let unit = match &definition.shape {
+            Shape::Alias(Kind::Bits(_) | Kind::BitString(_)) => "bits",
+            Shape::Alias(Kind::OctetArray(_) | Kind::Octets(_)) => "octets",
+            _ => bail!("{name}: expected a key of type BIT STRING or OCTET STRING"),
+        };
         writeln!(out, "impl core::fmt::Debug for {named} {{")?;
         writeln!(
             out,
             "fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {{"
         )?;
-        match (&definition.shape, self.key_holders.get(name)) {
-            (Shape::Alias(kind), None) => {
-                let unit = match kind {
-                    Kind::Bits(_) | Kind::BitString(_) => "bits",
-                    Kind::OctetArray(_) | Kind::Octets(_) => "octets",
-                    _ => bail!("{name} is a key, and no string of bits or of octets"),
-                };
-                writeln!(
-                    out,
-                    "write!(formatter, \"{name}({{}} {unit})\", self.0.len())"
-                )?;
-            }
-            (Shape::Sequence(members), Some(holds)) => {
-                writeln!(out, "let holds_key = {holds};")?;
-                writeln!(out, "let mut shown = formatter.debug_struct(\"{name}\");")?;
-                for member in members {
-                    let (field, value) = (&member.name, format!("self.{}", member.name));
-                    match member.kind {
-                        Kind::Open if !member.optional => writeln!(
-                            out,
-                            "match holds_key {{ \
-                             true => shown.field(\"{field}\", &format_args!(\"{{}} octets\", {value}.len())), \
-                             false => shown.field(\"{field}\", &{value}), }};"
-                        )?,
-                        Kind::Open => bail!("{name} has an open type that is optional"),
-                        _ => writeln!(out, "shown.field(\"{field}\", &{value});")?,
-                    }
-                }
-                writeln!(out, "shown.finish()")?;
-            }
-            _ => bail!("{name} is neither a key nor a SEQUENCE with an open type"),
-        }
+        writeln!(
+            out,
+            "write!(formatter, \"{name}({{}} {unit})\", self.0.len())"
+        )?;
         writeln!(out, "}}\n}}")?;
         Ok(())
     }
@@ -1364,14 +1318,11 @@ impl Bindings {
             true => (format!("{name}<'a>"), format!("{name}<'_>"), "<'a>"),
             false => (name.clone(), name.clone(), ""),
         };
-        // `Debug` shows no octet of a key: that of a key and that of a type whose open
-        // type may hold one are written here. So is that of a PLMN identity and of a
-        // fixed number of octets, which print as they are read. The others are derived.
-        let of_a_key = self.key_types.contains(name) || self.key_holders.contains_key(name);
+        let of_a_key = self.key_types.contains(name);
         let octets = matches!(definition.shape, Shape::Alias(Kind::OctetArray(_)));
         let by_hand = of_a_key || octets || self.plmns.contains_key(name);
         match of_a_key {
-            true => self.debug(out, definition, &named)?,
+            true => Self::key_debug(out, definition, &named)?,
             false if by_hand => self.printed(out, name)?,
             false => {}
         }
@@ -2287,7 +2238,7 @@ mod tests {
 
     /// The bindings of the definitions `asn`, in a module of their own, as the generator
     /// of a protocol writes them.
-    fn written(asn: &str, keys: Keys<'_>) -> Result<Written> {
+    fn written(asn: &str, keys: &[&str]) -> Result<Written> {
         let config = RasnConfig {
             opaque_open_types: true,
             generate_from_impls: true,
@@ -2302,7 +2253,7 @@ mod tests {
     }
 
     fn text(asn: &str) -> String {
-        written(asn, Keys::default()).unwrap().text
+        written(asn, &[]).unwrap().text
     }
 
     /// A value of an INTEGER that has a name is a constant of the native type of its sign.
@@ -2318,7 +2269,7 @@ mod tests {
     }
 
     /// The bindings of a description written by hand, in a module `toy`.
-    fn described(items: &str, keys: Keys<'_>) -> Result<Written> {
+    fn described(items: &str, keys: &[&str]) -> Result<Written> {
         let description = format!("pub mod toy {{ use rasn::prelude::*; {items} }}");
         bindings(&description, keys, &[], BTreeMap::new())
     }
@@ -2390,14 +2341,10 @@ mod tests {
         }
     }
 
-    /// A key shows its length alone, in octets or in bits; and a type whose open type may
-    /// hold one shows the length of its octets when it does, and has no optional one.
+    /// A key shows only its bit or octet count.
     #[test]
     fn a_key_shows_its_length_alone() {
-        let keys = Keys {
-            types: &["Key", "Mask"],
-            holders: &[],
-        };
+        let keys = &["Key", "Mask"];
         let asn = "Key ::= OCTET STRING (SIZE (32))\nMask ::= BIT STRING (SIZE (256))";
         let text = written(asn, keys).unwrap().text;
         for expected in [
@@ -2406,36 +2353,12 @@ mod tests {
         ] {
             assert!(text.contains(expected), "{expected} in {text}");
         }
-        let field = |value: &str| {
-            format!(
-                "#[derive(AsnType, Debug, Clone, Decode, Encode, PartialEq, Eq, Hash)] \
-                 #[rasn(automatic_tags)] \
-                 pub struct Field {{ #[rasn(value(\"0..=65535\"))] pub id: u16, pub value: {value} }}"
-            )
-        };
-        let keys = Keys {
-            types: &[],
-            holders: &[("Field", "self.id == 7")],
-        };
-        let text = described(&field("Any"), keys).unwrap().text;
-        let expected = "match holds_key { true => shown.field(\"value\", \
-                        &format_args!(\"{} octets\", self.value.len()))";
-        assert!(text.contains(expected), "{expected} in {text}");
-        let error = described(&field("Option<Any>"), keys).err().unwrap();
-        let error = format!("{error:#}");
-        assert!(
-            error.contains("Field has an open type that is optional"),
-            "{error}"
-        );
     }
 
     /// A type that has a list of keys, or of what holds one, holds one too.
     #[test]
     fn a_list_of_keys_holds_keys() {
-        let keys = Keys {
-            types: &["Key"],
-            holders: &[],
-        };
+        let keys = &["Key"];
         let asn = "Key ::= OCTET STRING (SIZE (32))\n\
                    Keys ::= SEQUENCE (SIZE (1..4)) OF Key\n\
                    Holder ::= SEQUENCE { keys SEQUENCE (SIZE (1..4)) OF Key }\n\
@@ -2470,7 +2393,7 @@ mod tests {
              {derive} #[rasn(choice, automatic_tags)] #[non_exhaustive] \
              pub enum Apart {{ listed(Listed) }}"
         );
-        let text = described(&items, Keys::default()).unwrap().text;
+        let text = described(&items, &[]).unwrap().text;
         assert!(!inlined(&text, "Apart"), "{text}");
     }
 
@@ -2486,7 +2409,7 @@ mod tests {
              #[rasn(identifier = \"iE-Extension\")] \
              pub i_e_extension: Option<ProtocolExtensionContainer> }}"
         );
-        let error = described(&items, Keys::default()).err().unwrap();
+        let error = described(&items, &[]).err().unwrap();
         let error = format!("{error:#}");
         assert!(
             error.contains("Item: no extension set for iE-Extension"),
@@ -2503,11 +2426,9 @@ mod tests {
                  #[rasn(delegate, value(\"0..=7\"))] {attribute} pub struct Count(pub u8);"
             )
         };
-        let text = described(&item("#[allow(dead_code)]"), Keys::default())
-            .unwrap()
-            .text;
+        let text = described(&item("#[allow(dead_code)]"), &[]).unwrap().text;
         assert!(text.contains("pub struct Count(pub u8);"), "{text}");
-        let error = described(&item("#[serde(transparent)]"), Keys::default())
+        let error = described(&item("#[serde(transparent)]"), &[])
             .err()
             .unwrap();
         let error = format!("{error:#}");
@@ -2521,16 +2442,13 @@ mod tests {
     /// bits; one whose size varies is refused.
     #[test]
     fn a_well_known_number_has_one_size() {
-        let schema = written("CellIdentity ::= BIT STRING (SIZE (28))", Keys::default())
+        let schema = written("CellIdentity ::= BIT STRING (SIZE (28))", &[])
             .unwrap()
             .schema;
         assert!(schema.contains("form: Some(Form::Number(28))"), "{schema}");
-        let error = written(
-            "CellIdentity ::= BIT STRING (SIZE (20..28))",
-            Keys::default(),
-        )
-        .err()
-        .unwrap();
+        let error = written("CellIdentity ::= BIT STRING (SIZE (20..28))", &[])
+            .err()
+            .unwrap();
         let error = format!("{error:#}");
         assert!(
             error.contains("a number of a size that the type does not give"),

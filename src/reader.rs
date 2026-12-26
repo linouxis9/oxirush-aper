@@ -63,7 +63,6 @@ pub struct Reader<'a> {
     notes: Option<Notes<'a>>,
 }
 
-#[derive(Debug)]
 struct Notes<'a> {
     faults: Faults,
     // Whether a value was read that may be outside its extension root.
@@ -960,7 +959,7 @@ impl<'a> Reader<'a> {
     /// }
     ///
     /// let string = held(&[0x03, 0x02, 0xab, 0xcd])?;
-    /// assert_eq!(format!("{string:?}"), "abcd");
+    /// assert_eq!(string.as_slice(), [0xab, 0xcd]);
     /// assert!(string.is_borrowed());
     /// # Ok::<(), Error>(())
     /// ```
