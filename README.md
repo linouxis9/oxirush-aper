@@ -4,12 +4,17 @@
 [![Documentation](https://docs.rs/oxirush-aper/badge.svg)](https://docs.rs/oxirush-aper)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-Aligned PER (ITU-T X.691), the encoding of NGAP and S1AP, in Rust: a reader
-and a writer for each kind of field, and the Rust types of the values. Most
-programs get it through oxirush-ngap or oxirush-s1ap, which re-export the
-version they are released with as `oxirush_ngap::aper`; use it directly to
-write the codec of another protocol. It is `no_std` with `alloc`, and has no
-`unsafe` code.
+Read and write ASN.1 values in aligned PER, the binary encoding defined by ITU-T X.691.
+The crate uses `alloc` and supports `no_std`. The library contains no unsafe code.
+
+For 5G messages use [oxirush-ngap](https://github.com/linouxis9/oxirush-ngap).
+For 4G messages use [oxirush-s1ap](https://github.com/linouxis9/oxirush-s1ap).
+Both re-export this crate as `aper`. Use `oxirush-aper` directly to implement a codec for another ASN.1 type.
+
+## Implement an ASN.1 type
+
+Implement `AsnType`, `Decode` and `Encode`. Read and write the fields in ASN.1 order.
+For a CHOICE, `choice_index` reads the alternative and checks the length of an unknown addition.
 
 ```rust
 use oxirush_aper::{Reader, Writer};
@@ -17,23 +22,23 @@ use oxirush_aper::{Reader, Writer};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut octets = Vec::new();
     let mut writer = Writer::new(&mut octets);
-    // unsigned(value, lower, upper, extensible)
+    // unsigned(value, lower bound, upper bound, has an extension marker)
     // INTEGER (0..7): three bits
     writer.unsigned(5, 0, 7, false)?;
-    // INTEGER (0..255, ...): the extension bit, then one octet, aligned
+    // INTEGER (0..255, ...): the extension bit, then one aligned octet
     writer.unsigned(200, 0, 255, true)?;
-    // index(index, values of the root, extensible): the fourth value of an
-    // ENUMERATED with 6 root values and an extension marker
+    // index(index, number of values, has an extension marker)
+    // The fourth value of an ENUMERATED with six values and an extension marker
     writer.index(3, 6, true)?;
-    // size(count, lower, upper): the count of a SEQUENCE (SIZE (1..256)) OF,
-    // then its items
+    // size(count, lower bound, upper bound)
+    // The two items of a SEQUENCE (SIZE (1..256)) OF INTEGER (0..1)
     writer.size(2, 1, 256)?;
     writer.unsigned(1, 0, 1, false)?;
     writer.unsigned(0, 0, 1, false)?;
     assert_eq!(octets, [0xa0, 0xc8, 0x30, 0x01, 0x80]);
 
-    // A reader takes the same bounds, without the value. Its index takes the
-    // values of the root, then the number of additions it knows
+    // The reader takes the same bounds. The second argument of `index` is the number
+    // of values after the extension marker
     let mut reader = Reader::new(&octets);
     assert_eq!(reader.unsigned(0, 7, false)?, 5);
     assert_eq!(reader.unsigned(0, 255, true)?, 200);
@@ -41,6 +46,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(reader.size(1, 256)?, 2);
     assert_eq!((reader.bit()?, reader.bit()?), (true, false));
 
+    // 8 does not fit in INTEGER (0..7)
     let error = Writer::new(&mut Vec::new()).unsigned(8, 0, 7, false).unwrap_err();
     let refused = "the value does not encode: 8 is outside its constraint (0..7)";
     assert_eq!(error.to_string(), refused);
@@ -57,41 +63,74 @@ Version 0.5 is not released yet. Until then, take it from Git:
 oxirush-aper = { git = "https://github.com/linouxis9/oxirush-aper" }
 ```
 
-| Feature | Adds | Needs |
-|---------|------|-------|
-| `inspect` | JSON trees and paths for generated bindings, as oxirush-ngap and oxirush-s1ap use them | `oxirush-utils` |
-| `std` | With `inspect`, the register that reads one protocol's handover containers in the other's messages | The standard library |
+It needs Rust 1.88 or later. No feature is on by default:
 
-The minimum supported Rust version is 1.88.
+| Feature | Adds |
+|---------|------|
+| `inspect` | JSON trees for oxirush-ngap and oxirush-s1ap |
+| `std` | Needed by oxirush-ngap and oxirush-s1ap for `inspect` |
 
 ## Write the codec of a type
 
-A codec writes and reads the fields of a type in order, each with the
-bounds of its constraint, as the generated bindings of oxirush-ngap and
-oxirush-s1ap do. Here, a SEQUENCE with an extension marker, an OPTIONAL
-member, an extensible ENUMERATED, a character string and a SEQUENCE OF:
+Implement `Decode` and `Encode`. Both go through the fields in the order of the ASN.1, with
+the bounds of each constraint:
 
 ```rust
 use oxirush_aper::{AsnType, Decode, Encode, Error, Reader, Writer};
 use std::borrow::Cow;
 
+// Area ::= CHOICE {
+//     tac   OCTET STRING (SIZE (3)),
+//     cell  INTEGER (0..4095),
+//     ...
+// }
+#[derive(Debug, PartialEq)]
+enum Area {
+    Tac([u8; 3]),
+    Cell(u16),
+}
+
+impl AsnType for Area {
+    const NAME: &'static str = "Area";
+}
+
+impl<'a> Decode<'a> for Area {
+    fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
+        // Two alternatives, and none after the extension marker
+        Ok(match reader.choice_index(2, 0, true)? {
+            0 => Self::Tac(reader.octet_array()?),
+            _ => Self::Cell(reader.unsigned(0, 4095, false)? as u16),
+        })
+    }
+}
+
+impl Encode for Area {
+    fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
+        match self {
+            Self::Tac(tac) => {
+                writer.index(0, 2, true)?;
+                writer.octet_array(tac);
+                Ok(())
+            }
+            Self::Cell(id) => {
+                writer.index(1, 2, true)?;
+                writer.unsigned((*id).into(), 0, 4095, false)
+            }
+        }
+    }
+}
+
 // Cell ::= SEQUENCE {
 //     id          INTEGER (0..4095),
-//     kind        ENUMERATED { macro, small, ... },
+//     area        Area,
 //     name        PrintableString (SIZE (1..150)) OPTIONAL,
 //     neighbours  SEQUENCE (SIZE (0..8)) OF INTEGER (0..4095),
 //     ...
 // }
 #[derive(Debug, PartialEq)]
-enum Kind {
-    Macro,
-    Small,
-}
-
-#[derive(Debug, PartialEq)]
 struct Cell<'a> {
     id: u16,
-    kind: Kind,
+    area: Area,
     name: Option<Cow<'a, str>>,
     neighbours: Vec<u16>,
 }
@@ -106,11 +145,7 @@ impl<'a> Decode<'a> for Cell<'a> {
         let extended = reader.bit()?;
         let has_name = reader.bit()?;
         let id = reader.unsigned(0, 4095, false)? as u16;
-        // An index among two values of the root, and none added that is known
-        let kind = match reader.index(2, 0, true)? {
-            0 => Kind::Macro,
-            _ => Kind::Small,
-        };
+        let area = Area::decode(reader)?;
         let name = match has_name {
             true => Some(reader.printable_string(1, 150, false)?),
             false => None,
@@ -119,11 +154,11 @@ impl<'a> Decode<'a> for Cell<'a> {
         let neighbours = (0..count)
             .map(|_| reader.unsigned(0, 4095, false).map(|id| id as u16))
             .collect::<Result<_, _>>()?;
-        // What a later version adds is skipped
+        // Skip what a later version adds
         if extended {
             reader.skip_additions()?;
         }
-        Ok(Self { id, kind, name, neighbours })
+        Ok(Self { id, area, name, neighbours })
     }
 }
 
@@ -132,7 +167,7 @@ impl Encode for Cell<'_> {
         writer.bit(false);
         writer.bit(self.name.is_some());
         writer.unsigned(self.id.into(), 0, 4095, false)?;
-        writer.index(match self.kind { Kind::Macro => 0, Kind::Small => 1 }, 2, true)?;
+        self.area.encode(writer)?;
         if let Some(name) = &self.name {
             writer.printable_string(name, 1, 150, false)?;
         }
@@ -147,7 +182,7 @@ impl Encode for Cell<'_> {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cell = Cell {
         id: 0x123,
-        kind: Kind::Small,
+        area: Area::Tac([0, 0, 1]),
         name: Some("cell-1".into()),
         neighbours: vec![0x124, 0x125],
     };
@@ -155,22 +190,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(
         octets,
         [
-            0x40, 0x01, 0x23, 0x41, 0x40, 0x63, 0x65, 0x6c, // "cell-1" starts at 0x63
-            0x6c, 0x2d, 0x31, 0x20, 0x01, 0x24, 0x01, 0x25,
+            0x40, 0x01, 0x23, 0x00, 0x00, 0x00, 0x01, 0x05, 0x63, 0x65, // "cell-1" starts at 0x63
+            0x6c, 0x6c, 0x2d, 0x31, 0x20, 0x01, 0x24, 0x01, 0x25,
         ],
     );
 
-    // The name of what is decoded is a slice of the octets
+    // The name borrows from the octets
     let read: Cell = oxirush_aper::decode(&octets)?;
     assert_eq!(read, cell);
     assert!(matches!(read.name, Some(Cow::Borrowed("cell-1"))));
 
-    // What its constraints do not hold is an error of the writer and of the reader
+    // Nine neighbours, where the ASN.1 allows eight
     let crowded = Cell { neighbours: vec![0; 9], ..read };
     assert_eq!(
         oxirush_aper::encode(&crowded).unwrap_err().to_string(),
         "a value of Cell does not encode: a size of 9 is outside its constraint (0..8)",
     );
+    // Octets that end too early
     assert_eq!(
         oxirush_aper::decode::<Cell>(&octets[..5]).unwrap_err().to_string(),
         "these octets do not decode as Cell: the octets end before the value does",
@@ -181,20 +217,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Map ASN.1 types to Rust
 
-| ASN.1 | Rust |
-| --- | --- |
-| `BOOLEAN`, `NULL` | `bool`, `()` |
-| `INTEGER` with a constraint | The native number that holds its range, as `u16` for `(0..65535)` |
-| `INTEGER` with an extension marker, or without one of its bounds | `u64`, or `i64` if its root has negative values |
-| `OCTET STRING (SIZE (n))` | `[u8; n]` |
-| Another `OCTET STRING`, an open type | `Octets<'a>` |
-| `BIT STRING` of 64 bits at most, without an extension marker | `Bits` |
-| Another `BIT STRING` | `BitString<'a>` |
-| `PrintableString`, `VisibleString`, `UTF8String` | `Cow<'a, str>` |
-| `OBJECT IDENTIFIER` | `ObjectIdentifier` |
+Most reader and writer methods share a name.
 
-`Octets` borrows the octets that were decoded, or owns its own.
-`into_owned()` makes a value that outlives its input.
+| ASN.1 | Rust | Method |
+| --- | --- | --- |
+| `BOOLEAN` | `bool` | `bit` |
+| `INTEGER (0..65535)` | A native integer, such as `u16` | `unsigned`, or `signed` with a negative bound |
+| `INTEGER (0..MAX)` | `u64`, `i64` | `unsigned_from`, `signed_from` |
+| `INTEGER` | `i64` | `signed_unbounded` |
+| `ENUMERATED` | An enum | `index` |
+| `CHOICE` | An enum | `Reader::choice_index` and `Writer::index` |
+| `SEQUENCE (SIZE (1..256)) OF` | `Vec` | `size`, then the items |
+| `SEQUENCE OF`, without an upper bound | `Vec` | `length`, then the items |
+| `OCTET STRING (SIZE (n))` | `[u8; n]` | `octet_array` |
+| Other `OCTET STRING` | `Octets<'a>` | `octet_string` |
+| Open type | `Octets<'a>` | `open_type` |
+| `BIT STRING` of up to 64 bits, without an extension marker | `Bits` | `bits_sized` |
+| Other `BIT STRING` | `BitString<'a>` | `bit_string` |
+| `PrintableString`, `VisibleString`, `UTF8String` | `Cow<'a, str>` | `printable_string`, `visible_string`, `utf8_string` |
+| `OBJECT IDENTIFIER` | `ObjectIdentifier` | `object_identifier` |
+
+An extensible list has an extension bit before its count.
+For `SIZE (1..10, ...)`, use `size` for a count in the root. Outside the root, use `length` and process each fragment.
+
+`utf8_string` takes bounds in characters. Its length on the wire counts octets.
+An extensible UTF-8 size constraint adds no extension bit to the encoding.
+
+## Keep a borrowed value
+
+`Octets` borrows a contiguous value from the input. Fragmented values use owned storage.
+Call `into_owned()` to keep the value after releasing the input buffer.
 
 ```rust
 use oxirush_aper::Octets;
@@ -214,20 +266,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Hold a bit string
 
-`Bits` is a number with a length, for the identifiers of 3GPP: it is `Copy`,
-and compares as a value. `BitString` holds a string of any length.
+`Bits` is a number and a length of up to 64 bits, and is `Copy`. `BitString` has any length.
 
 ```rust
 use oxirush_aper::{BitString, Bits};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // AMF Set ID ::= BIT STRING (SIZE (10)): its octets start with its first bit
+    // AMFSetID ::= BIT STRING (SIZE (10)). In octets, the first bit comes first
     let set = Bits::new(0x155, 10)?;
     assert_eq!((set.value(), set.len()), (0x155, 10));
     assert_eq!(set.to_vec(), [0x55, 0x40]);
     assert_eq!(Bits::from_octets(&[0x55, 0x40], 10)?, set);
 
-    // A value that its length does not hold
+    // 1024 needs 11 bits
     assert_eq!(Bits::new(0x400, 10).unwrap_err().to_string(), "1024 does not fit in 10 bits");
 
     // TransportLayerAddress ::= BIT STRING (SIZE (1..160, ...))
@@ -239,9 +290,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Read and write an open type
 
-An open type is read as its octets, which borrow from the input, and is
-decoded once its type is known. A writer writes it in place, without a
-buffer of its own.
+An open type contains the length and encoded bytes of another value.
+An information element (IE) in NGAP or S1AP uses an open type for its value.
+Write the value between `begin_open_type` and `end_open_type`, then read it using the type assigned to that IE.
 
 ```rust
 use oxirush_aper::{Reader, Writer};
@@ -262,125 +313,142 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-`Octets::as_borrowed` gives the octets of an open type for as long as the
-input lives, to decode a value that borrows from them.
+`as_borrowed()` returns `None` for a value the reader assembled from fragments.
+When decoding a nested type, make its borrowed fields owned before dropping that buffer.
+
+```rust
+use oxirush_aper::{Error, Octets, Reader, Writer};
+
+fn held(bytes: &[u8]) -> Result<Octets<'_>, Error> {
+    let open = Reader::new(bytes).open_type()?;
+    match open.as_borrowed() {
+        Some(piece) => Reader::new(piece).octet_string(0, 255, false),
+        None => Ok(Reader::new(&open).octet_string(0, 255, false)?.into_owned()),
+    }
+}
+
+assert_eq!(held(&[3, 2, 0xab, 0xcd])?, [0xab, 0xcd]);
+for size in [16_383, 16_384] {
+    let mut bytes = Vec::new();
+    Writer::new(&mut bytes).open_type(&vec![0; size]);
+    let open = Reader::new(&bytes).open_type()?;
+    assert_eq!(open.is_borrowed(), size < 16_384);
+}
+# Ok::<(), Error>(())
+```
 
 ## Read extension additions
 
-```rust
-use oxirush_aper::{Reader, Writer};
+In an extensible SEQUENCE, read the additions only when the extension bit is set.
+After reading the additions you know, skip any remaining ones.
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+```rust
+use oxirush_aper::{Error, Reader, Writer};
+
+fn main() -> Result<(), Error> {
     // SEQUENCE { a BOOLEAN, ..., b INTEGER (0..255) OPTIONAL, c BOOLEAN OPTIONAL }
-    let mut octets = Vec::new();
-    let mut writer = Writer::new(&mut octets);
-    writer.bit(true); // additions follow
-    writer.bit(true); // a
-    writer.additions(&[true, false])?; // b is there, c is not
-    let start = writer.begin_open_type();
-    writer.unsigned(7, 0, 255, false)?;
-    writer.end_open_type(start);
+    for value in [Some(7), None] {
+        let mut octets = Vec::new();
+        let mut writer = Writer::new(&mut octets);
+        writer.bit(value.is_some());
+        writer.bit(true); // a
+        if let Some(b) = value {
+            writer.additions(&[true, false])?; // b is present, c is absent
+            let start = writer.begin_open_type();
+            writer.unsigned(b, 0, 255, false)?;
+            writer.end_open_type(start);
+        }
+        writer.bit(true); // the field after the SEQUENCE
 
-    let mut reader = Reader::new(&octets);
-    let extended = reader.bit()?;
-    let a = reader.bit()?;
-    let mut additions = reader.additions()?;
-    let b = match additions.present() {
-        true => Some(Reader::new(&reader.open_type()?).unsigned(0, 255, false)?),
-        false => None,
-    };
-    // What a later version of the type added is skipped
-    additions.skip_rest(&mut reader)?;
-    assert_eq!((extended, a, b), (true, true, Some(7)));
+        let mut reader = Reader::new(&octets);
+        let extended = reader.bit()?;
+        let a = reader.bit()?;
+        let mut b = None;
+        if extended {
+            let mut additions = reader.additions()?;
+            if additions.present() {
+                b = Some(Reader::new(&reader.open_type()?).unsigned(0, 255, false)?);
+            }
+            additions.skip_rest(&mut reader)?;
+        }
+        assert!(a);
+        assert_eq!(b, value);
+        assert!(reader.bit()?);
+    }
     Ok(())
 }
 ```
 
-## Accept what other encoders write
+## Choose a decoder
 
-A writer gives a value its one encoding. A reader also reads a complete
-value in another form, as a peer's encoder may write it. A reader made with
-`Reader::noting` records each such form as a `Fault`, with its clause and
-the bit where it is.
+These functions expect one complete value. A field reader alone cannot tell whether more fields follow.
 
-| `Fault` | What is read | X.691 |
-|---------|--------------|-------|
-| `LengthInTwoOctets` | A length of 127 or less in two octets | 11.9.3.6 |
-| `SmallFragment` | A fragment before another that is not the largest | 11.9.3.8.1 |
-| `SmallNumberAsLarge` | A normally small number (≤ 63) in the long form | 11.6.1 |
-| `SmallLengthAsLarge` | The length of a bitmap of extension additions (≤ 64) in the long form | 11.9.3.4 |
-| `NoAddition` | An extension bit set, and no extension addition present | 19.1 |
-| `EmptyOpenType` | An extension addition that is skipped, of no octet | 11.1.4 |
-| `LongNumber` | A whole number with octets that only extend it, up to the octets that a number of 64 bits may have | 11.3.6, 11.4.6 |
-| `Padding` | Padding bits that are not zero | 11.1.4 |
-| `TrailingOctets` | Octets after a complete encoding; the value is the one before them | 11.1.4 |
-| `RootAsExtension` | A value or a size of the extension root after the extension bit set | 13.1, 16.6, 17.3, 30.4 |
-| `LongArc` | An arc of an object identifier with a leading octet 0x80, which adds no bits | X.690 8.19.2 |
+| Input | `decode` | `decode_with_faults` | `decode_strict` |
+|---|---|---|---|
+| Extra octets after the value | Ignores them | Reports `TrailingOctets` | Returns an error |
+| Extension bit set with no additions in the bitmap | Skips the bitmap | Reports `NoAddition` | Returns an error |
+| Input ends within the value | Returns an error | Returns an error | Returns an error |
+
+`decode_with_faults` returns the value and the first four faults. `Faults::count` includes any further faults.
+Use `Reader::noting` and `finish` to check a value field by field.
 
 ```rust
-use oxirush_aper::{Octets, decode, decode_strict, decode_with_faults};
+use oxirush_aper::{Error, Fault, Octets, decode, decode_strict, decode_with_faults};
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // An OCTET STRING of one octet, whose length is in two octets
-    let octets = [0x80, 0x01, 0xaa];
-    assert_eq!(decode::<Octets>(&octets)?.as_ref(), [0xaa]);
+let input = [0x01, 0xca, 0xfe, 0x00];
+assert_eq!(decode::<Octets>(&input)?, [0xca]);
+let (value, faults) = decode_with_faults::<Octets>(&input)?;
+assert_eq!(value, [0xca]);
+assert_eq!(faults.count(), 1);
+assert_eq!((faults[0].fault, faults[0].bit), (Fault::TrailingOctets, 16));
+assert!(decode_strict::<Octets>(&input).is_err());
 
-    // What a tool that tests the peer wants to know
-    let (_, faults) = decode_with_faults::<Octets>(&octets)?;
-    let fault = "at bit 0, a length of 127 or less is in two octets (X.691 §11.9.3.6)";
-    assert_eq!(faults[0].to_string(), fault);
-
-    // And a receiver that takes the one encoding alone
-    let error = decode_strict::<Octets>(&octets).unwrap_err();
-    let refused = format!("these octets do not decode as OCTET STRING: {fault}");
-    assert_eq!(error.to_string(), refused);
-    Ok(())
-}
+// A length of two with only one octet of data
+let truncated = [0x02, 0xca];
+assert!(decode::<Octets>(&truncated).is_err());
+assert!(decode_with_faults::<Octets>(&truncated).is_err());
+assert!(decode_strict::<Octets>(&truncated).is_err());
+# Ok::<(), Error>(())
 ```
 
-`decode` and a reader of `Reader::new` note nothing, and `Reader::faults`
-has what a noting reader noted. Every reader refuses:
+`decode_strict` checks the wire encoding. `encode_strict` rejects values outside the current root of an extensible constraint.
+An unknown ENUMERATED or CHOICE addition sets `Error::is_of_later_version()`.
+`ErrorKind::Limit` means the decoder cannot represent the value.
 
-- an extension bit with no addition present;
-- a number of no octet;
-- a number, size or index outside its constraint;
-- octets after a complete encoding;
-- any other encoding that announces something that is not there.
+## Read and check an NGAP or S1AP PDU
+
+Decoding the outer protocol data unit (PDU) leaves the message in an open type.
+Bound the input size before decoding. Keep the original bytes separately if you need an exact capture.
+
+| Task | Method |
+|---|---|
+| Route a PDU | Read `direction` and `procedure_code` |
+| Read an IE | `ie::<T>()` reads the first occurrence. Iterate `ies::<T>()` to see repeats and later failures |
+| Check message headers | `check_structure()` compares the procedure and IE headers with the specification |
+| Validate known values | `check()` also reads list items and assigned extensions. Check contained transfers separately |
+| Change an IE | `put_ie::<T>()` replaces the first occurrence or inserts an allowed IE in specification order |
+
+`check()` returns an empty list when it finds no deviations. Use `Deviation::inner()` to inspect a nested problem.
+Keep the outer deviation for the list or extension path. Handle `Err` separately if the container cannot be read or the decoder reaches a limit.
+
+Use `check::answer` for a candidate cause and the decision to stop processing.
+The receiver must still check the direction and procedure before sending a response. Never answer ERROR INDICATION with another ERROR INDICATION.
+
+`Debug` shows the length of `Octets`. Treat the raw bytes, explicitly decoded fields and inspection trees as sensitive.
 
 ## Limits
 
-- It has no unaligned variant.
-- It has no `REAL`, time types, `SET` or `SET OF`, `BMPString`,
-  `UniversalString` or `NumericString`, and no permitted alphabet
-  constraint.
-- `DEFAULT` members and extension addition groups have no method of their
-  own: the caller writes the bits of the preamble.
-- An `INTEGER` beyond 64 bits is a decoding error.
-- It does not parse ASN.1: the bindings of oxirush-ngap and oxirush-s1ap are
-  generated ahead of time ([CONTRIBUTING.md](CONTRIBUTING.md)).
+- The crate supports aligned PER only.
+- It does not implement `REAL`, time types, `SET`, `SET OF`, `BMPString`, `UniversalString` or `NumericString`.
+- Check permitted alphabet constraints (`FROM`) in the caller.
+- Write the preamble bits for `DEFAULT` members and extension addition groups yourself.
+- Integers must fit in `u64` or `i64`. Each OBJECT IDENTIFIER arc must fit in `u32`.
+- The library reads encoded values. The [binding generator](CONTRIBUTING.md) is a separate development tool.
 
 ## Performance
 
-Five values of NGAP, written by hand as the generated bindings of
-oxirush-ngap write them, against the derive of
-[rasn](https://crates.io/crates/rasn) 0.30 on the same type. Both read and
-write the same octets.
-
-| Value (octets) | Decoding | rasn 0.30 | Encoding | rasn 0.30 |
-|---|---|---|---|---|
-| AMF-UE-NGAP-ID (2) | 11 ns | 5.4× slower | 36 ns | 3.5× slower |
-| NAS-PDU (61) | 10 ns | 10× slower | 37 ns | 5.4× slower |
-| AMFName (18) | 45 ns | 8.2× slower | 51 ns | 7.7× slower |
-| GUAMI (7) | 34 ns | 13× slower | 36 ns | 8.2× slower |
-| UserLocationInformationNR (19) | 51 ns | 9.4× slower | 40 ns | 14× slower |
-
-Medians of ten rounds, the two crates in turns, on one core of an Intel Xeon
-E5-2680 v4 (a KVM guest, Linux 7.0, Rust 1.98.1), at c635f6b on
-2026-12-21. The rasn cells say how much slower rasn is than this crate; the
-medians differ by more than 10 % and the ten times do not overlap for any
-value. Decoding these values allocates nothing.
-[`benches/README.md`](benches/README.md) has the cycles, the instructions, the
-allocations, the method and the command.
+The [benchmarks](benches/README.md) compare five individual NGAP values with rasn 0.30.
+The measurements cover revision `c635f6b` and exclude message validation.
 
 ## Tests and fuzzing
 
@@ -388,29 +456,13 @@ allocations, the method and the command.
 cargo test --all-features
 ```
 
-Each example of this page checks what it gives with `assert_eq!`, and runs
-as a documentation test. The worked examples of X.691 Annex A are reproduced
-octet for octet, and each field is tested against its clause. Fuzz targets
-read fields that the octets choose, and decode, edit and build the PDUs of
-oxirush-ngap, oxirush-s1ap and TOY, the protocol of the tests.
+The tests reproduce the examples of X.691 Annex A, and check each kind of field against its
+clause. Fuzz targets decode, edit and build PDUs of oxirush-ngap and oxirush-s1ap.
 
-[CONTRIBUTING.md](CONTRIBUTING.md) has the generator, the fuzz targets and
-how to contribute. [SECURITY.md](SECURITY.md) says how to report a
-vulnerability.
-
-## The OxiRush family
-
-- [oxirush-utils](https://github.com/linouxis9/oxirush-utils): the 3GPP identities, the JSON tree with its paths, and the fields and tables that the codecs are laid out on.
-- [oxirush-aper](https://github.com/linouxis9/oxirush-aper): aligned PER, the runtime of the NGAP and S1AP codecs.
-- [oxirush-nas](https://github.com/linouxis9/oxirush-nas): the NAS messages of 5GS and EPS.
-- [oxirush-security](https://github.com/linouxis9/oxirush-security): NAS security, AKA and the derivation of keys.
-- [oxirush-ngap](https://github.com/linouxis9/oxirush-ngap): NGAP, between a gNB and an AMF.
-- [oxirush-s1ap](https://github.com/linouxis9/oxirush-s1ap): S1AP, between an eNB and an MME.
-- [oxirush-gtp-u](https://github.com/linouxis9/oxirush-gtp-u): GTP-U tunnels, with a user-plane test peer.
-- [oxirush-pfcp](https://github.com/linouxis9/oxirush-pfcp): PFCP, between the control plane and the user plane.
-- [oxirush-sctp](https://github.com/linouxis9/oxirush-sctp): SCTP sockets, which carry NGAP and S1AP.
+[CONTRIBUTING.md](CONTRIBUTING.md) describes the generator and the fuzz targets. To report a
+vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## License
 
 Copyright 2025-2026 Valentin D'Emmanuele. Licensed under the Apache License,
-Version 2.0: see [LICENSE](LICENSE).
+Version 2.0. See [LICENSE](LICENSE).
