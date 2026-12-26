@@ -15,26 +15,22 @@
    limitations under the License.
 */
 
-//! One operation of a codec on one PDU, as `compare/compare.py` runs it for each codec:
+//! Times one operation on an NGAP or S1AP PDU.
 //!
 //! ```text
 //! compare CODEC OPERATION ITERATIONS HEX
 //! ```
 //!
-//! `CODEC` is `ours`, the crate, or `rasn`, the rasn 0.30 bindings of `rasn/`.
-//! `OPERATION` is
+//! `CODEC` selects the protocol crate (`ours`) or its `rasn` bindings.
 //!
-//! - `envelope`: the PDU decoded, its message left as octets, as `decode` of
-//!   the crate reads it;
-//! - `decode`: the PDU decoded, its message and the value of each of its IEs, each of
-//!   the type of its identifier (a transfer stays its octets);
-//! - `encode`: the PDU written from the typed value of each of its IEs.
+//! - `envelope` reads only the outer PDU with the protocol crate.
+//! - `decode` decodes the PDU, message and each IE by its type.
+//!   Contained transfers remain octets. Decoded values are dropped.
+//! - `encode` writes a PDU from typed IE values.
 //!
-//! It runs the operation `ITERATIONS` times as a warm-up, then three times `ITERATIONS`
-//! times, and prints `{"ns": N, "allocations": A, "bytes": B}`: the time of a call in
-//! the fastest of the three, and the allocations and the octets allocated of a call, and
-//! `"held"`, the most memory that the program held, in KiB.
-//! oxirush-ngap and oxirush-s1ap take this file from oxirush-aper.
+//! Each run starts with a warm-up followed by three loops of `ITERATIONS` calls.
+//! The JSON result contains nanoseconds per call in the fastest loop,
+//! allocation count, requested bytes and peak memory in KiB.
 
 use benches::counting::{Counting, allocations};
 use benches::{Borrowed, Pdu, TheirMessage, TheirPdu, codec, our_pdu, their_message, their_pdu};

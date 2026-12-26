@@ -109,14 +109,11 @@ pub fn json(octets: &[u8]) {
     }
 }
 
-/// The functions that take a path, on the tree of a PDU: `select`, `set`, `insert`,
-/// `remove`, `open`, `check_path` and `enumerated_at`, with a path and a value of the
-/// octets. No path and no value makes one of them panic, and a tree that one of them
-/// changed is a PDU or an error.
+/// Applies a path operation to a PDU tree.
 ///
-/// The first octets say what is done: the function, a path of the tree to start from
-/// and where it is cut, then a length and that many octets to add to the path, and a
-/// length and that many octets of JSON for the value. The rest is the PDU.
+/// The input selects an operation, a tree path and a cut position. Two
+/// length-prefixed strings supply the path suffix and a JSON value.
+/// The rest of the input encodes the PDU.
 pub fn paths(octets: &[u8]) {
     let [function, pick, cut, ref rest @ ..] = *octets else {
         return;
@@ -176,17 +173,11 @@ fn counted(octets: &[u8]) -> Option<(&[u8], &[u8])> {
     rest.split_at_checked(usize::from(*length))
 }
 
-/// What `check` says of a PDU, against what the other ways of reading it say.
+/// Checks that structural and full validation agree on IE headers.
 ///
-/// `check_structure` says what `check` says, but for the values that it does not decode:
-/// no `UndecodableIe`, `OutsideRoot`, `NotCanonical`, `InList` or `InExtensions`. Each
-/// deviation tells its IE, its cause and the item of its Criticality Diagnostics, and the
-/// Criticality Diagnostics of all of them, for an ERROR INDICATION and for a response, are
-/// values that encode and decode as themselves.
-///
-/// A PDU of protocol IEs of which `check` finds nothing to say is written as X.691
-/// writes it, octet for octet: the codec of the type of its message writes the octets of
-/// its message.
+/// Full validation also decodes values and can reach a local decoder limit.
+/// For each deviation, exercise the diagnostic methods and round-trip the
+/// Criticality Diagnostics for an ERROR INDICATION and a procedure response.
 fn checked(pdu: &Borrowed<'_>) {
     let (deviations, structure) = match (pdu.check(), pdu.check_structure()) {
         (Ok(deviations), Ok(structure)) => (deviations, structure),
@@ -236,13 +227,11 @@ fn checked(pdu: &Borrowed<'_>) {
     }
 }
 
-/// The octets of a PDU, what `check` says of it and how the crate writes it again.
+/// Checks when re-encoding preserves the original bytes.
 ///
-/// A PDU that decodes encodes to the octets that it was decoded from, unless its reader
-/// notes a form that X.691 does not give around its message, and only then; the
-/// protocol IEs of its message, put back, are the octets of its message unless `check`
-/// finds such a form around their values, or does not know its procedure. What `check` says agrees with the other
-/// readings ([`checked`]).
+/// The outer PDU must round-trip exactly unless its reader reported an encoding fault.
+/// For known messages, also compare the IE envelopes when validation found no
+/// fault in those envelopes.
 pub fn exact(octets: &[u8]) {
     let Ok(pdu) = Borrowed::decode(octets) else {
         return;
@@ -318,13 +307,9 @@ const FIXTURES: [&str; 4] = [
     )),
 ];
 
-/// The largest tree, in values (the tree itself and every member and entry at any
-/// depth), that the pool-based targets work on. A target converts its PDU to a tree,
-/// lists its paths, reads the tree back, and does the same again for the PDU it wrote:
-/// five passes or more over the tree. In a fuzz build that takes seconds for a list of
-/// 65,535 entries, on every input that picks that PDU, while most inputs take
-/// milliseconds. The limit is twice 16,384, so the fixture lists of about 16,384
-/// entries, which are also encoded in fragments, are still used.
+/// Maximum number of values in a fixture tree, including nested members.
+///
+/// This bounds repeated traversals while retaining fixtures with fragmented lists.
 const MOST_VALUES: usize = 32_768;
 
 /// The number of values in a tree: the tree itself and every member and entry at any
@@ -537,14 +522,11 @@ fn entry_of(path: &str) -> Option<String> {
     Some(segments[..=last].join("/"))
 }
 
-/// A PDU of the fixtures, edited through its tree by the paths that `inspect::paths`
-/// lists, with values that trees of the fixtures have, values of the tree itself and
-/// values of the fuzzer, as a user edits one.
+/// Edits a fixture PDU at paths returned by `inspect::paths`.
 ///
-/// An edit that the tree or the PDU refuses is an error, never a panic, and a PDU that
-/// `from_tree` writes is one that the crate wrote ([`written_pdu`]). Only what was edited
-/// changes: where no edit took an IE of the message out or put one in, each IE that no
-/// path of an edit was under has the entry that it had in the tree.
+/// Values come from the input or the fixture trees. Check that accepted
+/// edits round-trip. When no IE is inserted or removed, also check that
+/// the untouched entries stay unchanged.
 pub fn edit(input: Edits) {
     let pool = &*POOL;
     let Some(pdu) = pool.pdu(input.base) else {
@@ -699,13 +681,9 @@ enum Change {
     Swap(u16, u16),
 }
 
-/// A PDU written from a tree, as `from_tree` writes one, whose IEs the fuzzer chooses
-/// among those of the fixtures, with their values deep in each IE, and adds, removes,
-/// repeats and puts in another order: the PDUs of every message, which a receiver
-/// checks, and not only octets that a decoder refuses at the header.
+/// Adds, removes, repeats and reorders IEs in a fixture tree.
 ///
-/// A tree that the message or a value refuses is an error, never a panic, and a PDU
-/// that `from_tree` writes is one that the crate wrote ([`written_pdu`]).
+/// Checks the round trip of each PDU accepted by `from_tree`.
 pub fn tree(input: Build) {
     let pool = &*POOL;
     let Some(pdu) = pool.pdu(input.base) else {
@@ -786,14 +764,10 @@ pub struct Transfer {
     octets: Vec<u8>,
 }
 
-/// A PDU of the fixtures whose transfer, or another value that holds values, is the
-/// fuzzer's octets: an OCTET STRING that contains a transfer, the open type of an IE, an
-/// entry of a list deep in an IE. The octets are read as the type of that place, and not
-/// only where the octets of a whole PDU around them decode.
+/// Replaces one nested value in a fixture with the input bytes.
 ///
-/// A place that takes no octets is an error, never a panic, and a PDU that `from_tree`
-/// writes with them is one that the crate wrote ([`written_pdu`]): what the octets are
-/// read as is written and read again as the same.
+/// A transfer, open type or list entry exercises its own decoder even when
+/// the same input would fail at the outer PDU header.
 pub fn transfer(input: Transfer) {
     let pool = &*POOL;
     let Some(pdu) = pool.pdu(input.base) else {
@@ -839,13 +813,10 @@ pub struct Jer {
     changes: Vec<(Vec<u16>, Leaf)>,
 }
 
-/// A view of a PDU as another implementation writes one: its procedure code, its
-/// direction, its criticality and each IE by its identifier, its criticality and its
-/// value, the values those of the tree of a PDU of the fixtures, with leaves that the
-/// fuzzer changes anywhere in it, the identifiers and the criticalities too.
+/// Changes the JSON Encoding Rules representation of a fixture.
 ///
-/// `tree_of_jer` takes any view without a panic, and a PDU that `from_tree` writes from
-/// the tree that it gives is one that the crate wrote ([`written_pdu`]).
+/// The input can change IE values, identifiers and criticalities.
+/// Check that a PDU built from the resulting tree round-trips.
 pub fn jer(input: Jer) {
     use codec::aper::protocol::Field;
     let pool = &*POOL;
@@ -899,12 +870,10 @@ pub struct Walk {
     octets: Vec<u8>,
 }
 
-/// The octets of an IE of any identifier, in the message of a PDU of the fixtures: its
-/// type reads them through the walker of the table of the types, which in a build with
-/// debug assertions, as a fuzz build, is checked to read as values the octets that the
-/// typed decoder reads. The tree of the PDU is the PDU again: the value of the IE that
-/// the walker read writes the same octets, and octets that it did not read stay as they
-/// are.
+/// Places an arbitrary IE value inside a fixture message.
+///
+/// Check the PDU round trip through its tree. With debug assertions enabled,
+/// the schema reader also compares its result with the typed decoder.
 pub fn walker(input: Walk) {
     let pool = &*POOL;
     let Some(pdu) = pool.pdu(input.base) else {
@@ -928,12 +897,13 @@ pub fn walker(input: Walk) {
     written_pdu(&written);
 }
 
-/// The tree of a message that the tables of the protocol make from the octets, which
-/// say each choice (`oxirush_aper::checks::generated`): the PDU that it writes encodes
-/// and decodes to the same PDU, whose tree is the tree, and the check of the PDU
-/// reports nothing. The same tree with other keys is a PDU that prints the same text. With
-/// `GENERATED_SEEDS`, a directory, the octets of each PDU are a file there, a seed of the
-/// targets that read octets: a run of `-runs=N` writes them.
+/// Builds a valid message from the protocol tables.
+///
+/// Check the PDU and tree round trips, validation and diagnostic output.
+/// Changing a synthetic key must leave the formatted PDU unchanged.
+///
+/// If `GENERATED_SEEDS` names a directory, write each distinct encoding
+/// there for use by other targets.
 pub fn generated(octets: &[u8]) {
     static SEEDS: LazyLock<Option<std::path::PathBuf>> =
         LazyLock::new(|| std::env::var_os("GENERATED_SEEDS").map(Into::into));

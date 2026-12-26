@@ -445,7 +445,8 @@ impl<'s, P: Protocol> __Walk<'s, P> {
 ///
 /// # Errors
 ///
-/// - `UndecodableIe`: a value does not decode. The iterator continues with the next one.
+/// - `UndecodableIe` if a value cannot be decoded. The iterator continues.
+/// - `Limit` if a value exceeds the decoder's range. The iterator continues.
 /// - `WrongMessage`: the private message, which has no protocol IEs.
 /// - `Decode`: the list of IEs cannot be read, for example because the octets end too
 ///   early. The iterator ends.
@@ -481,7 +482,8 @@ impl<'s, T: Ie> Iterator for Ies<'s, T> {
 ///
 /// - `UnexpectedIe`: an item of another IE has the criticality `reject`. The iterator
 ///   continues.
-/// - `UndecodableIe` for an item: the item does not decode. The iterator continues.
+/// - `UndecodableIe` if an item cannot be decoded. The iterator continues.
+/// - `Limit` if an item exceeds the decoder's range. The iterator continues.
 /// - `UndecodableIe` for the IE of the list: the octets are not a list. The iterator
 ///   ends.
 /// - `WrongMessage`: the private message, which has no protocol IEs.

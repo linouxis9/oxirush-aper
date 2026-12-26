@@ -1,22 +1,21 @@
 # Benchmarks of oxirush-aper
 
-A package of its own, which the published crate does not have. It fetches
-[rasn](https://crates.io/crates/rasn) 0.30 and compares the two crates on
-five values of NGAP (TS 38.413 clause 9.4), each with the same type in both:
-written by hand as the generated bindings of oxirush-ngap write it, and
-derived for rasn. Both read and write the same octets. The
-[README](../README.md#performance) sums the comparison up, and `fields`
-times with criterion the fields that a message of NGAP or S1AP is made of.
-From the root of the repository:
+We measured five NGAP values using oxirush-aper and [rasn](https://crates.io/crates/rasn) 0.30.
+The benchmark uses handwritten APER implementations and rasn derives for matching ASN.1 types.
+Both codecs read and write the same bytes. This test excludes PDU validation and network traffic.
 
-```sh
-python3 benches/compare.py --core 3 --perf "sudo -n perf"
-cd benches && cargo bench --bench fields
-```
+## Results at `c635f6b`
 
-## The comparison with rasn
+We used core 3 on an Intel Xeon E5-2680 v4 (Broadwell, 2.4 GHz).
+The KVM guest ran Linux 7.0 and Rust 1.98.1 on NUMA node 0.
+The tables show medians of ten rounds on 2026-12-21.
 
-The time of one call, the median of ten rounds:
+Each round includes a warm-up and three timed loops per value, operation and codec.
+The program records the fastest loop. The largest variation was AMFName encoding with oxirush-aper, from 50 to 71 ns.
+
+The ratio compares medians. The program reports a ratio only if the ranges do not overlap and the medians differ by more than 10%.
+
+### Time per call
 
 | Value (octets) | Decoding | rasn 0.30 | rasn | Encoding | rasn 0.30 | rasn |
 |---|---|---|---|---|---|---|
@@ -26,7 +25,7 @@ The time of one call, the median of ten rounds:
 | GUAMI (7) | 34 ns | 444 ns | 13× slower | 36 ns | 299 ns | 8.2× slower |
 | UserLocationInformationNR (19) | 51 ns | 481 ns | 9.4× slower | 40 ns | 555 ns | 14× slower |
 
-What `perf stat` and the allocator count for one call, decoding:
+### Decoding one value
 
 | Value (octets) | Cycles | Instructions | Allocations | rasn: cycles | rasn: instructions | rasn: allocations | rasn, instructions |
 |---|---|---|---|---|---|---|---|
@@ -36,7 +35,7 @@ What `perf stat` and the allocator count for one call, decoding:
 | GUAMI (7) | 99 | 172 | 0 | 1,265 | 3,241 | 3 (4 octets) | 19× more |
 | UserLocationInformationNR (19) | 148 | 282 | 0 | 1,419 | 3,584 | 1 (5 octets) | 13× more |
 
-Encoding:
+### Encoding one value
 
 | Value (octets) | Cycles | Instructions | Allocations | rasn: cycles | rasn: instructions | rasn: allocations | rasn, instructions |
 |---|---|---|---|---|---|---|---|
@@ -46,15 +45,23 @@ Encoding:
 | GUAMI (7) | 108 | 231 | 1 (64 octets) | 856 | 2,373 | 1 (8 octets) | 10× more |
 | UserLocationInformationNR (19) | 115 | 285 | 1 (64 octets) | 1,598 | 4,003 | 3 (56 octets) | 14× more |
 
-## The method of the comparison
+## Run the measurements
 
-Each operation of the two crates ran once a round, for about 0.2 s, in turns,
-ten rounds: a time is the median of the ten. The ten times of a value spread by
-up to 39 % above their median (encoding AMFName with this crate, 50 to 71 ns),
-and two times are about the same when their medians are within 10 % or their
-ten times overlap; none is here. The cycles and the instructions, the median of
-the rounds, are those that `perf stat` counts for the calls alone: the
-difference between a run of twice the calls and one of the calls. A counting
-allocator counts the allocations. The figures were taken at c635f6b on core 3
-of an Intel Xeon E5-2680 v4 (Broadwell, 2.4 GHz; a KVM guest bound to NUMA
-node 0; Linux 7.0, Rust 1.98.1), on 2026-12-21.
+Run from the root of the repository on Linux. Choose an available core.
+Use `--perf ''` if hardware counters are unavailable.
+
+```sh
+python3 benches/compare.py --core 3 --rounds 10 --perf perf
+cargo bench --manifest-path benches/Cargo.toml --bench fields
+cargo bench --manifest-path benches/Cargo.toml --bench messages
+```
+
+The first command compares the codecs. It saves the rounds in `benches/target/results.json`,
+or in `$CARGO_TARGET_DIR/results.json` if set. The second runs the Criterion benchmarks for individual fields.
+
+The third command times reads, validation and edits on synthetic TOY release requests.
+It covers the 127/128, 16,383/16,384 and 65,535/65,536 octet boundaries.
+The edit cases include an extension addition and a late failure on a truncated addition.
+
+A counting allocator records requests and bytes. For cycles and instructions, the program subtracts two `perf stat` observations and divides by the additional calls.
+The JSON keeps the raw pairs. A missing or non-increasing pair makes that counter unavailable without discarding the timing.

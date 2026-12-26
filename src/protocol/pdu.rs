@@ -113,7 +113,8 @@ pub fn protocol_ies<'s, 'p: 's, X: Pdu<'p>>(
 /// # Errors
 ///
 /// - `WrongMessage`: a private message, which has no protocol IEs.
-/// - `Encode`: more than 65,535 IEs.
+/// - `Decode` when the original extension additions cannot be read.
+/// - `Encode` for more than 65,535 IEs.
 #[doc(hidden)]
 pub fn set_protocol_ies<'p, 'f, X: Pdu<'p>>(
     pdu: &mut X,
@@ -133,14 +134,16 @@ pub fn set_protocol_ies<'p, 'f, X: Pdu<'p>>(
     Ok(())
 }
 
-/// Changes the value of the IE `T` in the message of `pdu`, or adds the IE.
+/// Replaces the first occurrence of `T` or inserts a new IE.
+///
+/// Preserves the other IEs and any extension additions byte for byte.
+/// An existing IE keeps its position and criticality, even for an unknown procedure.
 ///
 /// # Errors
 ///
-/// - `Argument`: the message cannot have the IE and does not have it, or the procedure
-///   is unknown.
-/// - `Encode`: the value does not encode.
-/// - Those of [`protocol_ies`].
+/// - `Argument` if the IE is absent and the message has no assignment for it.
+/// - `Encode` if the value cannot be encoded or the list is full.
+/// - The errors of [`protocol_ies`].
 #[doc(hidden)]
 pub fn put_ie<'p, X: Pdu<'p>, T: Ie<Protocol = X::Protocol>>(
     pdu: &mut X,
@@ -245,39 +248,35 @@ pub fn holds_key<P: Protocol>(direction: Direction, code: u8) -> bool {
 /// | `ExtensionAdditions` | The message has additions of a later version after its IEs |
 /// | `UnknownProcedure` | The specification does not have the procedure in this direction |
 ///
-/// [`answer`](crate::check::answer) says what a receiver does with these deviations.
+/// [`answer`](crate::check::answer) selects a cause from the complete list.
+/// The receiver decides whether to reply.
 ///
-/// `check` decodes each IE that the message can have. If your program reads only some
-/// IEs, use [`check_structure`] instead.
+/// `check` decodes known IEs, including list items and assigned extension values.
+/// Use [`check_structure`] for the procedure and IE headers alone.
 ///
 /// # What is not checked
 ///
-/// - Conditional IEs. Their conditions are in the text of the specification.
-/// - The value of an extension.
-/// - Octets inside a value, such as a transfer. Use [`check_transfer`] for a transfer.
-/// - The IEs of a private message and of an unknown procedure.
+/// - Conditions for conditional IEs. These are in the text of the specification.
+/// - Payloads carried in octet strings. Use [`check_transfer`] for a contained transfer.
+/// - The IEs of a private message or an unknown procedure.
 ///
 /// # Errors
 ///
-/// `Decode`: the list of IEs cannot be read, for example because the octets end too
-/// early.
-/// `Limit`: a value exceeds the decoder's range or a container nests more than 32 levels deep.
+/// - `Decode` if the IE container cannot be read.
+/// - `Limit` if a value exceeds the decoder's range or containers nest more than 32 levels deep.
 pub fn check<'p, X: Pdu<'p>>(pdu: &X) -> Result<Vec<Deviation<X::Protocol>>, Error> {
     checked(pdu, true)
 }
 
-/// Compares a PDU with its specification, but does not decode the values of the IEs.
+/// Checks the procedure and IE headers without decoding the IE values.
 ///
-/// It returns the deviations of [`check`], without `UndecodableIe`, `OutsideRoot`,
-/// `NotCanonical`, `InList` and `InExtensions`.
-///
-/// Use it in a program that reads only some IEs. Decoding an IE checks its value, and
-/// [`Deviation::of`] converts the error to a deviation.
+/// This omits the `UndecodableIe`, `OutsideRoot`, `NotCanonical`, `InList`
+/// and `InExtensions` reports from [`check`].
+/// A well-formed header can still contain an invalid value.
 ///
 /// # Errors
 ///
-/// `Decode`: the list of IEs cannot be read, for example because the octets end too
-/// early.
+/// Returns `Decode` if the IE container cannot be read.
 pub fn check_structure<'p, X: Pdu<'p>>(pdu: &X) -> Result<Vec<Deviation<X::Protocol>>, Error> {
     checked(pdu, false)
 }
@@ -318,32 +317,29 @@ fn checked<'p, X: Pdu<'p>>(pdu: &X, values: bool) -> Result<Vec<Deviation<X::Pro
     Ok(found)
 }
 
-/// Compares a transfer with its specification, and returns the deviations.
+/// Checks the IEs of a contained transfer.
 ///
-/// A transfer is an octet string that contains IEs, such as
-/// `PDUSessionResourceSetupRequestTransfer` of NGAP. The deviations are those of
-/// [`check`], without the ones of a PDU and its procedure.
+/// Pass the contents of the transfer's octet string, such as a
+/// `PDUSessionResourceSetupRequestTransfer` in NGAP.
+/// The checks are those of [`check`], except for the outer PDU and procedure.
 ///
 /// # Errors
 ///
-/// `Decode`: the list of IEs cannot be read, for example because the octets end too
-/// early.
-/// `Limit`: a value exceeds the decoder's range or a container nests more than 32 levels deep.
+/// - `Decode` if the IE container cannot be read.
+/// - `Limit` if a value exceeds the decoder's range or containers nest more than 32 levels deep.
 pub fn check_transfer<'a, T: Transfer<'a>>(
     octets: &[u8],
 ) -> Result<Vec<Deviation<T::Protocol>>, Error> {
     transfer_checked::<T>(octets, true)
 }
 
-/// Compares a transfer with its specification, but does not decode the values of the
-/// IEs.
+/// Checks the IE headers in a transfer without decoding the IE values.
 ///
 /// See [`check_structure`].
 ///
 /// # Errors
 ///
-/// `Decode`: the list of IEs cannot be read, for example because the octets end too
-/// early.
+/// Returns `Decode` if the IE container cannot be read.
 pub fn check_transfer_structure<'a, T: Transfer<'a>>(
     octets: &[u8],
 ) -> Result<Vec<Deviation<T::Protocol>>, Error> {
@@ -676,17 +672,17 @@ macro_rules! __pdu {
         pair $pair:ident $choice:ident $both:ident($first_member:ident, $second_member:ident) $alone:ident
     ) => {
         impl<'a> crate::$bindings::$pdu<'a> {
-            /// Decodes a PDU from the octets of one SCTP message.
+            /// Decodes the outer PDU from one SCTP message.
             ///
-            /// The PDU borrows the message from `bytes`. Call `into_owned()` to keep the
-            /// PDU after `bytes`.
+            /// [`decode_value`](Self::decode_value) reads the message.
+            /// [`ie`](Self::ie) reads one IE. [`check`](Self::check) checks the known IEs.
             ///
-            /// The octets of the message are not decoded here. [`ie`](Self::ie),
-            /// [`decode_value`](Self::decode_value) and [`check`](Self::check) decode
-            /// them.
+            /// The PDU borrows contiguous message bytes and owns fragmented ones.
+            /// Call `into_owned()` before reusing the input buffer.
             ///
-            /// Octets after the PDU are ignored. The size of a PDU is not limited: limit
-            /// what you read from a peer.
+            /// Trailing bytes are ignored. Use
+            /// [`decode_with_faults`](oxirush_aper::decode_with_faults) to detect them.
+            /// Bound the input size before decoding.
             ///
             /// ```
             #[doc = concat!("use ", stringify!($name), "::{Direction, ErrorKind, ", stringify!($bindings), "::*};")]
@@ -710,7 +706,8 @@ macro_rules! __pdu {
             ///
             /// # Errors
             ///
-            /// `Decode`: `bytes` are not a PDU.
+            /// - `Decode` if `bytes` cannot be decoded as a PDU.
+            /// - `Limit` if an index exceeds the decoder's range.
             pub fn decode(bytes: &'a [u8]) -> Result<Self, $crate::Error> {
                 match $crate::protocol::__usual_pdu(bytes) {
                     Some((direction, code, criticality, value)) => {
@@ -866,7 +863,8 @@ macro_rules! __pdu {
             #[doc = concat!("let octets = hex::decode(\"", $release, "\").unwrap();")]
             #[doc = concat!("let mut pdu = ", stringify!($pdu), "::decode(&octets)?;")]
             ///
-            /// // Copy the IEs, and add one
+            /// // Deliberately add an IE outside this message's object set.
+            /// // The setter accepts raw fields. Use check() to validate them.
             /// let mut ies = pdu.protocol_ies()?.into_owned();
             /// ies.0.push(ie::TimeToWait::field(Criticality::Ignore, TimeToWait::v5s)?);
             /// pdu.set_protocol_ies(ies)?;
@@ -876,13 +874,14 @@ macro_rules! __pdu {
             #[doc = concat!("# Ok::<(), ", stringify!($name), "::Error>(())")]
             /// ```
             ///
-            /// The IEs are not checked. Extension additions after the IEs stay. After an
-            /// error, the PDU is unchanged.
+            /// Rewrites the IE headers and preserves readable extension additions.
+            /// The IEs are not checked. After an error, the PDU is unchanged.
             ///
             /// # Errors
             ///
-            /// - `WrongMessage`: the private message, which has no protocol IEs.
-            /// - `Encode`: more than 65,535 IEs.
+            /// - `WrongMessage` for a private message.
+            /// - `Decode` if the original extensions cannot be read.
+            /// - `Encode` for more than 65,535 IEs.
             pub fn set_protocol_ies(
                 &mut self,
                 protocol_ies: crate::$bindings::ProtocolIEContainer<'_>,
@@ -890,20 +889,21 @@ macro_rules! __pdu {
                 $crate::protocol::set_protocol_ies(self, &protocol_ies.0)
             }
 
-            /// Changes the value of the IE `T`, or adds the IE.
+            /// Replaces the first occurrence of `T` or inserts a new IE.
             ///
-            /// An IE that the message has keeps its criticality and its position. A new
-            /// IE gets the criticality and the position of the specification.
+            /// An existing IE keeps its position and criticality, even for an unknown procedure.
+            /// A new IE gets the assigned criticality and follows the last of its predecessors
+            /// in the object set.
             ///
+            /// Other IEs and extension additions stay byte-for-byte unchanged.
             /// After an error, the PDU is unchanged.
             ///
             /// # Errors
             ///
-            /// - `Argument`: the message cannot have this IE, and does not have it.
-            /// - `Encode`: the value does not encode.
-            /// - `WrongMessage`: the private message, which has no protocol IEs.
-            /// - `Decode`: the list of IEs cannot be read, for example because the
-            ///   octets end too early.
+            /// - `Argument` if the IE is absent and the message has no assignment for it.
+            /// - `Encode` if the value cannot be encoded or the list is full.
+            /// - `WrongMessage` for a private message.
+            /// - `Decode` if the IE list or its extension additions cannot be read.
             pub fn put_ie<'v, T: $crate::protocol::Ie<Protocol = crate::$protocol>>(
                 &mut self,
                 value: impl Into<T::Value<'v>>,
@@ -934,8 +934,8 @@ macro_rules! __pdu {
             ///
             /// # Errors
             ///
-            /// - `UndecodableIe`: a value does not decode. The iterator continues with
-            ///   the next one.
+            /// - `UndecodableIe` if a value cannot be decoded. The iterator continues.
+            /// - `Limit` if a value exceeds the decoder's range. The iterator continues.
             /// - `WrongMessage`: the private message, which has no protocol IEs.
             /// - `Decode`: the list of IEs cannot be read, for example because the
             ///   octets end too early. The iterator ends.
@@ -967,7 +967,8 @@ macro_rules! __pdu {
             ///
             /// # Errors
             ///
-            /// - `UndecodableIe`: the value does not decode.
+            /// - `UndecodableIe` if the value cannot be decoded.
+            /// - `Limit` if the value exceeds the decoder's range.
             /// - `WrongMessage`: the private message, which has no protocol IEs.
             /// - `Decode`: the list of IEs cannot be read, for example because the
             ///   octets end too early.
@@ -1021,18 +1022,14 @@ macro_rules! __pdu {
                 $crate::protocol::of_message(message, criticality)
             }
 
-            /// Compares this PDU with its specification, and returns the deviations.
+            /// Checks the procedure and the message's known IEs.
             ///
-            /// The list is empty if the PDU has no deviation. It covers the criticality
-            /// of the PDU, and the presence, the order, the criticality and the value of
-            /// each IE. [`protocol::check`](oxirush_aper::protocol::check) lists the
-            /// deviations and what is not checked.
+            /// Returns an empty list if no deviations were found. This includes
+            /// checks of list items and assigned extensions. Use
+            /// [`protocol::check`](oxirush_aper::protocol::check) for the scope of the checks.
             ///
-            /// [`answer`](oxirush_aper::check::answer) says what a receiver does with
-            /// these deviations.
-            ///
-            /// This decodes each IE that the message can have. If your program reads
-            /// only some IEs, use [`check_structure`](Self::check_structure) instead.
+            /// Pass all deviations to [`answer`](oxirush_aper::check::answer)
+            /// to choose a cause. Check the direction and procedure before replying.
             ///
             /// ```
             #[doc = concat!("use ", stringify!($name), "::{Deviation, ", stringify!($bindings), "::*};")]
@@ -1059,21 +1056,16 @@ macro_rules! __pdu {
             ///
             /// # Errors
             ///
-            /// `Decode`: the list of IEs cannot be read, for example because the octets
-            /// end too early.
+            /// - `Decode` if the IE container cannot be read.
+            /// - `Limit` if a value exceeds the decoder's range or containers nest more than 32 levels deep.
             pub fn check(&self) -> Result<alloc::vec::Vec<crate::Deviation>, $crate::Error> {
                 $crate::protocol::check(self)
             }
 
-            /// Compares this PDU with its specification, but does not decode the values
-            /// of the IEs.
+            /// Checks the procedure and IE headers without decoding the IE values.
             ///
-            /// It covers the criticality of the PDU, and the presence, the order and the
-            /// criticality of each IE.
-            ///
-            /// Use it in a program that reads only some IEs. Decoding an IE checks its
-            /// value, and [`Deviation::of`](oxirush_aper::check::Deviation::of) converts
-            /// the error to a deviation.
+            /// Checks presence, order and criticality. Use [`check`](Self::check)
+            /// to validate values, list items and assigned extensions.
             ///
             /// ```
             #[doc = concat!("use ", stringify!($name), "::", stringify!($bindings), "::*;")]
@@ -1104,7 +1096,9 @@ macro_rules! __pdu {
             ///
             /// `deviations` is the result of [`check`](Self::check). The IE has the
             /// procedure code, the direction and the criticality of this PDU, and up to
-            /// 256 IEs with errors.
+            /// 256 IEs with errors. Use
+            /// [`omitted_diagnostics_items`](oxirush_aper::check::omitted_diagnostics_items)
+            /// to count the remaining reportable items.
             ///
             /// ```
             #[doc = concat!("use ", stringify!($name), "::", stringify!($bindings), "::*;")]

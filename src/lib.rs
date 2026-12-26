@@ -254,8 +254,10 @@ impl Encode for bool {
 
 /// Decodes a value from its complete encoding.
 ///
-/// The value borrows octets and strings from the input. Octets after the value
-/// are ignored. Use [`decode_with_faults`] to detect them.
+/// Contiguous strings can borrow from the input. The reader assembles
+/// fragmented strings in owned storage.
+///
+/// Bytes after the value are ignored. Use [`decode_with_faults`] to detect them.
 ///
 /// ```
 /// use oxirush_aper::Octets;
@@ -284,11 +286,10 @@ pub fn decode<'a, T: Decode<'a>>(octets: &'a [u8]) -> Result<T, Error> {
 
 /// Decodes a value and reports what is wrong with its encoding.
 ///
-/// X.691 allows one encoding for each value of the types in this crate. Some
-/// encoders write others that are still readable, such as a length in two octets instead of one. This
-/// function returns those [`Faults`] with the value.
+/// Returns the value and up to four [`Faults`], such as a short length
+/// encoded in two octets. [`Faults::count`] includes faults beyond the first four.
 ///
-/// It does not look inside the octets of an open type. Decode them separately.
+/// Decode open types separately to check their contents.
 ///
 /// ```
 /// use oxirush_aper::{Fault, Octets, decode_with_faults};
@@ -369,12 +370,13 @@ pub fn encode<T: Encode>(value: &T) -> Result<Vec<u8>, Error> {
     Ok(octets)
 }
 
-/// Encodes a value and rejects values that only a later version of the type
-/// allows.
+/// Encodes a value using the current root constraints of its type.
 ///
-/// A constraint such as `INTEGER (0..255, ...)` can be extended by a later
-/// version, so [`encode`] accepts any number for it. This function accepts only
-/// 0 to 255.
+/// For `INTEGER (0..255, ...)`, [`encode`] also accepts extension values.
+/// This function accepts only 0 to 255. A UTF8String size counts characters.
+///
+/// Encode an IE value with this function before placing it in an open type.
+/// The writer does not inspect bytes inside an open type.
 ///
 /// # Errors
 ///

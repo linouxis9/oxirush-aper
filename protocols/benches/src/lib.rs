@@ -15,30 +15,23 @@
    limitations under the License.
 */
 
-//! What the benchmarks measure: the inputs, and the operations on each. The
-//! four programs of `benches/` share them:
+//! Inputs and operations shared by the NGAP and S1AP benchmarks.
 //!
-//! - `codec` times each operation with criterion, and profiles it with
-//!   pprof;
-//! - `allocations` counts the allocations of one call of each;
-//! - `heap` says where the allocations of an operation are made;
-//! - `scale` gives the time and the memory of each on a message of a
-//!   thousand IEs and more.
+//! - `codec` times operations with Criterion and profiles with pprof.
+//! - `allocations` counts allocations per call.
+//! - `heap` identifies allocation sites.
+//! - `scale` measures time and memory as the message size grows.
 //!
-//! The inputs are the messages of the fixtures of the crate,
-//! `tests/fixtures/messages.tsv`, as one input, and a few messages of the
-//! size that a network sends, each an input of its own.
-//!
-//! oxirush-ngap and oxirush-s1ap take this file from oxirush-aper. What
-//! depends on the protocol is in `src/protocol.rs` of the package of each:
-//! the type of a PDU, the messages that it writes, and the operations that
-//! take the type of a message.
+//! One input combines the messages of `tests/fixtures/messages.tsv`.
+//! Others measure individual messages. Each crate supplies protocol-specific types
+//! and operations in `src/protocol.rs`.
 
 pub mod counting;
 
-/// The operations that take the type of a message: its direction, its
-/// procedure, the criticality of its PDU and its type, then each of its IEs
-/// as the macros name it, with its criticality and the type of its value.
+/// Defines operations on a typed message.
+///
+/// The macro takes the PDU criticality and message type, followed by
+/// each IE's criticality, name and value type.
 // It is expanded in `protocol.rs`, whose names `types`, `extract_ies!`, `build!` and
 // `Pdu` it takes.
 macro_rules! typed {
@@ -126,9 +119,10 @@ pub fn our_pdu(pdu: &Pdu, message: codec::Octets<'static>) -> Pdu {
     pdu
 }
 
-/// A message of the rasn bindings: every message of the protocol but the private one is
-/// a SEQUENCE of its protocol IEs, with an extension marker, which decodes and encodes as
-/// this one, which both protocols have.
+/// Uses the shared message layout for rasn.
+///
+/// Each nonprivate message contains a SEQUENCE of protocol IEs
+/// with an extension marker.
 pub type TheirMessage = rasn_bindings::bindings::InitialUEMessage;
 
 /// The octets of the message of a rasn PDU.

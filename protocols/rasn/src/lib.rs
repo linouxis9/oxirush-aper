@@ -15,11 +15,9 @@
    limitations under the License.
 */
 
-//! The types of a protocol with the codec of another implementation of aligned PER,
-//! `rasn`, for the benchmarks of the protocol crates, which time the two codecs on the
-//! same PDUs: the generator of a crate writes these bindings from what rasn-compiler
-//! resolves of the ASN.1, beside those of the crate, with the same types by the same
-//! names.
+//! Protocol bindings for the rasn benchmarks.
+//!
+//! The generator uses the same ASN.1 modules and type names as the protocol crate.
 
 // The bindings of the protocol, which the generator of the crate writes in its
 // `rasn/src/`.
@@ -30,8 +28,7 @@ pub mod bindings {
 
 pub use rasn;
 
-/// The value of the type `T` that `octets` are the complete encoding of, in aligned PER:
-/// one value, whole. Octets after it are read and left, as the crate reads them.
+/// Decodes an aligned PER value and ignores any trailing octets.
 pub fn decode<T: rasn::Decode>(octets: &[u8]) -> Result<T, String> {
     if octets.is_empty() {
         return Err("there are no octets".into());
@@ -42,7 +39,7 @@ pub fn decode<T: rasn::Decode>(octets: &[u8]) -> Result<T, String> {
     }
 }
 
-/// The complete encoding of `value` in aligned PER.
+/// Encodes a value in aligned PER.
 pub fn encode<T: rasn::Encode>(value: &T) -> Result<Vec<u8>, String> {
     rasn::aper::encode(value).map_err(|error| error.to_string())
 }

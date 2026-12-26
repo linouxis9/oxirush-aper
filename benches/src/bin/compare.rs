@@ -15,20 +15,19 @@
    limitations under the License.
 */
 
-//! One operation of the crate or of rasn 0.30 on one value of NGAP, as
-//! `benches/compare.py` runs it:
+//! Times one operation on an NGAP value.
 //!
 //! ```text
 //! compare CODEC OPERATION VALUE ITERATIONS
 //! ```
 //!
-//! `CODEC` is `aper`, the crate with the types written as the generated bindings of
-//! oxirush-ngap write them, or `rasn`, the derive of rasn 0.30 on the same types of
-//! TS 38.413 clause 9.4. `OPERATION` is `decode` or `encode`, and `VALUE` one of those of
-//! [`VALUES`]. It runs the operation `ITERATIONS` times as a warm-up, then three times
-//! `ITERATIONS` times, and prints `{"ns": N, "allocations": A, "bytes": B}`: the time of a
-//! call in the fastest of the three, and the allocations and the octets of a call.
-//! `compare list` prints the values with their octets, which both read and write alike.
+//! - `CODEC` selects the handwritten `aper` implementation or the `rasn` derive.
+//! - `OPERATION` is `decode` or `encode`.
+//! - `compare list` prints the values and the bytes both codecs must reproduce.
+//!
+//! Each run starts with a warm-up followed by three loops of `ITERATIONS` calls.
+//! The JSON result contains nanoseconds per call in the fastest loop,
+//! allocation count and requested bytes.
 
 use oxirush_aper::{AsnType, Bits, Decode, Encode, Error, Octets, Reader, UNBOUNDED, Writer};
 use std::alloc::{GlobalAlloc, Layout, System};

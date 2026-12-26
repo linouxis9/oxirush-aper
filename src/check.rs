@@ -15,13 +15,13 @@
    limitations under the License.
 */
 
-//! Compares a PDU of an application protocol with its specification.
+//! Checks protocol data units (PDUs) against their object sets.
 //!
-//! `check()` of a PDU returns the deviations. Each protocol has its own type for them:
-//! `oxirush_ngap::Deviation` is `Deviation<oxirush_ngap::Ngap>`.
+//! A PDU's `check()` method returns a list of deviations.
+//! For example, `oxirush_ngap::Deviation` is `Deviation<oxirush_ngap::Ngap>`.
 //!
-//! [`answer`] says how a receiver answers a message with these deviations, and
-//! [`criticality_diagnostics`] builds the IE that the answer has.
+//! [`answer`] selects a candidate protocol cause. The receiver decides whether
+//! to reply. [`criticality_diagnostics`] builds the diagnostic information element (IE).
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -29,9 +29,9 @@ use core::fmt;
 
 use crate::{Criticality, Direction, Error, ErrorKind, Fault, Presence};
 
-/// The types and the names of a protocol that its deviations need.
+/// Supplies the protocol's error and cause types, diagnostic items and IE names.
 ///
-/// The generated code of a protocol crate implements it.
+/// Each generated protocol crate implements this trait.
 pub trait Diagnostics {
     /// The `TypeOfError` of the protocol.
     type TypeOfError;
@@ -81,14 +81,13 @@ pub enum ProtocolCause {
     AbstractSyntaxErrorFalselyConstructedMessage,
 }
 
-/// A difference between a PDU and its specification. `check()` of a PDU returns a list
-/// of them.
+/// A difference between a PDU and its specification.
 ///
-/// `Display` describes a deviation in one sentence. A position is the index of an IE in
-/// the message, from 0. The name of an IE is the one of the ASN.1, without `id-`.
+/// Positions start at zero. IE names omit the ASN.1 `id-` prefix.
+/// To classify a nested problem, use [`inner`](Self::inner).
+/// Format the original deviation to include the path.
 ///
-/// To answer a message with deviations, pass all of them to [`answer`]. The methods of
-/// this type say what a receiver does for one deviation.
+/// Pass all deviations to [`answer`] to select a cause for the message.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Deviation<P: Diagnostics> {
@@ -272,8 +271,9 @@ impl<P: Diagnostics> Deviation<P> {
     /// For a missing IE, this is the criticality of the specification. Otherwise, it is
     /// the one in the message.
     ///
-    /// Returns `None` if the deviation is not about one IE, and for an IE that is
-    /// repeated or out of order. A receiver rejects these whatever their criticality.
+    /// Returns `None` for repeated or misplaced IEs, encoding faults and
+    /// deviations without an IE. The criticality cannot change how the
+    /// receiver handles repeated or misplaced IEs.
     pub fn ie(&self) -> Option<(u16, Criticality)> {
         match self.inner() {
             Self::PduCriticality { .. } => None,
@@ -343,9 +343,8 @@ impl<P: Diagnostics> Deviation<P> {
     /// Returns `None` for the other deviations, and in the second row for the
     /// criticality `ignore`.
     ///
-    /// A cause does not mean that the receiver rejects the message:
-    /// [`rejects`](Self::rejects) and [`answer`] say that. A receiver never answers an
-    /// ERROR INDICATION (clause 10.5).
+    /// [`rejects`](Self::rejects) tells you whether to stop processing.
+    /// Use [`answer`] to select the cause for the whole message.
     pub fn cause(&self) -> Option<P::Cause> {
         self.protocol_cause().map(P::cause)
     }
@@ -406,10 +405,10 @@ impl<P: Diagnostics> Deviation<P> {
         }
     }
 
-    /// Creates the deviation from an error of a macro or a reader.
+    /// Converts an IE error from a macro or a reader into a deviation.
     ///
-    /// Returns `None` if the error is not about an IE that is missing, does not decode,
-    /// or does not belong to its list.
+    /// Handles missing, undecodable and unexpected IEs. Returns `None` for
+    /// other errors, including local decoder limits.
     pub fn of(error: &Error) -> Option<Self> {
         let ie = error.ie()?;
         let (id, criticality) = (ie.id, ie.criticality);
