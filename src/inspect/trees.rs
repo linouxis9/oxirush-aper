@@ -548,10 +548,7 @@ impl Trees<'_> {
             }
             return Err(refusal(
                 ErrorKind::UndecodableIe,
-                format!(
-                    "{part:?} is in no value here: the value is its octets, as it did not \
-                     decode or is written as it is sent"
-                ),
+                format!("{part:?} cannot be selected: the value is shown as octets"),
             ));
         }
         if let Shape::Ie(_) | Shape::Extension(..) = shape {
@@ -796,8 +793,8 @@ impl Trees<'_> {
                     return Err(refusal(
                         ErrorKind::Path,
                         format!(
-                            "the message has no {part}: insert {{\"{part}\": …}} at /{root}/- \
-                             to add it"
+                            "the message has no {part}: to add it, insert {{\"{part}\": …}} at \
+                             /{root}/-"
                         ),
                     ));
                 }
@@ -1019,7 +1016,7 @@ impl Trees<'_> {
             }
             _ => Err(fault(
                 ErrorKind::Path,
-                format!("{part:?} is not a member of this value, which has none"),
+                format!("this value has no members, found {part:?}"),
             )),
         }
     }

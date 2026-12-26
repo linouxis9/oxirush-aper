@@ -247,8 +247,7 @@ fn every_deviation_of_a_message_is_reported_in_the_order_of_the_message() -> Res
         said,
         [
             "the criticality of the PDU is reject, and that of its procedure is ignore",
-            "UE-Core-ID (IE 10), at position 1, comes after UE-RAN-ID (IE 11), which the \
-             object set of the message has after it",
+            "UE-Core-ID (IE 10), at position 1, must come before UE-RAN-ID (IE 11)",
             "the criticality of UE-Core-ID (IE 10), at position 1, is ignore, and the message \
              assigns it reject",
             "NodeName (IE 20), at position 2, is not an IE of the message",
@@ -323,13 +322,13 @@ fn an_encoding_that_is_not_the_canonical_one_is_read_and_reported() -> Result<()
     );
     assert_eq!(
         deviations[0].to_string(),
-        "the message is not written as its sender is to write it: at bit 48, a length of 127 \
+        "the message is not in the canonical form: at bit 48, a length of 127 \
          or less is in two octets (X.691 §11.9.3.6)"
     );
     assert_eq!(
         deviations[2].to_string(),
-        "the value of UE-Core-ID (IE 10), at position 0, is not written as its sender is to \
-         write it: at bit 8, a whole number is in more octets than it needs (X.691 §11.3.6, \
+        "the value of UE-Core-ID (IE 10), at position 0, is not in the canonical form: \
+         at bit 8, a whole number is in more octets than it needs (X.691 §11.3.6, \
          11.4.6)"
     );
     // A receiver answers nothing for them.

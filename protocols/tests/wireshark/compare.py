@@ -798,7 +798,7 @@ def explained(known, result, difference):
 
 
 RULES = [("the criticality of an IE or of the PDU", "criticality"), ("a mandatory IE missing", "mandatory"),
-         ("the order of the IEs", "comes after"), ("an IE repeated", "in the message already"),
+         ("the order of the IEs", "must come before"), ("an IE repeated", "in the message already"),
          ("an IE not of the message", "not an IE of the message"), ("a procedure not of the protocol", "no message of"),
          ("a value of a later version of its type", "later version")]
 

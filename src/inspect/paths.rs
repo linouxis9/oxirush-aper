@@ -285,7 +285,7 @@ impl Protocol {
         fault(
             ErrorKind::Path,
             match names.is_empty() {
-                true => format!("{part:?} is not a member of {of}, which has none"),
+                true => format!("{of} has no members, found {part:?}"),
                 false => format!(
                     "{part:?} is not a member of {of}, which has {}",
                     names.join(", ")
@@ -539,13 +539,10 @@ pub(super) fn refuse(
     match edit {
         Edit::Remove => {
             if alternative {
-                return refused(format!(
-                    "{name} is not taken out: a CHOICE has one alternative, set another in \
-                     its place"
-                ));
+                return refused(format!("{name} cannot be removed: set another alternative"));
             }
             if !optional {
-                return refused(format!("{name} is not taken out: its type always has it"));
+                return refused(format!("{name} cannot be removed: its type always has it"));
             }
             Ok(())
         }
@@ -816,7 +813,7 @@ impl Protocol {
                 return Err(Error::new(
                     ErrorKind::Value,
                     format!(
-                        "{} has no IE {name}: one that is sent in it says its \"criticality\"",
+                        "{} has no IE {name}: write its \"criticality\" to send it",
                         message.name
                     ),
                 ));

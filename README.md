@@ -332,10 +332,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // And a receiver that takes the one encoding alone
     let error = decode_strict::<Octets>(&octets).unwrap_err();
-    let refused = format!(
-        "these octets do not decode as OCTET STRING: {fault}: the value is read, \
-         and a sender by the clause writes it otherwise"
-    );
+    let refused = format!("these octets do not decode as OCTET STRING: {fault}");
     assert_eq!(error.to_string(), refused);
     Ok(())
 }

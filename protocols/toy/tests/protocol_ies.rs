@@ -407,8 +407,7 @@ fn a_transfer_is_checked_against_its_object_set() -> Result<(), Error> {
     assert_eq!(
         found,
         [
-            "Tunnel (IE 29), at position 1, comes after TransferKind (IE 31), which the object \
-             set of the message has after it",
+            "Tunnel (IE 29), at position 1, must come before TransferKind (IE 31)",
             "the criticality of Tunnel (IE 29), at position 1, is ignore, and the message \
              assigns it reject",
             "NodeName (IE 20), at position 2, is not an IE of the message",

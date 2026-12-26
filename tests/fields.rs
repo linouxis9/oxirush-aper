@@ -206,7 +206,7 @@ fn an_integer_with_an_extension_marker_has_a_bit_before_it() {
     let negative = Reader::new(&[0x80, 0x01, 0xff]).unsigned(0, 255, true);
     assert_eq!(
         negative.unwrap_err().to_string(),
-        "the octets do not decode: the number does not fit in 64 bits"
+        "the octets do not decode: -1 is negative"
     );
     let large = [0x80, 0x09, 0x01, 0, 0, 0, 0, 0, 0, 0, 0];
     assert!(Reader::new(&large).unsigned(0, 255, true).is_err());

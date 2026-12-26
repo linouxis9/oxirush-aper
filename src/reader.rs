@@ -535,6 +535,9 @@ impl<'a> Reader<'a> {
     fn unsigned_extension(&mut self, lower: u64, upper: u64) -> Result<u64, Error> {
         let start = self.extension();
         let number = self.whole_number(true)?;
+        if number < 0 {
+            return Err(Error::decode(alloc::format!("{number} is negative")));
+        }
         let number = u64::try_from(number).map_err(|_| Error::does_not_fit(64))?;
         self.note_root((lower..=upper).contains(&number), start);
         Ok(number)
@@ -652,7 +655,7 @@ impl<'a> Reader<'a> {
             }
             0xc1..=0xc4 => Ok((usize::from(first & 0x3f) * SIXTEEN_K, true)),
             _ => Err(Error::decode(
-                "a fragment has one to four times 16384 items",
+                "invalid length: expected a fragment of 1 to 4 times 16384 items",
             )),
         }
     }

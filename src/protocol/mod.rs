@@ -479,8 +479,7 @@ pub trait Container<'a>: Decode<'a> + Encode + AsnType + InProtocol {
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is no message of the protocol",
     label = "the type of a message is expected here",
-    note = "a message is the type of what a PDU holds, as `UEContextReleaseRequest`; an IE of a \
-            list of single containers is built without the name of a type"
+    note = "expected a message, such as `UEContextReleaseRequest`"
 )]
 pub trait Message<'a>: Container<'a> {
     /// The direction of the PDU that holds it.
@@ -561,8 +560,7 @@ pub trait Ie: Copy + core::fmt::Debug + 'static {
         let criticality = const {
             build::__assigned::<M>(
                 Self::ID,
-                "the object set of the message or of the transfer does not have this IE: \
-                 `field` writes it with a criticality",
+                "the message cannot have this IE: use `field` with a criticality",
             )
         };
         build::field::<Self::Protocol, _>(Self::ID, criticality, &value.into())

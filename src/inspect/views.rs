@@ -521,8 +521,8 @@ fn message_octets(
 /// protocol has written by its code, a criticality that the tables do not assign and the
 /// tree does not write, and an IE that is not written as its type.
 pub fn tree_parts(protocol: &'static Protocol, tree: &Value) -> Result<Parts, Error> {
-    const FORM: &str = "a tree is {\"message\": NAME, \"ies\": [{NAME: VALUE}, …]}, with \
-                        \"octets\" in the place of the IEs for a message as it is sent";
+    const FORM: &str = "a tree is {\"message\": NAME, \"ies\": [{NAME: VALUE}, …]}, or \
+                        \"octets\" instead of \"ies\"";
     let form = || Error::new(ErrorKind::Value, FORM);
     let written = tree.as_object().ok_or_else(form)?;
     const MEMBERS: [&str; 6] = [

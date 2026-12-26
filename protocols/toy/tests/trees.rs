@@ -69,7 +69,7 @@ fn the_name_of_an_ie_selects_its_value() {
     assert_eq!(checked("misspelled"), Err(refused.clone()));
     assert_eq!(checked("nas"), Ok(()));
     let deeper = checked("radioNetwork/deeper").unwrap_err().to_string();
-    assert!(deeper.contains("which has none"), "{deeper}");
+    assert!(deeper.contains("has no members, found"), "{deeper}");
     // An edit takes the same path: the value changes, and its criticality stays.
     set(&mut tree, &path("nas"), tree!("normal-release")).unwrap();
     let edited = tree!({"Cause": {"nas": "normal-release"}, "criticality": "reject"});
@@ -79,7 +79,8 @@ fn the_name_of_an_ie_selects_its_value() {
     let kept = remove(&mut tree, &path("nas")).unwrap_err();
     assert_eq!(kept.kind(), ErrorKind::Value);
     assert!(
-        kept.to_string().contains("a CHOICE has one alternative"),
+        kept.to_string()
+            .contains("cannot be removed: set another alternative"),
         "{kept}"
     );
     assert_eq!(tree, before);

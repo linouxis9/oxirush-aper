@@ -527,8 +527,8 @@ impl<P: Diagnostics> Deviation<P> {
                 after_name,
             } => write!(
                 formatter,
-                "{name} (IE {id}), at position {position}, comes after {after_name} (IE \
-                 {after}), which the object set of the message has after it"
+                "{name} (IE {id}), at position {position}, must come before {after_name} (IE \
+                 {after})"
             ),
             Self::IeCriticality {
                 id,
@@ -574,8 +574,8 @@ impl<P: Diagnostics> Deviation<P> {
                 bit,
             } => write!(
                 formatter,
-                "the value of {name} (IE {id}), at position {position}, is not written as \
-                 its sender is to write it: at bit {bit}, {fault}"
+                "the value of {name} (IE {id}), at position {position}, is not in the \
+                 canonical form: at bit {bit}, {fault}"
             ),
             Self::NotCanonical {
                 ie: None,
@@ -583,7 +583,7 @@ impl<P: Diagnostics> Deviation<P> {
                 bit,
             } => write!(
                 formatter,
-                "the message is not written as its sender is to write it: at bit {bit}, {fault}"
+                "the message is not in the canonical form: at bit {bit}, {fault}"
             ),
             Self::InList { list, ie, item } => {
                 write!(formatter, "in the {list}")?;

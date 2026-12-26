@@ -240,7 +240,7 @@ fn a_decoding_takes_them_and_a_strict_one_refuses_them() {
     assert_eq!(
         error.to_string(),
         "these octets do not decode as BOOLEAN: at bit 1, padding bits are not zero (X.691 \
-         §11.1.4): the value is read, and a sender by the clause writes it otherwise"
+         §11.1.4)"
     );
     // What does not decode is the same error in both.
     assert_eq!(decode_strict::<bool>(&[]), decode::<bool>(&[]));
@@ -367,7 +367,7 @@ fn a_complete_encoding_ends_with_its_value() {
             .unwrap_err()
             .to_string(),
         "these octets do not decode as OCTET STRING: at bit 16, octets follow the value \
-         (X.691 §11.1.4): the value is read, and a sender by the clause writes it otherwise"
+         (X.691 §11.1.4)"
     );
     // A reader notes them at its end, after the padding of the value's last octet.
     let mut reader = Reader::noting(&[0b1000_0001, 0x05]);

@@ -349,12 +349,7 @@ pub fn decode_strict<'a, T: Decode<'a>>(octets: &'a [u8]) -> Result<T, Error> {
     let (value, faults) = decode_with_faults(octets)?;
     match faults.first() {
         None => Ok(value),
-        Some(noted) => {
-            let why = alloc::format!(
-                "{noted}: the value is read, and a sender by the clause writes it otherwise"
-            );
-            Err(Error::decode(why).decoding(T::NAME))
-        }
+        Some(noted) => Err(Error::decode(alloc::format!("{noted}")).decoding(T::NAME)),
     }
 }
 

@@ -369,7 +369,7 @@ fn a_message_is_written_by_its_name_and_its_ies_by_theirs() {
         |message: &'static str, ie: &'static str| tree!({"message": message, "ies": [{ie: 1}]});
     assert!(refused(named("ReleaseRequst", "UE-Core-ID")).contains("is not a message"));
     assert!(refused(named("ReleaseRequest", "UE-ID")).contains("is not an IE"));
-    assert!(refused(named("ReleaseRequest", "NodeName")).contains("says its \"criticality\""));
+    assert!(refused(named("ReleaseRequest", "NodeName")).contains("write its \"criticality\""));
     assert!(refused(tree!({"message": "Notification", "ies": [{}]})).contains("one IE"));
     assert!(refused(tree!({"message": "Notification", "ie": []})).contains("is no member"));
 }
@@ -437,7 +437,7 @@ fn a_message_is_shown_and_written_by_name_to_any_depth() {
     let error = written(&unexpected).unwrap_err().to_string();
     assert_eq!(
         error,
-        "SetupTransfer has no IE Cause: one that is sent in it says its \"criticality\""
+        "SetupTransfer has no IE Cause: write its \"criticality\" to send it"
     );
     let mut extended = request.clone();
     let index = tree!({"ExtensionIndex": 2, "criticality": "ignore"});
@@ -565,7 +565,7 @@ fn the_ies_of_a_transfer_go_by_name_in_its_place() {
         ),
         (
             "/toy/Areas/0/tAC/valeu".to_string(),
-            "\"valeu\" is not a member of this value, which has none",
+            "this value has no members, found \"valeu\"",
         ),
     ] {
         for error in [
@@ -664,7 +664,7 @@ fn octets_that_carry_a_type_are_written_and_selected_by_that_type() {
         [tree!({"octets": "ff"})]
     );
     let error = inspect::select(&tree, &node).unwrap_err().to_string();
-    assert!(error.contains("the value is its octets"), "{error}");
+    assert!(error.contains("the value is shown as octets"), "{error}");
     assert_eq!(TOYPDU::from_tree(&tree).unwrap(), other);
     // A path that goes through no such name opens nothing.
     let before = tree.clone();
@@ -1035,7 +1035,7 @@ fn a_path_that_names_nothing_is_refused_and_changes_nothing() {
         ),
         (
             "/toy/Cause/radioNetwork/deeper",
-            "\"deeper\" is not a member of this value, which has none",
+            "this value has no members, found \"deeper\"",
         ),
         (
             "/misspelled",
@@ -1053,7 +1053,7 @@ fn a_path_that_names_nothing_is_refused_and_changes_nothing() {
         ("/toy/NoSuchIE", "is not an IE of TOY"),
         (
             "/toy/NAS-PDU",
-            "insert {\"NAS-PDU\": …} at /toy/- to add it",
+            "to add it, insert {\"NAS-PDU\": …} at /toy/-",
         ),
         ("/toy/7", "the path selects nothing"),
     ] {
@@ -1232,12 +1232,12 @@ fn a_member_that_is_absent_selects_nothing_and_one_that_its_type_has_not_is_an_e
     let members = "is not a member of UEIDPair, which has uE-Core-ID, uE-RAN-ID, iE-Extensions";
     assert!(error.contains(members), "{error}");
     let error = select("/toy/Cause/nas/deeper").unwrap_err().to_string();
-    assert!(error.contains("which has none"), "{error}");
+    assert!(error.contains("has no members, found"), "{error}");
     // After `*`, a member is an error when no value can have it.
     assert_eq!(select("/toy/*/radioNetwork").unwrap(), [&cause]);
     assert_eq!(select("/toy/Cause/*").unwrap(), [&cause]);
     let error = select("/toy/*/misspelled").unwrap_err().to_string();
-    assert!(error.contains("is not a member of"), "{error}");
+    assert!(error.contains("has no members, found"), "{error}");
     // A list of values has no IEs to name.
     let setup = sent(&setup_request()).unwrap();
     let list = "/toy/TransferList";
@@ -1353,7 +1353,10 @@ fn an_edit_names_a_member_that_the_type_has_and_keeps_what_it_always_has() {
     let error = inspect::remove(&mut tree, "/toy/Cause/radioNetwork")
         .unwrap_err()
         .to_string();
-    assert!(error.contains("a CHOICE has one alternative"), "{error}");
+    assert!(
+        error.contains("cannot be removed: set another alternative"),
+        "{error}"
+    );
     assert_eq!(tree, before);
     // An alternative takes the place of the one that is there.
     inspect::set(&mut tree, "/toy/Cause/nas", tree!("normal-release")).unwrap();
@@ -1450,8 +1453,16 @@ fn a_path_is_checked_against_a_message_without_a_tree() {
             "is not a member of Cause, which has radioNetwork, nas, protocol, misc, \
              choice-Extensions at /toy/Cause/misspelled",
         ),
-        ("ReleaseRequest", "/toy/*/misspelled", "is not a member of"),
-        ("ReleaseRequest", "/toy/UE-RAN-ID/deeper", "which has none"),
+        (
+            "ReleaseRequest",
+            "/toy/*/misspelled",
+            "has no members, found",
+        ),
+        (
+            "ReleaseRequest",
+            "/toy/UE-RAN-ID/deeper",
+            "has no members, found",
+        ),
         (
             "ReleaseRequest",
             "/toy/UE-RAN-ID/*/deeper",
@@ -1822,7 +1833,7 @@ fn an_ie_of_an_extension_has_the_type_of_what_it_extends() {
             let refused = inspect::check_path("SetupRequest", &member)
                 .unwrap_err()
                 .to_string();
-            assert!(refused.contains("which has none"), "{refused}");
+            assert!(refused.contains("has no members, found"), "{refused}");
         }
     }
     // Where it extends nothing that gives it a type, it has none: it is sent as octets.
@@ -2194,7 +2205,7 @@ fn an_ie_that_a_value_holds_alone_is_added_by_a_set() {
     assert!(
         error
             .to_string()
-            .contains("\"length\" is not a member of this value"),
+            .contains("this value has no members, found \"length\""),
         "{error}"
     );
 }

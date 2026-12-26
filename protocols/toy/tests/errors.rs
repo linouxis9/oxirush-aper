@@ -764,8 +764,7 @@ mod inspect_errors {
         assert_eq!(error.kind(), ErrorKind::UndecodableIe);
         assert_eq!(
             error.to_string(),
-            "\"member\" is in no value here: the value is its octets, as it did not decode or is \
-             written as it is sent at /toy/@id=65000/member"
+            "\"member\" cannot be selected: the value is shown as octets at /toy/@id=65000/member"
         );
     }
 
