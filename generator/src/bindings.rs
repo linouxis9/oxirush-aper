@@ -140,6 +140,8 @@ struct Module {
 /// they are decoded from: those have a lifetime.
 pub struct Written {
     pub text: String,
+    /// Rust type names indexed by exact ASN.1 name.
+    pub types: BTreeMap<String, String>,
     /// The table of the types, which the walker of `oxirush_aper::inspect::schema` reads
     /// and writes trees with: `SCHEMA`, in the order of the names that ASN.1 gives them.
     pub schema: String,
@@ -197,6 +199,17 @@ pub(crate) fn bindings(
     let text = bindings.write(&modules)?;
     let schema = bindings.schema(&modules)?;
     let definitions = modules.iter().flat_map(|module| &module.entries);
+    let mut types = BTreeMap::new();
+    for entry in definitions.clone() {
+        if let Entry::Definition(definition) = entry {
+            let previous = types.insert(definition.asn.clone(), definition.name.clone());
+            ensure!(
+                previous.is_none(),
+                "duplicate ASN.1 type {}",
+                definition.asn
+            );
+        }
+    }
     let members = definitions.flat_map(|entry| match entry {
         Entry::Definition(definition) => match &definition.shape {
             Shape::Sequence(members) | Shape::Choice(members) | Shape::Enumerated(members) => {
@@ -209,6 +222,7 @@ pub(crate) fn bindings(
     let names = members.map(|member| member.asn.clone()).collect();
     Ok(Written {
         text,
+        types,
         schema,
         names,
         borrowing: bindings.borrowing,

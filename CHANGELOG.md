@@ -139,6 +139,7 @@ All notable changes to `oxirush-aper` are recorded here.
 
 ### Fixed
 
+- Use exact ASN.1 names for registry entries. Reject unresolved types and object sets.
 - Check the relative order of known extension IDs, even if both use Ignore.
 - Report a repeated extension ID with its first position.
 - Resolve an extension container by its type, including aliases and indented definitions.

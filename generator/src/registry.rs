@@ -61,7 +61,7 @@ struct List {
 pub struct Registry {
     /// The name of the protocol, as `NGAP`.
     protocol: String,
-    /// The module of the bindings, and their types by name without case or punctuation.
+    /// Rust names of the module and its types, indexed by exact ASN.1 name.
     module: String,
     types: BTreeMap<String, String>,
     /// The types of the bindings that borrow from the octets that they are decoded
@@ -107,16 +107,10 @@ impl Registry {
         protocol: &str,
         generated: &str,
         asn: &str,
+        types: BTreeMap<String, String>,
         borrowing: BTreeSet<String>,
         keys: BTreeSet<String>,
     ) -> Result<Self> {
-        let declaration = Regex::new(r"(?m)^    pub (?:struct|enum|type) ([A-Za-z][A-Za-z0-9_]*)")?;
-        let mut types = BTreeMap::new();
-        for c in declaration.captures_iter(generated) {
-            types
-                .entry(canonical(&c[1]))
-                .or_insert_with(|| c[1].to_string());
-        }
         let mut registry = Self {
             protocol: protocol.to_string(),
             module: protocol.to_ascii_lowercase(),
@@ -153,8 +147,7 @@ impl Registry {
             .collect();
         let mut transfers = Vec::new();
         for name in names {
-            let ty = self.resolve(name);
-            let ty = ty.ok_or_else(|| anyhow!("missing transfer {name}"))?;
+            let ty = self.resolve(name)?;
             let ies = message_ies(protocol, asn, name)?;
             ensure!(
                 ies.is_some(),
@@ -224,7 +217,7 @@ impl Registry {
         let mut found = Vec::new();
         for (name, lower, upper, set) in lists {
             let block = Regex::new(&format!(
-                r"(?ms)^[\t ]*{}\s+{protocol}-PROTOCOL-IES\s*::=\s*\{{(.*?)^[\t ]*\}}",
+                r"(?ms)^[\t ]*{}\s+{protocol}-PROTOCOL-IES\s*::=\s*\{{((?:[^{{}}]|\{{[^{{}}]*\}})*)\}}",
                 regex::escape(&set)
             ))?;
             let block = block.captures(asn);
@@ -236,9 +229,7 @@ impl Registry {
             };
             let item = ids.get(&object[1]).map(|(id, _)| *id);
             let item = item.ok_or_else(|| anyhow!("{name}: an item that is no IE"))?;
-            let Some(ty) = self.resolve(&name) else {
-                continue;
-            };
+            let ty = self.resolve(&name)?;
             // The macros do not reach an IE of an extension container, which has no name.
             let of_the_list =
                 |ie: &Ie| ie.marker.is_some() && alone(&ie.types).as_ref() == Some(&ty);
@@ -264,17 +255,27 @@ impl Registry {
         )?;
         let mut members: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         for c in contained.captures_iter(asn) {
-            if let Some(ty) = self.resolve(&c[2]) {
-                members.entry(c[1].to_string()).or_default().insert(ty);
-            }
+            let ty = self.resolve(&c[2])?;
+            members.entry(c[1].to_string()).or_default().insert(ty);
         }
         Ok(members)
     }
 
     /// The path in the crate of the generated type that ASN.1 names `name`.
-    pub(crate) fn resolve(&self, name: &str) -> Option<String> {
-        let ty = self.types.get(&canonical(name))?;
-        Some(format!("crate::{}::{ty}", self.module))
+    pub(crate) fn resolve(&self, name: &str) -> Result<String> {
+        let ty = self
+            .types
+            .get(name)
+            .ok_or_else(|| anyhow!("unknown ASN.1 type {name}"))?;
+        Ok(format!("crate::{}::{ty}", self.module))
+    }
+
+    fn object_type(&self, name: &str) -> Result<String> {
+        // An inline OCTET STRING has no generated type.
+        if name.split_whitespace().next() == Some("OCTET") {
+            return Ok("oxirush_aper::Octets<'a>".to_string());
+        }
+        self.resolve(name)
     }
 
     /// The path of a type as the list writes it: with its lifetime when the type
@@ -484,7 +485,11 @@ impl Registry {
         let mut procedures = BTreeMap::new();
         for c in constant.captures_iter(asn) {
             let code: u8 = c[2].parse()?;
-            codes.insert(c[1].to_string(), code);
+            ensure!(
+                codes.insert(c[1].to_string(), code).is_none(),
+                "duplicate procedure {}",
+                &c[1]
+            );
             let procedure = Procedure {
                 name: ident(&c[1]),
                 criticality: None,
@@ -495,25 +500,34 @@ impl Registry {
                 "procedure code {code} has two names"
             );
         }
+        // Procedure objects start with a lower-case letter. Object sets start with a capital.
         let block = Regex::new(&format!(
-            r"(?ms)^[\t ]*[A-Za-z][A-Za-z0-9-]*\s+{protocol}-ELEMENTARY-PROCEDURE\s+::=\s*\{{(.*?)^[\t ]*\}}"
+            r"(?ms)^[\t ]*[a-z][A-Za-z0-9-]*\s+{protocol}-ELEMENTARY-PROCEDURE\s+::=\s*\{{((?:[^{{}}]|\{{[^{{}}]*\}})*)\}}"
         ))?;
-        let reference = Regex::new(r"PROCEDURE CODE\s+(id-[A-Za-z][A-Za-z0-9-]*)")?;
+        let reference = Regex::new(r"PROCEDURE\s+CODE\s+(id-[A-Za-z][A-Za-z0-9-]*)")?;
         let criticality = Regex::new(r"\bCRITICALITY\s+(reject|ignore|notify)\b")?;
         for c in block.captures_iter(asn) {
-            let code = reference.captures(&c[1]).and_then(|c| codes.get(&c[1]));
-            let Some(procedure) = code.and_then(|code| procedures.get_mut(code)) else {
-                continue;
-            };
+            let code = reference
+                .captures(&c[1])
+                .ok_or_else(|| anyhow!("missing PROCEDURE CODE"))?;
+            let procedure = codes
+                .get(&code[1])
+                .and_then(|id| procedures.get_mut(id))
+                .ok_or_else(|| anyhow!("unknown procedure code {}", &code[1]))?;
+            ensure!(
+                procedure.criticality.is_none(),
+                "duplicate procedure code {}",
+                &code[1]
+            );
             let stated = criticality.captures(&c[1]);
             let stated = stated.ok_or_else(|| anyhow!("{} has no CRITICALITY", procedure.name))?;
             procedure.criticality = Some(stated[1].to_string());
             for ((label, _), message) in DIRECTIONS.iter().zip(&mut procedure.messages) {
                 // The label of an unsuccessful outcome ends with that of a successful one.
+                let label = label.replace(' ', r"\s+");
                 let name = Regex::new(&format!(r"\b{label}\s+([A-Za-z][A-Za-z0-9-]*)"))?;
                 if let Some(name) = name.captures(&c[1]) {
-                    let ty = self.resolve(&name[1]);
-                    let ty = ty.ok_or_else(|| anyhow!("missing message {}", &name[1]))?;
+                    let ty = self.resolve(&name[1])?;
                     *message = Some(Message {
                         name: name[1].to_string(),
                         ty,
@@ -521,6 +535,13 @@ impl Registry {
                     });
                 }
             }
+        }
+        for procedure in procedures.values() {
+            ensure!(
+                procedure.messages[0].is_some(),
+                "{} has no initiating message",
+                procedure.name
+            );
         }
         Ok(procedures)
     }
@@ -536,24 +557,18 @@ impl Registry {
         let mut ies: BTreeMap<u16, Ie> = BTreeMap::new();
         // The names of the macros: the identifier and the type that each one stands for.
         let mut names: BTreeMap<String, (u16, String)> = BTreeMap::new();
+        let mut objects = 0;
         for c in object.captures_iter(asn) {
-            let Some((id, protocol_ie)) = ids.get(&c[1]).copied() else {
-                continue;
-            };
-            if let Some(ty) = containing.captures(&c[3]).and_then(|c| self.resolve(&c[1])) {
-                ies.entry(id).or_default().contents.insert(ty);
-            }
-            // An inline OCTET STRING, such as the type of an IE that carries a message of
-            // the protocol or that contains a type, has no generated type.
-            let generated = !c[3].starts_with("OCTET");
-            let ty = match generated {
-                false => "oxirush_aper::Octets<'a>".to_string(),
-                true => match self.resolve(&c[3]) {
-                    Some(ty) => ty,
-                    None => continue,
-                },
-            };
+            objects += 1;
+            let (id, protocol_ie) = ids
+                .get(&c[1])
+                .copied()
+                .ok_or_else(|| anyhow!("unknown IE identifier {}", &c[1]))?;
             let ie = ies.entry(id).or_default();
+            if let Some(contained) = containing.captures(&c[3]) {
+                ie.contents.insert(self.resolve(&contained[1])?);
+            }
+            let ty = self.object_type(&c[3])?;
             if ie.name.is_empty() {
                 ie.name = c[1].trim_start_matches("id-").to_string();
             }
@@ -563,6 +578,11 @@ impl Registry {
                 names.entry(ident(&c[1])).or_insert((id, ty.clone()));
             }
         }
+        let starts = Regex::new(r"\{\s*ID\s+id-[A-Za-z][A-Za-z0-9-]*\s+CRITICALITY\b")?;
+        ensure!(
+            starts.find_iter(asn).count() == objects,
+            "unresolved object in {protocol}"
+        );
         // The type that an IE has where it extends each type.
         for Extension {
             constant,
@@ -573,12 +593,13 @@ impl Registry {
         {
             let id = ids.get(&constant).map(|(id, _)| id);
             let ie = id.and_then(|id| ies.get_mut(id));
-            if let (Some(ie), Some(extended), Some(ty)) =
-                (ie, self.resolve(&extended), self.resolve(&ty))
-            {
-                let extended = extended.rsplit("::").next().expect("a path").to_string();
-                ie.extends.entry(ty).or_default().insert(extended);
-            }
+            let ie = ie.ok_or_else(|| anyhow!("unknown extension {constant}"))?;
+            let extended = self.resolve(&extended)?;
+            let extended = extended.rsplit("::").next().expect("a path").to_string();
+            ie.extends
+                .entry(self.object_type(&ty)?)
+                .or_default()
+                .insert(extended);
         }
         // The criticalities of the IEs that a value holds alone, in a single container.
         for (name, criticalities) in single_containers(protocol, asn)? {
@@ -637,19 +658,19 @@ pub(crate) struct Extension {
 /// whose definition has it in its extension container.
 pub(crate) fn extensions(protocol: &str, asn: &str) -> Result<(BTreeSet<String>, Vec<Extension>)> {
     let set = Regex::new(&format!(
-        r"(?ms)^[\t ]*([A-Za-z][A-Za-z0-9-]*)\s+{protocol}-PROTOCOL-EXTENSION\s*::=\s*\{{(.*?)^[\t ]*\}}"
+        r"(?ms)^[\t ]*([A-Za-z][A-Za-z0-9-]*)\s+{protocol}-PROTOCOL-EXTENSION\s*::=\s*\{{((?:[^{{}}]|\{{[^{{}}]*\}})*)\}}"
     ))?;
     let object = Regex::new(
         r"\{\s*ID\s+(id-[A-Za-z][A-Za-z0-9-]*)\s+CRITICALITY\s+(reject|ignore|notify)\s+EXTENSION\s+(OCTET\s+STRING(?:\s*\(CONTAINING\s+[A-Za-z][A-Za-z0-9-]*\s*\))?|[A-Za-z][A-Za-z0-9-]*)\s+PRESENCE\s+(mandatory|optional|conditional)\b",
     )?;
-    let extended = users(
+    let mut extended = users(
         asn,
         r"ProtocolExtensionContainer\s*\{\s*\{\s*([A-Za-z][A-Za-z0-9-]*)\s*\}\s*\}",
     )?;
     let mut found = Vec::new();
     let mut types = BTreeSet::new();
     for set in set.captures_iter(asn) {
-        for extended in extended.get(&set[1]).into_iter().flatten() {
+        for extended in extended.remove(&set[1]).into_iter().flatten() {
             types.insert(extended.to_string());
             let mut objects = 0;
             for object in object.captures_iter(&set[2]) {
@@ -668,6 +689,9 @@ pub(crate) fn extensions(protocol: &str, asn: &str) -> Result<(BTreeSet<String>,
                 &set[1]
             );
         }
+    }
+    if let Some((set, users)) = extended.first_key_value() {
+        bail!("unknown extension set {set} in {}", users[0]);
     }
     Ok((types, found))
 }
@@ -730,10 +754,13 @@ pub(crate) fn extension_sets(protocol: &str, asn: &str) -> Result<BTreeMap<Strin
             .iter()
             .map(|(constant, criticality)| assigned(constant, criticality))
             .collect::<Result<_>>()?;
-        for ty in choices.get(set.as_str()).into_iter().flatten() {
+        for ty in choices.remove(set.as_str()).into_iter().flatten() {
             let other = sets.insert(ty.to_string(), objects.clone());
             ensure!(other.is_none(), "{ty}: more than one extension set");
         }
+    }
+    if let Some((set, _)) = choices.first_key_value() {
+        bail!("unknown single-container set {set}");
     }
     Ok(sets)
 }
@@ -761,7 +788,7 @@ fn single_sets(protocol: &str, asn: &str) -> Result<Vec<(String, Vec<(String, St
     let containers = container.captures_iter(asn).map(|c| c[1].to_string());
     let containers: BTreeSet<String> = containers.collect();
     let set = Regex::new(&format!(
-        r"(?ms)^[\t ]*([A-Za-z][A-Za-z0-9-]*)\s+{protocol}-PROTOCOL-IES\s*::=\s*\{{(.*?)^[\t ]*\}}"
+        r"(?ms)^[\t ]*([A-Za-z][A-Za-z0-9-]*)\s+{protocol}-PROTOCOL-IES\s*::=\s*\{{((?:[^{{}}]|\{{[^{{}}]*\}})*)\}}"
     ))?;
     let object = Regex::new(
         r"\{\s*ID\s+(id-[A-Za-z][A-Za-z0-9-]*)\s+CRITICALITY\s+(reject|ignore|notify)\b",
@@ -796,6 +823,10 @@ fn message_ies(
         r"(?m)^[\t ]*{name}\s*::=\s*SEQUENCE\s*\{{\s*protocolIEs\s+ProtocolIE-Container\s*\{{\s*\{{\s*([A-Za-z][A-Za-z0-9-]*)\s*\}}\s*\}}(\s*,\s*\.\.\.\s*\}})?"
     ))?;
     let Some(set) = container.captures(asn) else {
+        let private = Regex::new(&format!(
+            r"(?m)^[\t ]*{name}\s*::=\s*SEQUENCE\s*\{{\s*privateIEs\s+PrivateIE-Container\b"
+        ))?;
+        ensure!(private.is_match(asn), "{name} has no protocol IE container");
         return Ok(None);
     };
     // The crate reads the IEs of a PDU without the type of its message: a message is
@@ -805,7 +836,7 @@ fn message_ies(
         "{name} has more than a container of protocol IEs"
     );
     let block = Regex::new(&format!(
-        r"(?ms)^[\t ]*{}\s+{protocol}-PROTOCOL-IES\s*::=\s*\{{(.*?)^[\t ]*\}}",
+        r"(?ms)^[\t ]*{}\s+{protocol}-PROTOCOL-IES\s*::=\s*\{{((?:[^{{}}]|\{{[^{{}}]*\}})*)\}}",
         &set[1]
     ))?;
     let block = block.captures(asn);
@@ -827,4 +858,93 @@ fn message_ies(
         &set[1]
     );
     Ok(Some(ies))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GENERATED: &str = r#"
+pub mod toy {
+    #[rasn(enumerated)]
+    pub enum TriggeringMessage {
+        initiating_message = 0,
+    }
+    #[rasn(delegate, size("1..=65535"))]
+    pub struct ECGIList(pub SequenceOf<bool>);
+    #[rasn(delegate, size("1..=256"), identifier = "ECGI-List")]
+    pub struct ECGI_List(pub SequenceOf<bool>);
+}"#;
+
+    fn read(asn: &str) -> Result<Registry> {
+        let parsed =
+            crate::bindings::bindings(GENERATED, Default::default(), &[], BTreeMap::new())?;
+        Registry::read(
+            "TOY",
+            GENERATED,
+            asn,
+            parsed.types,
+            parsed.borrowing,
+            parsed.keys,
+        )
+    }
+
+    #[test]
+    fn exact_asn_names_distinguish_the_two_ecgi_lists() {
+        let asn = "id-Long ProtocolIE-ID ::= 1\nid-Short ProtocolIE-ID ::= 2\n\
+        Fields TOY-PROTOCOL-IES ::= {\n\
+        { ID id-Long CRITICALITY ignore TYPE ECGIList PRESENCE optional }|\n\
+        { ID id-Short CRITICALITY reject TYPE ECGI-List PRESENCE optional }\n}";
+        let registry = read(asn).unwrap();
+        assert_eq!(
+            alone(&registry.ies[&1].types).as_deref(),
+            Some("crate::toy::ECGIList")
+        );
+        assert_eq!(
+            alone(&registry.ies[&2].types).as_deref(),
+            Some("crate::toy::ECGI_List")
+        );
+    }
+
+    #[test]
+    fn a_set_of_procedures_is_not_a_procedure() {
+        let asn = "AllProcedures TOY-ELEMENTARY-PROCEDURE ::= { ... }";
+        assert!(read(asn).unwrap().procedures.is_empty());
+    }
+
+    #[test]
+    fn unresolved_object_references_stop_generation() {
+        for (asn, name) in [
+            (
+                "id-Long ProtocolIE-ID ::= 1\n{ ID id-Long CRITICALITY ignore TYPE UnknownValue PRESENCE optional }",
+                "UnknownValue",
+            ),
+            (
+                "{ ID id-Missing CRITICALITY ignore TYPE ECGIList PRESENCE optional }",
+                "id-Missing",
+            ),
+            (
+                "part OCTET STRING (CONTAINING NoSuchTransfer)",
+                "NoSuchTransfer",
+            ),
+            (
+                "request TOY-ELEMENTARY-PROCEDURE ::= {\nPROCEDURE CODE id-Absent\nCRITICALITY reject\n}",
+                "id-Absent",
+            ),
+        ] {
+            let error = read(asn)
+                .and_then(|registry| registry.contained(asn))
+                .unwrap_err();
+            assert!(error.to_string().contains(name), "{error}");
+        }
+    }
+
+    #[test]
+    fn indented_empty_and_unresolved_extension_sets_are_distinct() {
+        let asn = "   Owner ::= SEQUENCE {\n  iE-Extensions ProtocolExtensionContainer {{ TheSet }} OPTIONAL\n}";
+        let linked = format!("{asn}\n TheSet TOY-PROTOCOL-EXTENSION ::= {{ ... }}");
+        assert_eq!(extension_sets("TOY", &linked).unwrap()["Owner"], []);
+        let error = extension_sets("TOY", asn).unwrap_err();
+        assert!(error.to_string().contains("TheSet"), "{error}");
+    }
 }

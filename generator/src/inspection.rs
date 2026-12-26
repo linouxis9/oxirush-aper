@@ -97,8 +97,7 @@ pub fn generate(
     writeln!(out, "oxirush_aper::__carried! {{")?;
     for (ie, name) in carried {
         let id = id_of(ie)?;
-        let ty = registry.resolve(name);
-        let ty = ty.ok_or_else(|| anyhow!("{name} names no type"))?;
+        let ty = registry.resolve(name)?;
         writeln!(out, "    {id} {name:?} {ty};")?;
     }
     for (ie, other, name) in foreign {
@@ -110,18 +109,16 @@ pub fn generate(
     // order, with their criticality and their presence.
     let ids = crate::registry::identifiers(asn)?;
     let (extended, extensions) = crate::registry::extensions(protocol, asn)?;
-    let rust = |asn: &str| {
+    let rust = |asn: &str| -> Result<String> {
         let ty = registry.resolve(asn)?;
-        Some(ty.rsplit("::").next().expect("a path").to_string())
+        Ok(ty.rsplit("::").next().expect("a path").to_string())
     };
     let mut sets: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for ty in extended.iter().filter_map(|ty| rust(ty)) {
-        sets.entry(ty).or_default();
+    for ty in extended {
+        sets.entry(rust(&ty)?).or_default();
     }
     for extension in extensions {
-        let Some(extended) = rust(&extension.extended) else {
-            continue;
-        };
+        let extended = rust(&extension.extended)?;
         let (id, _) = (ids.get(&extension.constant))
             .ok_or_else(|| anyhow!("{} has no identifier", extension.constant))?;
         let object = format!("{id} {} {}", extension.criticality, extension.presence);

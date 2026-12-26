@@ -164,6 +164,7 @@ fn post_process(protocol: &Protocol, path: &Path, asn_files: &[PathBuf]) -> Resu
         name,
         &for_rasn,
         &asn,
+        bindings.types,
         bindings.borrowing.clone(),
         bindings.keys.clone(),
     )?;
@@ -390,7 +391,14 @@ mod tests {
     #[test]
     fn the_transfers_of_the_bindings_are_those_of_the_asn1() {
         let for_rasn = "pub enum TriggeringMessage { initiating_message = 0, }";
-        let registry = Registry::read("Toy", for_rasn, "", BTreeSet::new(), BTreeSet::new());
+        let registry = Registry::read(
+            "Toy",
+            for_rasn,
+            "",
+            BTreeMap::new(),
+            BTreeSet::new(),
+            BTreeSet::new(),
+        );
         let mut registry = registry.unwrap();
         let bindings = "pub struct Holder<'a> { pub protocol_ies: ProtocolIEContainer<'a>, }";
         let error = transfers(bindings, &registry).unwrap_err();
