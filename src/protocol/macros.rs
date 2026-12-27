@@ -255,7 +255,7 @@ macro_rules! __readers {
                  The items are decoded one by one, and the list is not allocated. The iterator \
                  is empty if there is no such list.\n\n\
                  An item of another IE is skipped, unless its criticality is `reject`. \
-                 [`Items`](oxirush_aper::protocol::Items) lists the errors."
+                 `oxirush_aper::protocol::Items` lists the errors."
             )]
             #[inline]
             pub fn items<L: $crate::protocol::List<Protocol = $protocol>>(
@@ -598,7 +598,7 @@ macro_rules! __lists {
                     "Returns an iterator over the items, which are the IE [`",
                     stringify!($item), "`](crate::ie::", stringify!($item), ").\n\n\
                      An item of another IE is skipped, unless its criticality is `reject`. \
-                     [`Items`](oxirush_aper::protocol::Items) lists the errors."
+                     `oxirush_aper::protocol::Items` lists the errors."
                 )]
                 pub fn items(
                     &self,

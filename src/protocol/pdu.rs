@@ -681,7 +681,7 @@ macro_rules! __pdu {
             /// Call `into_owned()` before reusing the input buffer.
             ///
             /// Trailing bytes are ignored. Use
-            /// [`decode_with_faults`](oxirush_aper::decode_with_faults) to detect them.
+            /// `oxirush_aper::decode_with_faults` to detect them.
             /// Bound the input size before decoding.
             ///
             /// ```
@@ -985,7 +985,7 @@ macro_rules! __pdu {
             /// iterator is empty if the message does not have the list.
             ///
             /// An item of another IE is skipped, unless its criticality is `reject`.
-            /// [`Items`](oxirush_aper::protocol::Items) lists the errors.
+            /// `oxirush_aper::protocol::Items` lists the errors.
             #[inline]
             pub fn items<L: $crate::protocol::List<Protocol = crate::$protocol>>(
                 &self,
@@ -1026,9 +1026,9 @@ macro_rules! __pdu {
             ///
             /// Returns an empty list if no deviations were found. This includes
             /// checks of list items and assigned extensions. Use
-            /// [`protocol::check`](oxirush_aper::protocol::check) for the scope of the checks.
+            /// `oxirush_aper::protocol::check` for the scope of the checks.
             ///
-            /// Pass all deviations to [`answer`](oxirush_aper::check::answer)
+            /// Pass all deviations to `oxirush_aper::check::answer`
             /// to choose a cause. Check the direction and procedure before replying.
             ///
             /// ```
@@ -1097,7 +1097,7 @@ macro_rules! __pdu {
             /// `deviations` is the result of [`check`](Self::check). The IE has the
             /// procedure code, the direction and the criticality of this PDU, and up to
             /// 256 IEs with errors. Use
-            /// [`omitted_diagnostics_items`](oxirush_aper::check::omitted_diagnostics_items)
+            /// `oxirush_aper::check::omitted_diagnostics_items`
             /// to count the remaining reportable items.
             ///
             /// ```

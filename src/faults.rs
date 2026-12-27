@@ -22,9 +22,8 @@ use core::fmt;
 /// An error in an encoding that the reader could still read.
 ///
 /// X.691 allows one encoding for each value of the types in this crate. Some
-/// encoders write others. See
-/// [`decode_with_faults`](crate::decode_with_faults) and
-/// [`Reader::noting`](crate::Reader::noting).
+/// encoders write others. Use `oxirush_aper::decode_with_faults` or
+/// `oxirush_aper::Reader::noting` to detect them.
 ///
 /// ```
 /// use oxirush_aper::{Fault, Octets, Reader};
