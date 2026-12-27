@@ -43,6 +43,15 @@ const READABLE: &[(&str, &[&str])] = &[
 /// The readable form of the values of a type that ASN.1 names `asn`, when it is one of
 /// the well-known types: `Plmn`, `Digits`, `Address` or `Number`.
 pub(crate) fn well_known(asn: &str) -> Option<&'static str> {
+    // The paging indexes of TS 36.413 §§9.2.3.10, 46 and 47. Match
+    // these aliases exactly. TS 38.413 uses ExtendedUEIdentityIndexValue
+    // for a different type, and its UEIdentityIndexValue is a CHOICE.
+    if matches!(
+        asn,
+        "UEIdentityIndexValue" | "NB-IoT-UEIdentityIndexValue" | "Extended-UEIdentityIndexValue"
+    ) {
+        return Some("Number");
+    }
     let mut readable = READABLE.iter();
     let known =
         readable.find(|(_, types)| types.iter().any(|known| canonical(known) == canonical(asn)));

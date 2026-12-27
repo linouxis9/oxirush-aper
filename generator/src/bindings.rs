@@ -2435,6 +2435,33 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_s1ap_paging_indexes_use_the_width_of_their_bit_string() {
+        for (name, width) in [
+            ("UEIdentityIndexValue", 10),
+            ("NB-IoT-UEIdentityIndexValue", 12),
+            ("Extended-UEIdentityIndexValue", 14),
+        ] {
+            let asn = format!("{name} ::= BIT STRING (SIZE ({width}))");
+            let schema = written(&asn, &[]).unwrap().schema;
+            assert!(
+                schema.contains(&format!("form: Some(Form::Number({width}))")),
+                "{name}"
+            );
+        }
+        // TS 38.413 uses a CHOICE for the index and a different type
+        // without the hyphen for the extended index.
+        let ngap = written(
+            "UEIdentityIndexValue ::= CHOICE { indexLength10 BIT STRING (SIZE (10)) }
+             ExtendedUEIdentityIndexValue ::= BIT STRING (SIZE (16))",
+            &[],
+        )
+        .unwrap()
+        .schema;
+        assert!(ngap.contains("K::Choice {"));
+        assert!(!ngap.contains("Form::Number("));
+    }
+
     /// A well-known number that is a bit string has one size, which is its number of
     /// bits; one whose size varies is refused.
     #[test]
