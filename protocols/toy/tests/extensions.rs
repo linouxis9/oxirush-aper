@@ -181,11 +181,13 @@ fn an_extension_of_a_choice_is_compared_too() -> Result<(), Error> {
     assert_eq!(
         told(&deviations),
         [
+            "Cause (IE 15), at position 0, selects an unknown alternative (IE 999)",
             "in the extensions of Cause (IE 15), at position 0: IE 999, at position 0, is not an \
           IE of the extension set, nor of the protocol"
         ]
     );
-    assert!(deviations[0].rejects());
+    assert!(!deviations[0].rejects());
+    assert!(deviations[1].rejects());
     Ok(())
 }
 
@@ -213,8 +215,17 @@ fn an_extension_of_a_choice_is_found_by_its_type() -> Result<(), Error> {
             "in the extensions of {ty} (IE 47), at position 1: IE 999, at position 0, is not an \
              IE of the extension set, nor of the protocol"
         );
-        assert_eq!(told(&deviations), [expected]);
-        assert!(deviations[0].rejects());
+        // A Target with an unknown alternative is itself unknown. An
+        // alternative in its nested NodeID does not change the Target.
+        let mut wanted = Vec::new();
+        if ty == "Target" {
+            wanted.push(
+                "Target (IE 47), at position 1, selects an unknown alternative (IE 999)".to_owned(),
+            );
+        }
+        wanted.push(expected);
+        assert_eq!(told(&deviations), wanted);
+        assert!(deviations.iter().all(Deviation::rejects));
     }
     Ok(())
 }
@@ -403,5 +414,66 @@ fn the_generated_message_check_distinguishes_nested_extension_headers_from_value
     let where_ = difference(&tree!({"field": "left"}), &tree!({"field": "right"}));
     assert!(where_.starts_with("/field"));
     assert!(!where_.contains("left") && !where_.contains("right"));
+    Ok(())
+}
+
+/// The single container is the only selected alternative. Without it
+/// there is no reset scope to apply (TS 38.413 §10.3.2 and §10.3.4.2).
+#[test]
+fn an_unknown_reset_scope_has_its_own_criticality() -> Result<(), Error> {
+    use Criticality::{Ignore, Notify, Reject};
+    use oxirush_toy::aper::check::answer;
+    let cause = || Cause::misc(CauseMisc::unspecified);
+    for criticality in [Ignore, Notify, Reject] {
+        let scope = ResetType::choice_Extensions(single(UNKNOWN, criticality));
+        let pdu = build_toy!(ResetRequest, Cause(cause()), ResetType(scope))?;
+        let deviations = checked(&pdu)?;
+        assert_eq!(
+            answer(&deviations),
+            Some((CauseProtocol::abstract_syntax_error_reject, true))
+        );
+        let report = pdu.criticality_diagnostics(&deviations);
+        let items = report.ies_criticality_diagnostics.unwrap().0;
+        assert_eq!(items.len(), 1 + usize::from(criticality != Ignore));
+        assert!(
+            items
+                .iter()
+                .all(|item| item.type_of_error == TypeOfError::not_understood)
+        );
+        assert!(
+            items
+                .iter()
+                .any(|item| item.ie_id.0 == 44 && item.ie_criticality == Reject)
+        );
+        assert_eq!(
+            items
+                .iter()
+                .any(|item| item.ie_id.0 == UNKNOWN && item.ie_criticality == criticality),
+            criticality != Ignore
+        );
+    }
+
+    // The assigned criticality is reject. An unrecognized value is
+    // judged by the received criticality instead (TS 38.413 §10.3.1).
+    let scope = || ResetType::choice_Extensions(single(UNKNOWN, Ignore));
+    let ignored = build_toy!(ResetRequest, Cause(cause()), IGNORE ResetType(scope()))?;
+    let notified = build_toy!(ResetRequest, Cause(cause()), NOTIFY ResetType(scope()))?;
+    assert_eq!(answer(&ignored.check()?), None);
+    assert_eq!(
+        answer(&notified.check()?),
+        Some((
+            CauseProtocol::abstract_syntax_error_ignore_and_notify,
+            false
+        ))
+    );
+
+    // The absence of the entire IE has a different diagnostic.
+    let pdu = build_toy!(ResetRequest, Cause(cause()))?;
+    let deviations = pdu.check()?;
+    assert!(matches!(
+        deviations.as_slice(),
+        [Deviation::MissingIe { id: 44, .. }]
+    ));
+    assert_eq!(deviations[0].type_of_error(), Some(TypeOfError::missing));
     Ok(())
 }

@@ -157,6 +157,9 @@ pub fn octets(seed: u64, count: usize) -> Vec<u8> {
 pub fn of_an_extension<P: Diagnostics>(deviation: &Deviation<P>) -> bool {
     match deviation {
         Deviation::InList { item, .. } => of_an_extension(item),
+        // The generator also varies the identifier of the sole CHOICE
+        // alternative. Its unknown header prevents reading the parent.
+        Deviation::UnknownChoice { .. } => true,
         Deviation::InExtensions { extension, .. } => match extension.as_ref() {
             Deviation::UnexpectedIe { .. }
             | Deviation::RepeatedIe { .. }

@@ -242,6 +242,7 @@ pub fn holds_key<P: Protocol>(direction: Direction, code: u8) -> bool {
 /// | `MissingIe` | A mandatory IE is missing |
 /// | `UndecodableIe` | The value of the IE does not decode |
 /// | `OutsideRoot` | A later version of the type defines the value of the IE |
+/// | `UnknownChoice` | An unknown single container is the only selected alternative of the IE |
 /// | `NotCanonical` | X.691 requires another encoding of the value |
 /// | `InList` | An item of a list deviates, such as an E-RAB of S1AP |
 /// | `InExtensions` | An extension of a value deviates |
@@ -270,8 +271,8 @@ pub fn check<'p, X: Pdu<'p>>(pdu: &X) -> Result<Vec<Deviation<X::Protocol>>, Err
 
 /// Checks the procedure and IE headers without decoding the IE values.
 ///
-/// This omits the `UndecodableIe`, `OutsideRoot`, `NotCanonical`, `InList`
-/// and `InExtensions` reports from [`check`].
+/// This omits the `UndecodableIe`, `OutsideRoot`, `UnknownChoice`, `NotCanonical`,
+/// `InList` and `InExtensions` reports from [`check`].
 /// A well-formed header can still contain an invalid value.
 ///
 /// # Errors
@@ -476,10 +477,14 @@ fn value_checked<P: Protocol>(
                 fault: noted.fault,
                 bit: noted.bit,
             }));
-            let __Lists { held, gathered } = core::mem::take(lists);
+            let __Lists {
+                held,
+                gathered,
+                root,
+            } = core::mem::take(lists);
             for list in held {
                 let octets = list.gathered.map_or(octets, |index| &gathered[index]);
-                held_deviations(octets, list, (id, position), depth + 1, found)?;
+                held_deviations(octets, list, ie, root, depth + 1, found)?;
             }
         }
         Some(Err(error)) => {
@@ -498,10 +503,15 @@ fn value_checked<P: Protocol>(
 fn held_deviations<P: Protocol>(
     octets: &[u8],
     Held { of, at, count, .. }: Held,
-    ie: (u16, usize),
+    (id, criticality, position): (u16, Criticality, usize),
+    root: &str,
     depth: usize,
     found: &mut Vec<Deviation<P>>,
 ) -> Result<(), Error> {
+    let ie = (id, position);
+    // A CHOICE is one single container. A SEQUENCE extension container
+    // has a length determinant, even if it contains exactly one IE.
+    let direct = count == Some(1) && matches!(of, Of::Extended(owner, _) if owner == root);
     let (mut wrong, mut lists) = (Vec::new(), __Lists::default());
     // The first position of each known extension and the latest object in the set.
     let mut first: Vec<(usize, usize)> = Vec::new();
@@ -592,8 +602,16 @@ fn held_deviations<P: Protocol>(
             },
         )?;
     }
-    let (id, position) = ie;
     let ie = (id, super::name::<P>(id).unwrap_or_default(), position);
+    if direct && let [Deviation::UnexpectedIe { id: extension, .. }] = wrong.as_slice() {
+        found.push(Deviation::UnknownChoice {
+            id,
+            name: ie.1,
+            position,
+            criticality,
+            extension: *extension,
+        });
+    }
     found.extend(wrong.into_iter().map(|wrong| match of {
         Of::List(list) => Deviation::InList {
             list: list.list,
@@ -614,6 +632,8 @@ fn held_deviations<P: Protocol>(
 #[doc(hidden)]
 #[derive(Default)]
 pub struct __Lists {
+    // The declared type of this IE, distinct from any CHOICE inside it.
+    root: &'static str,
     pub(crate) held: Vec<Held>,
     // The octets of the extension additions in fragments that hold some of them.
     gathered: Vec<Vec<u8>>,
@@ -640,6 +660,7 @@ pub fn __deviating<'a, T: Decode<'a> + Encode>(
     octets: &'a [u8],
     lists: &'a mut __Lists,
 ) -> Result<(Option<Error>, Faults), Error> {
+    lists.root = T::NAME;
     let reader = Reader::noting_lists(octets, lists);
     let (value, faults, later) = crate::decode_noting::<T>(octets, reader)?;
     // A UTF8String can exceed its root without an extension bit.

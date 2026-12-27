@@ -109,6 +109,24 @@ pub enum Deviation<P: Diagnostics> {
         /// The criticality of the IE in the message.
         criticality: Criticality,
     },
+    /// The IE is a CHOICE. Its only selected alternative is a single
+    /// container whose identifier is not in this version of the object set.
+    ///
+    /// The receiver cannot interpret the enclosing IE even if it may
+    /// ignore the child. Apply the received criticality of each separately
+    /// (TS 38.413 §10.3.2 and §10.3.4.2).
+    UnknownChoice {
+        /// The identifier of the enclosing IE.
+        id: u16,
+        /// The name of the enclosing IE.
+        name: &'static str,
+        /// The position of the enclosing IE.
+        position: usize,
+        /// The received criticality of the enclosing IE.
+        criticality: Criticality,
+        /// The identifier of the unknown single-container IE.
+        extension: u16,
+    },
     /// An IE is there more than once.
     RepeatedIe {
         /// The identifier of the IE.
@@ -280,6 +298,9 @@ impl<P: Diagnostics> Deviation<P> {
             Self::UnexpectedIe {
                 id, criticality, ..
             }
+            | Self::UnknownChoice {
+                id, criticality, ..
+            }
             | Self::IeCriticality {
                 id, criticality, ..
             }
@@ -310,9 +331,10 @@ impl<P: Diagnostics> Deviation<P> {
     /// - `None` for all other deviations.
     pub fn type_of_error(&self) -> Option<P::TypeOfError> {
         match self.inner() {
-            Self::UnexpectedIe { .. } | Self::UndecodableIe { .. } | Self::OutsideRoot { .. } => {
-                Some(P::type_of_error(false))
-            }
+            Self::UnexpectedIe { .. }
+            | Self::UnknownChoice { .. }
+            | Self::UndecodableIe { .. }
+            | Self::OutsideRoot { .. } => Some(P::type_of_error(false)),
             Self::MissingIe { .. } => Some(P::type_of_error(true)),
             _ => None,
         }
@@ -366,6 +388,7 @@ impl<P: Diagnostics> Deviation<P> {
         match self.inner() {
             Self::UndecodableIe { .. } => Some(ProtocolCause::TransferSyntaxError),
             Self::UnexpectedIe { criticality, .. }
+            | Self::UnknownChoice { criticality, .. }
             | Self::MissingIe { criticality, .. }
             | Self::OutsideRoot { criticality, .. }
             | Self::UnknownProcedure { criticality, .. } => by_criticality(criticality),
@@ -459,6 +482,16 @@ impl<P: Diagnostics> Deviation<P> {
                 formatter,
                 "the criticality of the PDU is {criticality}, and that of its procedure \
                  is {assigned}"
+            ),
+            Self::UnknownChoice {
+                id,
+                name,
+                position,
+                extension,
+                ..
+            } => write!(
+                formatter,
+                "{name} (IE {id}), at position {position}, selects an unknown alternative (IE {extension})"
             ),
             Self::UnexpectedIe {
                 id, name, position, ..

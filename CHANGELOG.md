@@ -16,6 +16,10 @@ Regenerate the protocol bindings when updating the generator.
 
 ### Added
 
+- `check` reports `UnknownChoice` for an IE whose selected alternative is an
+  unknown single container. It uses the parent IE’s received criticality and
+  retains the diagnostic of the child. A nested extension does not promote
+  its criticality to the enclosing message.
 - `Reader` and `Writer` support lower-bounded integers with `unsigned_from` and `signed_from`.
   Use `signed_unbounded` for an unconstrained integer.
 - `Reader::choice_index` checks the open type of an unknown CHOICE addition.
