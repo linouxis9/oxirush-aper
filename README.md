@@ -56,7 +56,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Installation
 
-Version 0.5 is not released yet. Until then, take it from Git:
+When using oxirush-ngap or oxirush-s1ap, import `oxirush_ngap::aper` or
+`oxirush_s1ap::aper`. Each codec reexports its APER dependency. If you also
+depend on oxirush-aper directly, copy the exact `git` and `rev` from the codec’s
+Cargo.toml so both use the same types.
+
+For a standalone application, use the Git dependency below until version 0.5 is released.
 
 ```toml
 [dependencies]
