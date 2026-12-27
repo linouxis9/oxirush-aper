@@ -61,11 +61,12 @@ When using oxirush-ngap or oxirush-s1ap, import `oxirush_ngap::aper` or
 depend on oxirush-aper directly, copy the exact `git` and `rev` from the codec’s
 Cargo.toml so both use the same types.
 
-For a standalone application, use the Git dependency below until version 0.5 is released.
+The examples use the API in this checkout. Until version 0.5 is released,
+a standalone application next to the checkout can depend on it by path.
 
 ```toml
 [dependencies]
-oxirush-aper = { git = "https://github.com/linouxis9/oxirush-aper" }
+oxirush-aper = { path = "../oxirush-aper" }
 ```
 
 It needs Rust 1.88 or later. No feature is on by default:
