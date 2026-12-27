@@ -1152,10 +1152,15 @@ pub fn set<P: tree::AsPath + ?Sized>(
 /// # Errors
 ///
 /// A path that selects nothing, and a member that its type always has.
-pub fn remove(protocol: &'static Protocol, tree: &mut Value, path: &str) -> Result<(), Error> {
+pub fn remove<P: tree::AsPath + ?Sized>(
+    protocol: &'static Protocol,
+    tree: &mut Value,
+    path: &P,
+) -> Result<(), Error> {
+    let path = path.as_path().map_err(error)?;
     let trees = Trees::new(protocol);
-    let done = tree::remove_in(&trees, tree, path);
-    trees.joined(done, tree, path)
+    let done = tree::remove_in(&trees, tree, &*path);
+    trees.joined(done, tree, path.as_str())
 }
 
 /// Add `value` to a list of `tree`, the tree of a PDU of `protocol`: before each entry
@@ -1164,15 +1169,16 @@ pub fn remove(protocol: &'static Protocol, tree: &mut Value, path: &str) -> Resu
 /// # Errors
 ///
 /// A path that selects nothing, and one that ends at a member.
-pub fn insert(
+pub fn insert<P: tree::AsPath + ?Sized>(
     protocol: &'static Protocol,
     tree: &mut Value,
-    path: &str,
+    path: &P,
     value: Value,
 ) -> Result<(), Error> {
+    let path = path.as_path().map_err(error)?;
     let trees = Trees::new(protocol);
-    let done = tree::insert_in(&trees, tree, path, value);
-    trees.joined(done, tree, path)
+    let done = tree::insert_in(&trees, tree, &*path, value);
+    trees.joined(done, tree, path.as_str())
 }
 
 /// Decodes octets in the tree of a PDU as the type that `path` names after an IE.
@@ -1180,7 +1186,12 @@ pub fn insert(
 /// # Errors
 ///
 /// Those of [`select`]. The tree is then unchanged.
-pub fn open(protocol: &'static Protocol, tree: &mut Value, path: &str) -> Result<(), Error> {
+pub fn open<P: tree::AsPath + ?Sized>(
+    protocol: &'static Protocol,
+    tree: &mut Value,
+    path: &P,
+) -> Result<(), Error> {
+    let path = path.as_path().map_err(error)?;
     let opened = |raw: Value, name: &str, shape: Shape| {
         let opened = protocol.opened(raw.clone(), name);
         protocol.by_name(opened, shape).unwrap_or(raw)
@@ -1189,6 +1200,6 @@ pub fn open(protocol: &'static Protocol, tree: &mut Value, path: &str) -> Result
         opens: Some(&opened),
         ..Trees::new(protocol)
     };
-    let done = tree::open_in(&trees, tree, path);
-    trees.joined(done, tree, path)
+    let done = tree::open_in(&trees, tree, &*path);
+    trees.joined(done, tree, path.as_str())
 }

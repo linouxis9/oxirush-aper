@@ -2555,3 +2555,77 @@ fn what_is_nested_deeper_than_a_view_goes_is_its_octets() {
     assert_eq!(ie, &tree!({"Tunnel": {"octets": "40"}}), "{held:?}");
     assert_eq!(TOYPDU::from_tree(&tree).unwrap().encode(), pdu.encode());
 }
+
+/// Parsed paths select the same references and have the same editing
+/// semantics and diagnostics as their text.
+#[test]
+fn parsed_paths_share_the_tree_and_edit_like_their_text() {
+    use tree::Path;
+    let mut parsed = release_request().to_tree();
+    let mut text = parsed.clone();
+    let id = Path::new("/toy/UE-RAN-ID").unwrap();
+    let selected = inspect::select(&parsed, &id).unwrap();
+    assert!(std::ptr::eq(
+        selected[0],
+        inspect::select(&parsed, id.as_str()).unwrap()[0]
+    ));
+    inspect::set(&mut parsed, &id, tree!(42)).unwrap();
+    inspect::set(&mut text, id.as_str(), tree!(42)).unwrap();
+    assert_eq!(parsed, text);
+
+    let cause = Path::new("/toy/Cause").unwrap();
+    inspect::open(&mut parsed, &cause).unwrap();
+    inspect::open(&mut text, cause.as_str()).unwrap();
+    assert_eq!(parsed, text);
+
+    let end = Path::new("/toy/-").unwrap();
+    let name = tree!({"NodeName": "node-1", "criticality": "ignore"});
+    inspect::insert(&mut parsed, &end, name.clone()).unwrap();
+    inspect::insert(&mut text, end.as_str(), name).unwrap();
+    assert_eq!(parsed, text);
+    inspect::remove(&mut parsed, &id).unwrap();
+    inspect::remove(&mut text, id.as_str()).unwrap();
+    assert_eq!(parsed, text);
+
+    for path in [id, Path::new("/toy/unknown").unwrap()] {
+        let before = text.clone();
+        let error = inspect::remove(&mut text, path.as_str()).unwrap_err();
+        assert_eq!(inspect::remove(&mut parsed, &path), Err(error));
+        assert_eq!(parsed, before);
+        assert_eq!(text, before);
+    }
+}
+
+/// A generic tree reader sees the short form of the PDU, including
+/// repeated and unknown IEs in order. A value outlives its input tree.
+#[test]
+fn the_tree_trait_reads_and_writes_the_protocol_form_of_a_pdu() {
+    use tree::Tree;
+    let pdu: TOYPDU<'static> = {
+        let mut value = release_request().to_tree();
+        let raw = tree!({"60000": {"octets": "c0ffee"}, "criticality": "ignore"});
+        inspect::insert(&mut value, "/toy/Cause", raw).unwrap();
+        inspect::insert(&mut value, "/toy/-", tree!({"UE-RAN-ID": 8})).unwrap();
+        let read: TOYPDU<'_> = tree::from_value(&value).unwrap();
+        assert_eq!(read, TOYPDU::from_tree(&value).unwrap());
+        read
+    };
+    let wire = pdu.encode().unwrap();
+    let borrowed = TOYPDU::decode(&wire).unwrap();
+    assert_eq!(Tree::to_tree(&borrowed), pdu.to_tree());
+    for (bad, kind) in [
+        (tree!(42), tree::ErrorKind::Value),
+        (
+            tree!({"message": "NoMessage", "ies": []}),
+            tree::ErrorKind::NoSuchMember,
+        ),
+    ] {
+        let error = tree::from_value::<TOYPDU<'_>>(&bad).unwrap_err();
+        assert_eq!(error.kind(), kind);
+        assert_eq!(error.type_name(), Some("TOY-PDU"));
+        assert_eq!(
+            error.reason(),
+            TOYPDU::from_tree(&bad).unwrap_err().to_string()
+        );
+    }
+}

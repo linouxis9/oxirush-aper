@@ -116,6 +116,34 @@ macro_rules! __inspect {
         /// A tree: the JSON value of `oxirush-utils`.
         pub use $crate::json::Value;
 
+        // A PDU uses the protocol's message and IE names, including
+        // repeated or unknown IEs in the order in which they appeared.
+        impl $crate::json::Tree for crate::$bindings::$pdu<'_> {
+            const NAME: &'static str = <Self as $crate::AsnType>::NAME;
+
+            fn to_tree(&self) -> Value {
+                crate::$bindings::$pdu::to_tree(self)
+            }
+
+            fn from_tree(
+                value: &Value,
+                reading: &mut $crate::json::Reading,
+            ) -> Result<Self, $crate::json::Refused> {
+                crate::$bindings::$pdu::from_tree(value).map_err(|error| {
+                    use oxirush_utils::tree::ErrorKind;
+                    let kind = match error.kind() {
+                        $crate::ErrorKind::UnknownMessage | $crate::ErrorKind::UnknownIe => {
+                            ErrorKind::NoSuchMember
+                        }
+                        $crate::ErrorKind::Limit => ErrorKind::Limit,
+                        $crate::ErrorKind::Path => ErrorKind::Path,
+                        _ => ErrorKind::Value,
+                    };
+                    reading.refuse(kind, error.to_string())
+                })
+            }
+        }
+
         // The index in `IE_NAMES` of each identifier.
         const IE_INDEX: [u16; IE_NAMES[IE_NAMES.len() - 1].0 as usize + 1] =
             shared::schema::ie_index(IE_NAMES);
@@ -218,7 +246,10 @@ macro_rules! __inspect {
         ///
         /// `path` has a name that the type cannot have. The error lists the names that
         /// it can have.
-        pub fn select<'a>(tree: &'a Value, path: &str) -> Result<Vec<&'a Value>, Error> {
+        pub fn select<'a>(
+            tree: &'a Value,
+            path: &(impl oxirush_utils::tree::AsPath + ?Sized),
+        ) -> Result<Vec<&'a Value>, Error> {
             shared::select(&TABLES, tree, path)
         }
 
@@ -282,7 +313,11 @@ macro_rules! __inspect {
         ///   removes.
         ///
         /// After an error, the tree is unchanged.
-        pub fn set(tree: &mut Value, path: &str, value: Value) -> Result<(), Error> {
+        pub fn set(
+            tree: &mut Value,
+            path: &(impl oxirush_utils::tree::AsPath + ?Sized),
+            value: Value,
+        ) -> Result<(), Error> {
             shared::set(&TABLES, tree, path, value)
         }
 
@@ -293,7 +328,10 @@ macro_rules! __inspect {
         ///
         /// - `path` selects nothing.
         /// - The type always has the member.
-        pub fn remove(tree: &mut Value, path: &str) -> Result<(), Error> {
+        pub fn remove(
+            tree: &mut Value,
+            path: &(impl oxirush_utils::tree::AsPath + ?Sized),
+        ) -> Result<(), Error> {
             shared::remove(&TABLES, tree, path)
         }
 
@@ -306,7 +344,11 @@ macro_rules! __inspect {
         /// # Errors
         ///
         /// `path` is not in a list.
-        pub fn insert(tree: &mut Value, path: &str, value: Value) -> Result<(), Error> {
+        pub fn insert(
+            tree: &mut Value,
+            path: &(impl oxirush_utils::tree::AsPath + ?Sized),
+            value: Value,
+        ) -> Result<(), Error> {
             shared::insert(&TABLES, tree, path, value)
         }
 
@@ -448,7 +490,10 @@ macro_rules! __inspect {
         ///
         /// Octets that do not decode are no error. They become `{"octets": "…"}` under
         /// the name of the type.
-        pub fn open(tree: &mut Value, path: &str) -> Result<(), Error> {
+        pub fn open(
+            tree: &mut Value,
+            path: &(impl oxirush_utils::tree::AsPath + ?Sized),
+        ) -> Result<(), Error> {
             shared::open(&TABLES, tree, path)
         }
 

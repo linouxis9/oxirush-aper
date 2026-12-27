@@ -36,7 +36,10 @@ Regenerate the protocol bindings when updating the generator.
 - Generated message and transfer documentation lists IE types, presence and criticality.
 - `inspect::tree_of_ie` decodes each occurrence of a named IE. Other IEs retain their bytes and positions.
 - `inspect::tree_with_ie_alone` omits the other IEs. `inspect::named_ie` identifies the IE in a path.
-- `inspect::select` and `inspect::set` accept a parsed `oxirush_utils::tree::Path`.
+- `inspect::select`, `set`, `remove`, `insert` and `open` accept a parsed
+  `oxirush_utils::tree::Path` in APER and in the protocol crates.
+- With `inspect`, protocol PDUs implement `oxirush_utils::tree::Tree`.
+  Generic readers use the same message and IE names as the PDU methods.
 
 ### Changed
 
