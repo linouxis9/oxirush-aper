@@ -113,7 +113,8 @@ pub enum Deviation<P: Diagnostics> {
     /// container whose identifier is not in this version of the object set.
     ///
     /// The receiver cannot interpret the enclosing IE even if it may
-    /// ignore the child. Apply the received criticality of each separately
+    /// ignore the child. `check()` reports the child too, as `InExtensions`:
+    /// apply the received criticality of each separately
     /// (TS 38.413 §10.3.2 and §10.3.4.2).
     UnknownChoice {
         /// The identifier of the enclosing IE.
@@ -487,11 +488,10 @@ impl<P: Diagnostics> Deviation<P> {
                 id,
                 name,
                 position,
-                extension,
                 ..
             } => write!(
                 formatter,
-                "{name} (IE {id}), at position {position}, selects an unknown alternative (IE {extension})"
+                "{name} (IE {id}), at position {position}, selects an unknown alternative"
             ),
             Self::UnexpectedIe {
                 id, name, position, ..

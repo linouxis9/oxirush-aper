@@ -242,7 +242,7 @@ pub fn holds_key<P: Protocol>(direction: Direction, code: u8) -> bool {
 /// | `MissingIe` | A mandatory IE is missing |
 /// | `UndecodableIe` | The value of the IE does not decode |
 /// | `OutsideRoot` | A later version of the type defines the value of the IE |
-/// | `UnknownChoice` | An unknown single container is the only selected alternative of the IE |
+/// | `UnknownChoice` | An unknown single container is the only selected alternative of the IE. An `InExtensions` for the container follows |
 /// | `NotCanonical` | X.691 requires another encoding of the value |
 /// | `InList` | An item of a list deviates, such as an E-RAB of S1AP |
 /// | `InExtensions` | An extension of a value deviates |

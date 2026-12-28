@@ -181,7 +181,7 @@ fn an_extension_of_a_choice_is_compared_too() -> Result<(), Error> {
     assert_eq!(
         told(&deviations),
         [
-            "Cause (IE 15), at position 0, selects an unknown alternative (IE 999)",
+            "Cause (IE 15), at position 0, selects an unknown alternative",
             "in the extensions of Cause (IE 15), at position 0: IE 999, at position 0, is not an \
           IE of the extension set, nor of the protocol"
         ]
@@ -219,9 +219,7 @@ fn an_extension_of_a_choice_is_found_by_its_type() -> Result<(), Error> {
         // alternative in its nested NodeID does not change the Target.
         let mut wanted = Vec::new();
         if ty == "Target" {
-            wanted.push(
-                "Target (IE 47), at position 1, selects an unknown alternative (IE 999)".to_owned(),
-            );
+            wanted.push("Target (IE 47), at position 1, selects an unknown alternative".to_owned());
         }
         wanted.push(expected);
         assert_eq!(told(&deviations), wanted);
