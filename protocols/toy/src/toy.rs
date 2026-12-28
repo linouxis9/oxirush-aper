@@ -8,7 +8,8 @@
     non_upper_case_globals,
     unused,
     clippy::too_many_arguments,
-    clippy::collapsible_if
+    clippy::collapsible_if,
+    clippy::new_without_default
 )]
 pub mod toy_common_data_types {
     use super::*;
@@ -199,7 +200,8 @@ pub mod toy_common_data_types {
     non_upper_case_globals,
     unused,
     clippy::too_many_arguments,
-    clippy::collapsible_if
+    clippy::collapsible_if,
+    clippy::new_without_default
 )]
 pub mod toy_constants {
     use super::*;
@@ -262,7 +264,8 @@ pub mod toy_constants {
     non_upper_case_globals,
     unused,
     clippy::too_many_arguments,
-    clippy::collapsible_if
+    clippy::collapsible_if,
+    clippy::new_without_default
 )]
 pub mod toy_containers {
     use super::*;
@@ -484,7 +487,8 @@ pub mod toy_containers {
     non_upper_case_globals,
     unused,
     clippy::too_many_arguments,
-    clippy::collapsible_if
+    clippy::collapsible_if,
+    clippy::new_without_default
 )]
 pub mod toy_ies {
     use super::*;
@@ -539,6 +543,16 @@ pub mod toy_ies {
         pub tac: TAC,
         pub broadcast_plmns: BroadcastPLMNs,
         pub ie_extension: Option<ProtocolExtensionContainer<'static>>,
+    }
+    impl AreaItem {
+        /// Creates a value from its mandatory fields. The optional fields are `None`.
+        pub fn new(tac: impl Into<TAC>, broadcast_plmns: impl Into<BroadcastPLMNs>) -> Self {
+            Self {
+                tac: tac.into(),
+                broadcast_plmns: broadcast_plmns.into(),
+                ie_extension: None,
+            }
+        }
     }
     impl AsnType for AreaItem {
         const NAME: &'static str = "AreaItem";
@@ -978,6 +992,17 @@ pub mod toy_ies {
         pub ue_ran_id: Option<UERANID>,
         pub ie_extensions: Option<ProtocolExtensionContainer<'static>>,
     }
+    impl ConnectionItem {
+        /// Creates a value whose fields are all `None`.
+        #[inline]
+        pub fn new() -> Self {
+            Self {
+                ue_core_id: None,
+                ue_ran_id: None,
+                ie_extensions: None,
+            }
+        }
+    }
     impl AsnType for ConnectionItem {
         const NAME: &'static str = "ConnectionItem";
     }
@@ -1249,6 +1274,17 @@ pub mod toy_ies {
         pub ie_extensions: Option<ProtocolExtensionContainer<'static>>,
     }
     impl<'a> ContainerBlob<'a> {
+        /// Creates a value from its mandatory fields. The optional fields are `None`.
+        pub fn new(tac: impl Into<TAC>) -> Self {
+            Self {
+                tac: tac.into(),
+                node_name: None,
+                message: None,
+                kinds: None,
+                mixed: None,
+                ie_extensions: None,
+            }
+        }
         /// Returns an owned `ContainerBlob<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> ContainerBlob<'static> {
@@ -1456,6 +1492,19 @@ pub mod toy_ies {
         pub ies_criticality_diagnostics: Option<CriticalityDiagnosticsIEList>,
         pub ie_extensions: Option<ProtocolExtensionContainer<'static>>,
     }
+    impl CriticalityDiagnostics {
+        /// Creates a value whose fields are all `None`.
+        #[inline]
+        pub fn new() -> Self {
+            Self {
+                procedure_code: None,
+                triggering_message: None,
+                procedure_criticality: None,
+                ies_criticality_diagnostics: None,
+                ie_extensions: None,
+            }
+        }
+    }
     impl AsnType for CriticalityDiagnostics {
         const NAME: &'static str = "CriticalityDiagnostics";
     }
@@ -1548,6 +1597,21 @@ pub mod toy_ies {
         pub ie_id: ProtocolIEID,
         pub type_of_error: TypeOfError,
         pub ie_extensions: Option<ProtocolExtensionContainer<'static>>,
+    }
+    impl CriticalityDiagnosticsIEItem {
+        /// Creates a value from its mandatory fields. The optional fields are `None`.
+        pub fn new(
+            ie_criticality: Criticality,
+            ie_id: impl Into<ProtocolIEID>,
+            type_of_error: TypeOfError,
+        ) -> Self {
+            Self {
+                ie_criticality,
+                ie_id: ie_id.into(),
+                type_of_error,
+                ie_extensions: None,
+            }
+        }
     }
     impl AsnType for CriticalityDiagnosticsIEItem {
         const NAME: &'static str = "CriticalityDiagnostics-IE-Item";
@@ -1671,6 +1735,15 @@ pub mod toy_ies {
         pub cause: Cause,
         pub ie_extensions: Option<ProtocolExtensionContainer<'static>>,
     }
+    impl FailureTransfer {
+        /// Creates a value from its mandatory fields. The optional fields are `None`.
+        pub fn new(cause: impl Into<Cause>) -> Self {
+            Self {
+                cause: cause.into(),
+                ie_extensions: None,
+            }
+        }
+    }
     impl AsnType for FailureTransfer {
         const NAME: &'static str = "FailureTransfer";
     }
@@ -1737,6 +1810,16 @@ pub mod toy_ies {
             Self(value)
         }
     }
+    impl From<u32> for GTPTEID {
+        fn from(value: u32) -> Self {
+            Self(value.to_be_bytes())
+        }
+    }
+    impl From<GTPTEID> for u32 {
+        fn from(value: GTPTEID) -> Self {
+            Self::from_be_bytes(value.0)
+        }
+    }
     impl AsnType for GTPTEID {
         const NAME: &'static str = "GTP-TEID";
     }
@@ -1761,6 +1844,17 @@ pub mod toy_ies {
         pub ie_extensions: Option<ProtocolExtensionContainer<'static>>,
     }
     impl<'a> GTPTunnel<'a> {
+        /// Creates a value from its mandatory fields. The optional fields are `None`.
+        pub fn new(
+            transport_layer_address: impl Into<TransportLayerAddress<'a>>,
+            gtp_teid: impl Into<GTPTEID>,
+        ) -> Self {
+            Self {
+                transport_layer_address: transport_layer_address.into(),
+                gtp_teid: gtp_teid.into(),
+                ie_extensions: None,
+            }
+        }
         /// Returns an owned `GTPTunnel<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> GTPTunnel<'static> {
@@ -1928,6 +2022,17 @@ pub mod toy_ies {
         pub item_id: u8,
         pub cause: Option<Cause>,
         pub ie_extensions: Option<ProtocolExtensionContainer<'static>>,
+    }
+    impl Item {
+        /// Creates a value from its mandatory fields. The optional fields are `None`.
+        #[inline]
+        pub fn new(item_id: u8) -> Self {
+            Self {
+                item_id,
+                cause: None,
+                ie_extensions: None,
+            }
+        }
     }
     impl AsnType for Item {
         const NAME: &'static str = "Item";
@@ -2448,11 +2553,6 @@ pub mod toy_ies {
             value.0
         }
     }
-    impl From<[u8; 3]> for PLMNIdentity {
-        fn from(value: [u8; 3]) -> Self {
-            Self(value)
-        }
-    }
     impl AsnType for PLMNIdentity {
         const NAME: &'static str = "PLMNIdentity";
     }
@@ -2495,6 +2595,16 @@ pub mod toy_ies {
     impl From<[u8; 1]> for RAC {
         fn from(value: [u8; 1]) -> Self {
             Self(value)
+        }
+    }
+    impl From<u8> for RAC {
+        fn from(value: u8) -> Self {
+            Self(value.to_be_bytes())
+        }
+    }
+    impl From<RAC> for u8 {
+        fn from(value: RAC) -> Self {
+            Self::from_be_bytes(value.0)
         }
     }
     impl AsnType for RAC {
@@ -2619,6 +2729,14 @@ pub mod toy_ies {
         pub ie_extensions: Option<ProtocolExtensionContainer<'static>>,
     }
     impl<'a> SecurityContext<'a> {
+        /// Creates a value from its mandatory fields. The optional fields are `None`.
+        pub fn new(next_hop_chaining_count: u8, next_hop_nh: impl Into<SecurityKey<'a>>) -> Self {
+            Self {
+                next_hop_chaining_count,
+                next_hop_nh: next_hop_nh.into(),
+                ie_extensions: None,
+            }
+        }
         /// Returns an owned `SecurityContext<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> SecurityContext<'static> {
@@ -2997,6 +3115,18 @@ pub mod toy_ies {
         pub ie_extensions: Option<ProtocolExtensionContainer<'static>>,
     }
     impl<'a> TransferItem<'a> {
+        /// Creates a value from its mandatory fields. The optional fields are `None`.
+        pub fn new(
+            transfer_id: u8,
+            setup_transfer: impl Into<Containing<'a, SetupTransfer<'a>>>,
+        ) -> Self {
+            Self {
+                transfer_id,
+                setup_transfer: setup_transfer.into(),
+                failure_transfer: None,
+                ie_extensions: None,
+            }
+        }
         /// Returns an owned `TransferItem<'static>` by copying the borrowed data.
         #[doc(alias("to_owned", "owned", "keep"))]
         pub fn into_owned(self) -> TransferItem<'static> {
@@ -3332,6 +3462,17 @@ pub mod toy_ies {
         pub ue_ran_id: UERANID,
         pub ie_extensions: Option<ProtocolExtensionContainer<'static>>,
     }
+    impl UEIDPair {
+        /// Creates a value from its mandatory fields. The optional fields are `None`.
+        #[inline]
+        pub fn new(ue_core_id: UECoreID, ue_ran_id: UERANID) -> Self {
+            Self {
+                ue_core_id,
+                ue_ran_id,
+                ie_extensions: None,
+            }
+        }
+    }
     impl AsnType for UEIDPair {
         const NAME: &'static str = "UE-ID-pair";
     }
@@ -3469,7 +3610,8 @@ pub mod toy_ies {
     non_upper_case_globals,
     unused,
     clippy::too_many_arguments,
-    clippy::collapsible_if
+    clippy::collapsible_if,
+    clippy::new_without_default
 )]
 pub mod toy_pdu_contents {
     use super::*;
@@ -4000,7 +4142,8 @@ pub mod toy_pdu_contents {
     non_upper_case_globals,
     unused,
     clippy::too_many_arguments,
-    clippy::collapsible_if
+    clippy::collapsible_if,
+    clippy::new_without_default
 )]
 pub mod toy_pdu_descriptions {
     use super::*;

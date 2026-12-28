@@ -420,6 +420,15 @@ const MODULES: [(&str, &str); 6] = [
     ("_pdu_descriptions", "The PDU."),
 ];
 
+/// Whether a type is a PLMN identity of three octets. The octets do not convert to it with
+/// `into()`: those of a TAC would too. A program writes `PLMNIdentity(octets)`.
+fn octets_of_a_plmn(kind: &Kind, asn: &str) -> bool {
+    matches!(kind, Kind::OctetArray(_)) && crate::tree::well_known(asn) == Some("Plmn")
+}
+
+/// What converts to a type that is a number, in `Bindings::converting`.
+const NUMBER: &str = "a number";
+
 /// The type of the member of a SEQUENCE that holds its extensions. The ASN.1 of 3GPP has
 /// more than one name for the member.
 const EXTENSIONS_OF_A_SEQUENCE: &str = "ProtocolExtensionContainer";
@@ -766,6 +775,9 @@ struct Bindings {
     containers: BTreeSet<String>,
     /// The types that an OCTET STRING contains, by their names in ASN.1.
     contained: BTreeSet<String>,
+    /// What converts to each type with `into()`, the type among it: a type of the bindings,
+    /// or what `converting` names.
+    converting: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Bindings {
@@ -801,6 +813,7 @@ impl Bindings {
             open_fields: BTreeMap::new(),
             containers: BTreeSet::new(),
             contained: BTreeSet::new(),
+            converting: BTreeMap::new(),
         };
         // A PLMN identity is three octets, or a name for a type that is.
         for plmn in plmns {
@@ -892,6 +905,11 @@ impl Bindings {
             }
         }
         for definition in definitions() {
+            let converting = bindings.converting(definition);
+            let name = definition.name.clone();
+            bindings.converting.insert(name, converting);
+        }
+        for definition in definitions() {
             if let Shape::Alias(Kind::List { of, .. }) = &definition.shape
                 && let Kind::Named(field) = of.as_ref()
                 && bindings.open_fields.contains_key(field)
@@ -900,6 +918,123 @@ impl Bindings {
             }
         }
         Ok(bindings)
+    }
+
+    /// What converts to a type of the bindings: the values that the conversions which
+    /// `definition` writes take.
+    fn converting(&self, definition: &Definition) -> BTreeSet<String> {
+        let mut found = BTreeSet::from([definition.name.clone()]);
+        match &definition.shape {
+            Shape::Alias(kind) => {
+                if !octets_of_a_plmn(kind, &definition.asn) {
+                    found.insert(self.value(kind));
+                }
+                match (kind, crate::tree::well_known(&definition.asn)) {
+                    (_, Some("Plmn")) => {
+                        found.insert("a PLMN".into());
+                    }
+                    (Kind::OctetArray(1 | 2 | 4), Some("Number")) => {
+                        found.insert(NUMBER.into());
+                    }
+                    (Kind::BitString(_), Some("Address")) => {
+                        found.insert("an IP address".into());
+                    }
+                    (
+                        Kind::BitString(Range {
+                            lower,
+                            upper: Some(upper),
+                            extensible: false,
+                        }),
+                        _,
+                    ) if *lower == Some(*upper) && upper % 8 == 0 => {
+                        found.insert(self.value(&Kind::OctetArray((upper / 8) as usize)));
+                    }
+                    _ => {}
+                }
+            }
+            Shape::Choice(members) => {
+                // Without the extensions, an alternative of each type
+                let alternatives = members.iter().filter(|member| !member.owned);
+                let converted = alternatives.filter(|m| definition.from.contains(&m.name));
+                found.extend(converted.map(|member| self.value(&member.kind)));
+            }
+            _ => {}
+        }
+        found
+    }
+
+    /// The name of the values of a kind, for `converting`: the same for two kinds that a
+    /// literal of Rust can be a value of.
+    fn value(&self, kind: &Kind) -> String {
+        match kind {
+            Kind::Integer { .. } => NUMBER.into(),
+            Kind::Octets(_) | Kind::Containing(_) | Kind::Open => "octets".into(),
+            kind => self.ty(kind, "'a"),
+        }
+    }
+
+    /// What a member takes: the values that convert to its type.
+    fn taken(&self, member: &Member) -> BTreeSet<String> {
+        match &member.kind {
+            Kind::Named(name) => self.converting[name].clone(),
+            kind => BTreeSet::from([self.value(kind)]),
+        }
+    }
+
+    /// The function `new` of a SEQUENCE that has an optional member. It takes the others.
+    ///
+    /// Two members of one type have no function: a call would not say which is which. All
+    /// plain numbers are one type here, because a literal is a number of any width. An
+    /// argument is converted with `into()`, unless another one takes the same values.
+    fn constructor(&self, members: &[Member]) -> Option<String> {
+        let ty = |member: &Member| self.member_ty(member, "'a");
+        let (optional, mandatory): (Vec<&Member>, Vec<&Member>) =
+            members.iter().partition(|member| member.optional);
+        let types: BTreeSet<String> = (mandatory.iter())
+            .map(|member| match &member.kind {
+                Kind::Integer { .. } => NUMBER.into(),
+                _ => ty(member),
+            })
+            .collect();
+        if optional.is_empty() || types.len() < mandatory.len() {
+            return None;
+        }
+        let (mut arguments, mut fields) = (Vec::new(), Vec::new());
+        for member in &mandatory {
+            let (name, ty) = (&member.name, ty(member));
+            let taken = self.taken(member);
+            let alone = (mandatory.iter())
+                .filter(|other| other.name != *name)
+                .all(|other| taken.is_disjoint(&self.taken(other)));
+            let converts = match &member.kind {
+                Kind::Named(_) => taken.len() > 1,
+                kind => matches!(kind, Kind::Octets(_) | Kind::Containing(_) | Kind::Open),
+            };
+            match alone && converts {
+                true => {
+                    arguments.push(format!("{name}: impl Into<{ty}>"));
+                    fields.push(format!("{name}: {name}.into()"));
+                }
+                false => {
+                    arguments.push(format!("{name}: {ty}"));
+                    fields.push(name.clone());
+                }
+            }
+        }
+        fields.extend(optional.iter().map(|m| format!("{}: None", m.name)));
+        let doc = match mandatory.is_empty() {
+            true => "Creates a value whose fields are all `None`.",
+            false => "Creates a value from its mandatory fields. The optional fields are `None`.",
+        };
+        let (arguments, fields) = (arguments.join(", "), fields.join(", "));
+        // A generic function has no code in the crate either, until a program calls it.
+        let inline = match arguments.contains("impl Into<") {
+            true => "",
+            false => "#[inline]\n",
+        };
+        Some(format!(
+            "/// {doc}\n{inline}pub fn new({arguments}) -> Self {{ Self {{ {fields} }} }}"
+        ))
     }
 
     /// The octets that the encoding of `value`, of a kind, takes, but for a few of its
@@ -1010,7 +1145,8 @@ impl Bindings {
             writeln!(
                 out,
                 "#[allow(non_camel_case_types, non_snake_case, non_upper_case_globals, unused, \
-                 clippy::too_many_arguments, clippy::collapsible_if)]"
+                 clippy::too_many_arguments, clippy::collapsible_if, \
+                 clippy::new_without_default)]"
             )?;
             writeln!(out, "pub mod {} {{", module.name)?;
             writeln!(out, "use super::*;")?;
@@ -1398,8 +1534,14 @@ impl Bindings {
                     )?;
                 }
                 writeln!(out, "}}")?;
-                if borrows {
+                let constructor = self.constructor(members);
+                if constructor.is_some() || borrows {
                     writeln!(out, "impl{life} {declared} {{")?;
+                }
+                if let Some(constructor) = &constructor {
+                    writeln!(out, "{constructor}")?;
+                }
+                if borrows {
                     self.owned_doc(out, name)?;
                     if self.plain.contains(name) {
                         writeln!(out, "#[inline]")?;
@@ -1417,7 +1559,10 @@ impl Bindings {
                         };
                         writeln!(out, "{}: {owned},", member.name)?;
                     }
-                    writeln!(out, "}} }} }}")?;
+                    writeln!(out, "}} }}")?;
+                }
+                if constructor.is_some() || borrows {
+                    writeln!(out, "}}")?;
                 }
                 self.asn_type(out, &named, &definition.asn)?;
                 self.sequence_codec(out, definition, members, &declared, &named)?;
@@ -1519,7 +1664,9 @@ impl Bindings {
                          Self({value}) }} }}"
                     )
                 };
-                from(out, &ty, "value")?;
+                if !octets_of_a_plmn(kind, &definition.asn) {
+                    from(out, &ty, "value")?;
+                }
                 match kind {
                     Kind::Octets(_) | Kind::Open => {
                         from(out, "Vec<u8>", "Octets::from(value)")?;
@@ -1542,6 +1689,18 @@ impl Bindings {
                     Kind::Text { .. } => {
                         from(out, "&'a str", "Cow::Borrowed(value)")?;
                         from(out, "alloc::string::String", "Cow::Owned(value)")?;
+                    }
+                    // The octets of a well-known number are those of a native one.
+                    Kind::OctetArray(size @ (1 | 2 | 4))
+                        if crate::tree::well_known(&definition.asn) == Some("Number") =>
+                    {
+                        let native = format!("u{}", size * 8);
+                        from(out, &native, "value.to_be_bytes()")?;
+                        writeln!(
+                            out,
+                            "impl From<{name}> for {native} {{ fn from(value: {name}) -> Self {{ \
+                             Self::from_be_bytes(value.0) }} }}"
+                        )?;
                     }
                     // A short string of one size is written by the number that its bits
                     // are: the type has the size.
@@ -2328,6 +2487,86 @@ mod tests {
         let second = "Second ::= SEQUENCE {\nother OCTET STRING (CONTAINING Held)\n}";
         let error = written(&format!("{asn}\n{second}"), &[]).err().unwrap();
         assert_eq!(error.to_string(), "two members other contain two types");
+    }
+
+    /// A SEQUENCE with an optional member has a constructor that takes the others. Its
+    /// arguments cannot be exchanged by mistake: two members of one type have no
+    /// constructor, and two that take the same values take only their own types.
+    #[test]
+    fn a_constructor_takes_the_mandatory_members() {
+        let constructor = |members: &str| {
+            let asn = format!(
+                "Id ::= INTEGER (0..255)
+                 Other-Id ::= INTEGER (0..65535)
+                 GTP-TEID ::= OCTET STRING (SIZE (4))
+                 PLMNIdentity ::= OCTET STRING (SIZE (3))
+                 TAC ::= OCTET STRING (SIZE (3))
+                 Flag ::= ENUMERATED {{ yes, no }}
+                 Holder ::= SEQUENCE {{ {members} }}"
+            );
+            let text = text(&asn);
+            let of_holder = &text[text.find("pub struct Holder").unwrap()..];
+            let start = of_holder.find("pub fn new(")?;
+            let end = of_holder[start..].find(" -> Self")?;
+            Some(of_holder[start + 11..start + end - 1].to_string())
+        };
+        for (members, arguments) in [
+            ("id Id, flag Flag", None),
+            ("id Id OPTIONAL", Some("")),
+            (
+                "id Id, flag Flag, more Id OPTIONAL",
+                Some("id: impl Into<Id>, flag: Flag"),
+            ),
+            ("first Id, second Id, flag Flag OPTIONAL", None),
+            (
+                "first Id, second Other-Id, flag Flag OPTIONAL",
+                Some("first: Id, second: OtherId"),
+            ),
+            (
+                "teid GTP-TEID, id Id, flag Flag OPTIONAL",
+                Some("teid: GTPTEID, id: Id"),
+            ),
+            (
+                "teid GTP-TEID, nas OCTET STRING, flag Flag OPTIONAL",
+                Some("teid: impl Into<GTPTEID>, nas: impl Into<Octets<'a>>"),
+            ),
+            (
+                "plmn PLMNIdentity, tac TAC, flag Flag OPTIONAL",
+                Some("plmn: impl Into<PLMNIdentity>, tac: impl Into<TAC>"),
+            ),
+            (
+                "number INTEGER (0..7), id Id, flag Flag OPTIONAL",
+                Some("number: u8, id: Id"),
+            ),
+            (
+                "low INTEGER (0..7), high INTEGER (0..65535), flag Flag OPTIONAL",
+                None,
+            ),
+        ] {
+            assert_eq!(constructor(members).as_deref(), arguments, "{members}");
+        }
+    }
+
+    /// The three octets of a PLMN identity do not convert to one: an argument of `new` that
+    /// takes a PLMN would take a TAC too.
+    #[test]
+    fn the_octets_of_a_plmn_identity_do_not_convert() {
+        let text =
+            text("PLMNIdentity ::= OCTET STRING (SIZE (3))\nTAC ::= OCTET STRING (SIZE (3))");
+        assert!(
+            !text.contains("impl From<[u8; 3]> for PLMNIdentity"),
+            "{text}"
+        );
+        assert!(text.contains("impl From<[u8; 3]> for TAC"), "{text}");
+    }
+
+    /// A well-known number of 1, 2 or 4 octets converts from and to a number.
+    #[test]
+    fn a_well_known_number_converts() {
+        let text = text("GTP-TEID ::= OCTET STRING (SIZE (4))\nCode ::= OCTET STRING (SIZE (2))");
+        assert!(text.contains("impl From<u32> for GTPTEID"), "{text}");
+        assert!(text.contains("impl From<GTPTEID> for u32"), "{text}");
+        assert!(!text.contains("u16"), "{text}");
     }
 
     /// The bindings of a description written by hand, in a module `toy`.

@@ -37,8 +37,16 @@ Regenerate the protocol bindings when updating the generator.
   On PDUs it preserves the bytes of other IEs and extension additions.
 - `OPT Name(option)` in a PDU builder writes an IE for `Some(value)`.
 - The macro that builds a PDU builds a transfer that is a list of IEs, as a `Containing` for its field.
+- A generated struct with an optional field has `new()`, which takes the mandatory fields.
+  Write `GTPTunnel::new(address, 1)` instead of a literal with `ie_extensions: None`,
+  and `X { field: Some(value), ..X::new(mandatory) }` to set an optional field.
+  Two arguments that take the same values, such as two numbers, take only their own types. A struct with
+  two mandatory fields of one type, or with two plain numbers, has no `new()`.
 - The errors of `oxirush_utils::identity` convert to `Error`, of the kind `Argument`: `Plmn::new(mcc, mnc)?`
   works in a function that returns this `Error`. The crate depends on oxirush-utils, without features.
+- A number that ASN.1 writes as 1, 2 or 4 octets, such as `GTPTEID`, converts from and to `u8`, `u16` or
+  `u32`. Write `GTPTEID::from(1)` instead of `GTPTEID([0, 0, 0, 1])`, and `u32::from(teid)` instead of
+  `u32::from_be_bytes(teid.0)`.
 - `TransportLayerAddress` accepts IPv4, IPv6 or an address pair. `ip_addresses()` returns the addresses.
 - `initiating()` on a PDU kind identifies the initiating message for a response.
 - `check()` reports list items as `Deviation::InList` and extension fields as `Deviation::InExtensions`.
@@ -57,6 +65,8 @@ Regenerate the protocol bindings when updating the generator.
   which holds the octets. Write `Containing::of(&transfer)?` instead of `encode(&transfer)?.into()`,
   and `item.transfer.decode()?` instead of `decode::<X>(&item.transfer)?`.
   Octets that are already encoded still convert with `into()`.
+- **Breaking** A generated PLMN identity of three octets does not convert from `[u8; 3]`, because those of a
+  TAC would too. Write `PLMNIdentity(octets)` instead of `PLMNIdentity::from(octets)`.
 - **Breaking** The feature `inspect` is `tree`, and the module `inspect` of a protocol crate is `paths`.
   They use oxirush-utils 0.6.
 - **Breaking** The functions of trees and paths return `oxirush_utils::tree::Error`. `kind()` says what is
