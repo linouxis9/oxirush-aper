@@ -29,7 +29,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     writer.unsigned(200, 0, 255, true)?;
     // index(index, number of values, has an extension marker)
     // The fourth value of an ENUMERATED with six values and an extension marker
-    writer.index(3, 6, true)?;
+    writer.index(3, 6, true);
     // size(count, lower bound, upper bound)
     // The two items of a SEQUENCE (SIZE (1..256)) OF INTEGER (0..1)
     writer.size(2, 1, 256)?;
@@ -114,12 +114,12 @@ impl Encode for Area {
     fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
         match self {
             Self::Tac(tac) => {
-                writer.index(0, 2, true)?;
+                writer.index(0, 2, true);
                 writer.octet_array(tac);
                 Ok(())
             }
             Self::Cell(id) => {
-                writer.index(1, 2, true)?;
+                writer.index(1, 2, true);
                 writer.unsigned((*id).into(), 0, 4095, false)
             }
         }

@@ -5,7 +5,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
-use crate::error::check_bounds;
+use crate::error::{check_bounds, check_sizes};
 use crate::protocol::{__ExtensionSet, __ItemSet, __Lists};
 use crate::{
     BitString, Bits, Error, ErrorKind, Fault, Faults, ObjectIdentifier, Octets, UNBOUNDED,
@@ -48,8 +48,10 @@ const RESERVED: usize = 4096;
 /// constraint. Create the reader with [`noting`](Self::noting) to also find
 /// encodings that are readable but not valid.
 ///
-/// An argument that is not possible, such as a lower bound above the upper one, is
-/// an error of the kind [`Argument`](crate::ErrorKind::Argument).
+/// # Panics
+///
+/// A method panics if no type has the constraint, such as a lower bound above the
+/// upper one or an ENUMERATED without a value.
 pub struct Reader<'a> {
     // The octets of which no bit is read yet.
     rest: &'a [u8],
@@ -477,7 +479,7 @@ impl<'a> Reader<'a> {
     ///   than 64 bits. [`Error::is_of_later_version`] is then `true`.
     #[inline(always)]
     pub fn unsigned(&mut self, lower: u64, upper: u64, extensible: bool) -> Result<u64, Error> {
-        check_bounds(lower, upper)?;
+        check_bounds(lower, upper);
         if extensible && self.bit()? {
             return self.unsigned_extension(lower, upper);
         }
@@ -500,7 +502,7 @@ impl<'a> Reader<'a> {
     /// Same as [`unsigned`](Self::unsigned), for the range of an `i64`.
     #[inline(always)]
     pub fn signed(&mut self, lower: i64, upper: i64, extensible: bool) -> Result<i64, Error> {
-        check_bounds(lower, upper)?;
+        check_bounds(lower, upper);
         if extensible && self.bit()? {
             return self.signed_extension(lower, upper);
         }
@@ -744,10 +746,7 @@ impl<'a> Reader<'a> {
     /// The size is outside its constraint.
     #[inline(always)]
     pub fn size(&mut self, lower: usize, upper: usize) -> Result<usize, Error> {
-        check_bounds(lower, upper)?;
-        if upper >= 65536 {
-            return Err(Error::upper_of_size(upper));
-        }
+        check_sizes(lower, upper);
         let span = upper.wrapping_sub(lower) as u64;
         let offset = self.offset(span)?;
         if offset > span {
@@ -806,9 +805,7 @@ impl<'a> Reader<'a> {
     /// have added it.
     #[inline(always)]
     pub fn index(&mut self, root: u64, additions: u64, extensible: bool) -> Result<u64, Error> {
-        if root == 0 {
-            return Err(Error::empty_root());
-        }
+        assert!(root > 0, "the root of a type has one value at least");
         if extensible && self.bit()? {
             return self.addition_index(root, additions);
         }
@@ -937,7 +934,7 @@ impl<'a> Reader<'a> {
         upper: usize,
         extensible: bool,
     ) -> Result<Octets<'a>, Error> {
-        check_bounds(lower, upper)?;
+        check_bounds(lower, upper);
         if extensible && self.bit()? {
             return self.octets_extension(lower, upper);
         }
@@ -1119,9 +1116,7 @@ impl<'a> Reader<'a> {
     /// Reads a BIT STRING of up to 64 bits.
     #[inline]
     pub fn bits_sized(&mut self, lower: usize, upper: usize) -> Result<Bits, Error> {
-        if upper > 64 {
-            return Err(Error::upper_of_bits(upper));
-        }
+        assert!(upper <= 64, "use bit_string() for more than 64 bits");
         let size = self.size(lower, upper)?;
         if size == 0 {
             return Ok(Bits::EMPTY);
@@ -1147,7 +1142,7 @@ impl<'a> Reader<'a> {
         upper: usize,
         extensible: bool,
     ) -> Result<BitString<'a>, Error> {
-        check_bounds(lower, upper)?;
+        check_bounds(lower, upper);
         if extensible && self.bit()? {
             let start = self.extension();
             let bits = self.bit_string_in_fragments()?;
@@ -1248,7 +1243,7 @@ impl<'a> Reader<'a> {
         upper: usize,
         extensible: bool,
     ) -> Result<Cow<'a, str>, Error> {
-        check_bounds(lower, upper)?;
+        check_bounds(lower, upper);
         let octets = self.octets_in_fragments()?;
         let value = text(octets, |_| true, "UTF8String")?;
         if !extensible {
@@ -1266,7 +1261,7 @@ impl<'a> Reader<'a> {
         extensible: bool,
         alphabet: Alphabet,
     ) -> Result<Cow<'a, str>, Error> {
-        check_bounds(lower, upper)?;
+        check_bounds(lower, upper);
         let within = |octets: &[u8]| alphabet.first_outside(octets).is_none();
         // Outside the root, the string has no size constraint.
         if extensible && self.bit()? {
@@ -1451,7 +1446,7 @@ fn check_size(size: usize, lower: usize, upper: usize) -> Result<(), Error> {
     if (lower..=upper).contains(&size) {
         return Ok(());
     }
-    check_bounds(lower, upper)?;
+    check_bounds(lower, upper);
     let upper = (upper != UNBOUNDED).then_some(upper);
     Err(Error::size_read_outside(size, lower, upper))
 }

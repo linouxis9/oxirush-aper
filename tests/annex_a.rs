@@ -182,7 +182,7 @@ fn write_date(date: &str, w: &mut Writer<'_>) {
     assert_eq!(date.len(), 8);
     w.align();
     for digit in date.bytes() {
-        w.bits(u64::from(digit - b'0'), 4).unwrap();
+        w.bits(u64::from(digit - b'0'), 4);
     }
 }
 
@@ -256,7 +256,7 @@ mod constrained {
             // the value among the three.
             w.additions(&[true])?;
             let start = w.begin_open_type();
-            w.index(sex as u64, 3, false)?;
+            w.index(sex as u64, 3, false);
             w.end_open_type(start);
         }
         Ok(())
@@ -430,12 +430,12 @@ const NUMERIC: &[u8] = b" 0123456789";
 fn write_ax(value: &Ax, w: &mut Writer<'_>) -> Result<(), Error> {
     // Additions follow, and neither `i` nor `j` is there.
     w.bit(true);
-    w.bits(0, 2)?;
+    w.bits(0, 2);
     w.unsigned(value.a.into(), 250, 253, false)?;
     w.bit(value.b);
     // `c`: its only alternative of the root is `d`, and `e` is the first addition. An
     // addition is an open type.
-    w.index(1, 1, true)?;
+    w.index(1, 1, true);
     let start = w.begin_open_type();
     w.bit(value.c_e);
     w.end_open_type(start);
@@ -447,7 +447,7 @@ fn write_ax(value: &Ax, w: &mut Writer<'_>) -> Result<(), Error> {
     w.bit(value.h.is_some());
     for character in value.g.bytes() {
         let place = NUMERIC.iter().position(|known| *known == character);
-        w.bits(place.unwrap() as u64, 4)?;
+        w.bits(place.unwrap() as u64, 4);
     }
     if let Some(h) = value.h {
         w.bit(h);

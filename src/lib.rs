@@ -34,7 +34,7 @@
 //!     writer.unsigned(200, 0, 255, true)?;
 //!     // index(index, number of values, has an extension marker)
 //!     // The fourth value of an ENUMERATED with six values and an extension marker
-//!     writer.index(3, 6, true)?;
+//!     writer.index(3, 6, true);
 //!     // size(count, lower bound, upper bound)
 //!     // The two items of a SEQUENCE (SIZE (1..256)) OF INTEGER (0..1)
 //!     writer.size(2, 1, 256)?;

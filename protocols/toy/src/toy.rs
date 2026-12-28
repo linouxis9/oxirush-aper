@@ -54,11 +54,11 @@ pub mod toy_common_data_types {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
             match self {
                 Self::local(value) => {
-                    writer.index(0, 2, false)?;
+                    writer.index(0, 2, false);
                     writer.unsigned(u64::from(*value), 0, 65535, false)?;
                 }
                 Self::global(value) => {
-                    writer.index(1, 2, false)?;
+                    writer.index(1, 2, false);
                     writer.object_identifier(value);
                 }
             }
@@ -187,7 +187,8 @@ pub mod toy_common_data_types {
     impl Encode for TriggeringMessage {
         #[inline]
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.index(self.index(), 3, false)
+            writer.index(self.index(), 3, false);
+            Ok(())
         }
     }
 }
@@ -570,7 +571,7 @@ pub mod toy_ies {
     }
     impl Encode for AreaItem {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.bits(u64::from(self.ie_extension.is_some()), 2)?;
+            writer.bits(u64::from(self.ie_extension.is_some()), 2);
             self.tac.encode(writer).map_err(in_field("tac"))?;
             self.broadcast_plmns
                 .encode(writer)
@@ -714,23 +715,23 @@ pub mod toy_ies {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
             match self {
                 Self::radioNetwork(value) => {
-                    writer.index(0, 5, false)?;
+                    writer.index(0, 5, false);
                     value.encode(writer)?;
                 }
                 Self::nas(value) => {
-                    writer.index(1, 5, false)?;
+                    writer.index(1, 5, false);
                     value.encode(writer)?;
                 }
                 Self::protocol(value) => {
-                    writer.index(2, 5, false)?;
+                    writer.index(2, 5, false);
                     value.encode(writer)?;
                 }
                 Self::misc(value) => {
-                    writer.index(3, 5, false)?;
+                    writer.index(3, 5, false);
                     value.encode(writer)?;
                 }
                 Self::choice_Extensions(value) => {
-                    writer.index(4, 5, false)?;
+                    writer.index(4, 5, false);
                     value.encode(writer)?;
                 }
             }
@@ -765,7 +766,8 @@ pub mod toy_ies {
     impl Encode for CauseMisc {
         #[inline]
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.index(self.index(), 2, true)
+            writer.index(self.index(), 2, true);
+            Ok(())
         }
     }
     /// `CauseNas ::= ENUMERATED`, with an extension marker.
@@ -798,7 +800,8 @@ pub mod toy_ies {
     impl Encode for CauseNas {
         #[inline]
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.index(self.index(), 3, true)
+            writer.index(self.index(), 3, true);
+            Ok(())
         }
     }
     /// `CauseProtocol ::= ENUMERATED`, with an extension marker.
@@ -842,7 +845,8 @@ pub mod toy_ies {
     impl Encode for CauseProtocol {
         #[inline]
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.index(self.index(), 7, true)
+            writer.index(self.index(), 7, true);
+            Ok(())
         }
     }
     /// `CauseRadioNetwork ::= ENUMERATED`, with an extension marker.
@@ -878,7 +882,8 @@ pub mod toy_ies {
     impl Encode for CauseRadioNetwork {
         #[inline]
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.index(self.index(), 3, true)
+            writer.index(self.index(), 3, true);
+            Ok(())
         }
     }
     /// `CellIdentity ::= BIT STRING (SIZE (28))`.
@@ -1016,7 +1021,7 @@ pub mod toy_ies {
                     | u64::from(self.ue_ran_id.is_some()) << 1
                     | u64::from(self.ie_extensions.is_some()),
                 4,
-            )?;
+            );
             if let Some(value) = &self.ue_core_id {
                 value.encode(writer).map_err(in_field("ue_core_id"))?;
             }
@@ -1320,7 +1325,7 @@ pub mod toy_ies {
                     | u64::from(self.mixed.is_some()) << 1
                     | u64::from(self.ie_extensions.is_some()),
                 6,
-            )?;
+            );
             self.tac.encode(writer).map_err(in_field("tac"))?;
             if let Some(value) = &self.node_name {
                 value.encode(writer).map_err(in_field("node_name"))?;
@@ -1424,7 +1429,7 @@ pub mod toy_ies {
             writer.bits(
                 u64::from(self.counts.is_some()) << 1 | u64::from(self.ie_extensions.is_some()),
                 3,
-            )?;
+            );
             writer
                 .unsigned(self.count_ul, 0, 18446744073709551615, false)
                 .map_err(in_field("count_ul"))?;
@@ -1511,7 +1516,7 @@ pub mod toy_ies {
                     | u64::from(self.ies_criticality_diagnostics.is_some()) << 1
                     | u64::from(self.ie_extensions.is_some()),
                 6,
-            )?;
+            );
             if let Some(value) = &self.procedure_code {
                 value.encode(writer).map_err(in_field("procedure_code"))?;
             }
@@ -1576,7 +1581,7 @@ pub mod toy_ies {
     }
     impl Encode for CriticalityDiagnosticsIEItem {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.bits(u64::from(self.ie_extensions.is_some()), 2)?;
+            writer.bits(u64::from(self.ie_extensions.is_some()), 2);
             self.ie_criticality
                 .encode(writer)
                 .map_err(in_field("ie_criticality"))?;
@@ -1656,7 +1661,8 @@ pub mod toy_ies {
     impl Encode for ExtendedCause {
         #[inline]
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.index(self.index(), 2, true)
+            writer.index(self.index(), 2, true);
+            Ok(())
         }
     }
     /// `FailureTransfer ::= SEQUENCE`, with an extension marker.
@@ -1693,7 +1699,7 @@ pub mod toy_ies {
     }
     impl Encode for FailureTransfer {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.bits(u64::from(self.ie_extensions.is_some()), 2)?;
+            writer.bits(u64::from(self.ie_extensions.is_some()), 2);
             self.cause.encode(writer).map_err(in_field("cause"))?;
             if let Some(value) = &self.ie_extensions {
                 value.encode(writer).map_err(in_field("ie_extensions"))?;
@@ -1793,7 +1799,7 @@ pub mod toy_ies {
     }
     impl Encode for GTPTunnel<'_> {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.bits(u64::from(self.ie_extensions.is_some()), 2)?;
+            writer.bits(u64::from(self.ie_extensions.is_some()), 2);
             self.transport_layer_address
                 .encode(writer)
                 .map_err(in_field("transport_layer_address"))?;
@@ -1959,7 +1965,7 @@ pub mod toy_ies {
             writer.bits(
                 u64::from(self.cause.is_some()) << 1 | u64::from(self.ie_extensions.is_some()),
                 3,
-            )?;
+            );
             writer
                 .unsigned(u64::from(self.item_id), 0, 255, false)
                 .map_err(in_field("item_id"))?;
@@ -2105,7 +2111,8 @@ pub mod toy_ies {
     impl Encode for Level {
         #[inline]
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.index(self.index(), 2, true)
+            writer.index(self.index(), 2, true);
+            Ok(())
         }
     }
     /// `Mixed ::= SEQUENCE`.
@@ -2177,14 +2184,14 @@ pub mod toy_ies {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
             match self {
                 Self::first(value) => {
-                    writer.index(0, 2, true)?;
+                    writer.index(0, 2, true);
                     writer.unsigned(u64::from(*value), 0, 7, false)?;
                 }
                 Self::second(value) => {
-                    writer.index(1, 2, true)?;
+                    writer.index(1, 2, true);
                 }
                 Self::third(value) => {
-                    writer.index(2, 2, true)?;
+                    writer.index(2, 2, true);
                     let start = writer.begin_open_type();
                     writer.bit(*value);
                     writer.end_open_type(start);
@@ -2285,18 +2292,18 @@ pub mod toy_ies {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
             match self {
                 Self::macro_NodeID(value) => {
-                    writer.index(0, 4, false)?;
+                    writer.index(0, 4, false);
                     writer.bits_sized(*value, 20, 20)?;
                 }
                 Self::home_NodeID(value) => {
-                    writer.index(1, 4, false)?;
+                    writer.index(1, 4, false);
                     writer.bits_sized(*value, 28, 28)?;
                 }
                 Self::unassigned(value) => {
-                    writer.index(2, 4, false)?;
+                    writer.index(2, 4, false);
                 }
                 Self::choice_extension(value) => {
-                    writer.index(3, 4, false)?;
+                    writer.index(3, 4, false);
                     value.encode(writer)?;
                 }
             }
@@ -2530,7 +2537,8 @@ pub mod toy_ies {
     impl Encode for ResetAll {
         #[inline]
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.index(self.index(), 1, true)
+            writer.index(self.index(), 1, true);
+            Ok(())
         }
     }
     /// `ResetType ::= CHOICE`.
@@ -2585,15 +2593,15 @@ pub mod toy_ies {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
             match self {
                 Self::all(value) => {
-                    writer.index(0, 3, false)?;
+                    writer.index(0, 3, false);
                     value.encode(writer)?;
                 }
                 Self::partOfInterface(value) => {
-                    writer.index(1, 3, false)?;
+                    writer.index(1, 3, false);
                     value.encode(writer)?;
                 }
                 Self::choice_Extensions(value) => {
-                    writer.index(2, 3, false)?;
+                    writer.index(2, 3, false);
                     value.encode(writer)?;
                 }
             }
@@ -2651,7 +2659,7 @@ pub mod toy_ies {
     }
     impl Encode for SecurityContext<'_> {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.bits(u64::from(self.ie_extensions.is_some()), 2)?;
+            writer.bits(u64::from(self.ie_extensions.is_some()), 2);
             writer
                 .unsigned(u64::from(self.next_hop_chaining_count), 0, 7, false)
                 .map_err(in_field("next_hop_chaining_count"))?;
@@ -2747,7 +2755,7 @@ pub mod toy_ies {
     }
     impl Encode for SetupTransfer<'_> {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.bits(0, 1)?;
+            writer.bits(0, 1);
             self.protocol_ies
                 .encode(writer)
                 .map_err(in_field("protocol_ies"))?;
@@ -2849,7 +2857,7 @@ pub mod toy_ies {
     }
     impl Encode for Tagged {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.bits(u64::from(self.maybe.is_some()), 1)?;
+            writer.bits(u64::from(self.maybe.is_some()), 1);
             writer.bit(self.flag);
             self.rac.encode(writer).map_err(in_field("rac"))?;
             self.code.encode(writer).map_err(in_field("code"))?;
@@ -2949,23 +2957,23 @@ pub mod toy_ies {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
             match self {
                 Self::node(value) => {
-                    writer.index(0, 1, true)?;
+                    writer.index(0, 1, true);
                     value.encode(writer)?;
                 }
                 Self::uE_ID_pair(value) => {
-                    writer.index(1, 1, true)?;
+                    writer.index(1, 1, true);
                     let start = writer.begin_open_type();
                     value.encode(writer)?;
                     writer.end_open_type(start);
                 }
                 Self::tunnel(value) => {
-                    writer.index(2, 1, true)?;
+                    writer.index(2, 1, true);
                     let start = writer.begin_open_type();
                     value.encode(writer)?;
                     writer.end_open_type(start);
                 }
                 Self::target_Extension(value) => {
-                    writer.index(3, 1, true)?;
+                    writer.index(3, 1, true);
                     let start = writer.begin_open_type();
                     value.encode(writer)?;
                     writer.end_open_type(start);
@@ -3044,7 +3052,7 @@ pub mod toy_ies {
                 u64::from(self.failure_transfer.is_some()) << 1
                     | u64::from(self.ie_extensions.is_some()),
                 3,
-            )?;
+            );
             writer
                 .unsigned(u64::from(self.transfer_id), 0, 255, false)
                 .map_err(in_field("transfer_id"))?;
@@ -3095,7 +3103,8 @@ pub mod toy_ies {
     impl Encode for TransferKind {
         #[inline]
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.index(self.index(), 2, true)
+            writer.index(self.index(), 2, true);
+            Ok(())
         }
     }
     /// `TransferList ::= SEQUENCE (SIZE (1..8)) OF TransferItem`.
@@ -3234,14 +3243,14 @@ pub mod toy_ies {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
             match self {
                 Self::gTPTunnel(value) => {
-                    writer.index(0, 3, false)?;
+                    writer.index(0, 3, false);
                     value.encode(writer)?;
                 }
                 Self::unassigned(value) => {
-                    writer.index(1, 3, false)?;
+                    writer.index(1, 3, false);
                 }
                 Self::choice_Extensions(value) => {
-                    writer.index(2, 3, false)?;
+                    writer.index(2, 3, false);
                     value.encode(writer)?;
                 }
             }
@@ -3276,7 +3285,8 @@ pub mod toy_ies {
     impl Encode for TypeOfError {
         #[inline]
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.index(self.index(), 2, true)
+            writer.index(self.index(), 2, true);
+            Ok(())
         }
     }
     /// `UE-Core-ID ::= INTEGER (0..1099511627775)`.
@@ -3346,7 +3356,7 @@ pub mod toy_ies {
     }
     impl Encode for UEIDPair {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.bits(u64::from(self.ie_extensions.is_some()), 2)?;
+            writer.bits(u64::from(self.ie_extensions.is_some()), 2);
             self.ue_core_id
                 .encode(writer)
                 .map_err(in_field("ue_core_id"))?;
@@ -3400,15 +3410,15 @@ pub mod toy_ies {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
             match self {
                 Self::uE_ID_pair(value) => {
-                    writer.index(0, 3, false)?;
+                    writer.index(0, 3, false);
                     value.encode(writer)?;
                 }
                 Self::uE_Core_ID(value) => {
-                    writer.index(1, 3, false)?;
+                    writer.index(1, 3, false);
                     value.encode(writer)?;
                 }
                 Self::choice_Extensions(value) => {
-                    writer.index(2, 3, false)?;
+                    writer.index(2, 3, false);
                     value.encode(writer)?;
                 }
             }
@@ -3501,7 +3511,7 @@ pub mod toy_pdu_contents {
     }
     impl Encode for ErrorIndication<'_> {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.bits(0, 1)?;
+            writer.bits(0, 1);
             self.protocol_ies
                 .encode(writer)
                 .map_err(in_field("protocol_ies"))?;
@@ -3550,7 +3560,7 @@ pub mod toy_pdu_contents {
     }
     impl Encode for Notification<'_> {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.bits(0, 1)?;
+            writer.bits(0, 1);
             self.protocol_ies
                 .encode(writer)
                 .map_err(in_field("protocol_ies"))?;
@@ -3679,7 +3689,7 @@ pub mod toy_pdu_contents {
     }
     impl Encode for PrivateMessage<'_> {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.bits(0, 1)?;
+            writer.bits(0, 1);
             self.private_ies
                 .encode(writer)
                 .map_err(in_field("private_ies"))?;
@@ -3723,7 +3733,7 @@ pub mod toy_pdu_contents {
     }
     impl Encode for ReleaseRequest<'_> {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.bits(0, 1)?;
+            writer.bits(0, 1);
             self.protocol_ies
                 .encode(writer)
                 .map_err(in_field("protocol_ies"))?;
@@ -3769,7 +3779,7 @@ pub mod toy_pdu_contents {
     }
     impl Encode for ResetRequest<'_> {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.bits(0, 1)?;
+            writer.bits(0, 1);
             self.protocol_ies
                 .encode(writer)
                 .map_err(in_field("protocol_ies"))?;
@@ -3815,7 +3825,7 @@ pub mod toy_pdu_contents {
     }
     impl Encode for ResetResponse<'_> {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.bits(0, 1)?;
+            writer.bits(0, 1);
             self.protocol_ies
                 .encode(writer)
                 .map_err(in_field("protocol_ies"))?;
@@ -3862,7 +3872,7 @@ pub mod toy_pdu_contents {
     }
     impl Encode for SetupFailure<'_> {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.bits(0, 1)?;
+            writer.bits(0, 1);
             self.protocol_ies
                 .encode(writer)
                 .map_err(in_field("protocol_ies"))?;
@@ -3916,7 +3926,7 @@ pub mod toy_pdu_contents {
     }
     impl Encode for SetupRequest<'_> {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.bits(0, 1)?;
+            writer.bits(0, 1);
             self.protocol_ies
                 .encode(writer)
                 .map_err(in_field("protocol_ies"))?;
@@ -3965,7 +3975,7 @@ pub mod toy_pdu_contents {
     }
     impl Encode for SetupResponse<'_> {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.bits(0, 1)?;
+            writer.bits(0, 1);
             self.protocol_ies
                 .encode(writer)
                 .map_err(in_field("protocol_ies"))?;
@@ -4146,15 +4156,15 @@ pub mod toy_pdu_descriptions {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
             match self {
                 Self::initiatingMessage(value) => {
-                    writer.index(0, 3, true)?;
+                    writer.index(0, 3, true);
                     value.encode(writer)?;
                 }
                 Self::successfulOutcome(value) => {
-                    writer.index(1, 3, true)?;
+                    writer.index(1, 3, true);
                     value.encode(writer)?;
                 }
                 Self::unsuccessfulOutcome(value) => {
-                    writer.index(2, 3, true)?;
+                    writer.index(2, 3, true);
                     value.encode(writer)?;
                 }
             }

@@ -595,8 +595,7 @@ impl Walk<'_, '_> {
                 extensible,
             } => {
                 let (index, value) = reading.alternative(value, names)?;
-                let written = self.writer.index(index as u64, *root, *extensible);
-                self.wrote(written);
+                self.writer.index(index as u64, *root, *extensible);
                 let field = &alternatives[index];
                 match index < *root as usize {
                     true => reading.within(names[index], value, |value, reading| {
@@ -618,8 +617,7 @@ impl Walk<'_, '_> {
                 extensible,
             } => {
                 let index = reading.named(value, names)?;
-                let written = self.writer.index(index as u64, *root, *extensible);
-                self.wrote(written);
+                self.writer.index(index as u64, *root, *extensible);
                 Ok(())
             }
             Kind::Alias {

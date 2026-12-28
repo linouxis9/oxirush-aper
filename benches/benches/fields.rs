@@ -77,7 +77,7 @@ fn fields(criterion: &mut Criterion) {
         |writer| {
             for id in 0..FIELDS {
                 writer.unsigned(black_box(id), 0, 65535, false).unwrap();
-                writer.index(black_box(id % 3), 3, false).unwrap();
+                writer.index(black_box(id % 3), 3, false);
                 let start = writer.begin_open_type();
                 writer
                     .unsigned(black_box(id), 0, 4_294_967_295, false)

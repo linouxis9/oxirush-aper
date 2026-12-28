@@ -350,35 +350,9 @@ impl Error {
     }
 
     #[cold]
-    pub(crate) fn wrong_bounds(lower: impl fmt::Display, upper: impl fmt::Display) -> Self {
-        let what = format!("the lower bound {lower} is above the upper bound {upper}");
-        Self::new(ErrorKind::Argument, what)
-    }
-
-    #[cold]
-    pub(crate) fn upper_of_size(upper: usize) -> Self {
-        let what = format!("size() takes an upper bound below 65536, not {upper}: use length()");
-        Self::new(ErrorKind::Argument, what)
-    }
-
-    #[cold]
-    pub(crate) fn upper_of_bits(upper: usize) -> Self {
-        let what = format!("Bits holds 64 bits at most, not {upper}: use bit_string()");
-        Self::new(ErrorKind::Argument, what)
-    }
-
-    #[cold]
     pub(crate) fn count_of_bits(count: usize) -> Self {
         let what = format!("a u64 holds 64 bits, not {count}");
         Self::new(ErrorKind::Argument, what)
-    }
-
-    #[cold]
-    pub(crate) fn empty_root() -> Self {
-        Self::new(
-            ErrorKind::Argument,
-            "the root of a type has one value at least",
-        )
     }
 
     #[cold]
@@ -529,11 +503,20 @@ impl Error {
 
 // The bounds are constants nearly everywhere, and the check then costs nothing.
 #[inline(always)]
-pub(crate) fn check_bounds<T: PartialOrd + fmt::Display>(lower: T, upper: T) -> Result<(), Error> {
-    if lower > upper {
-        return Err(Error::wrong_bounds(lower, upper));
-    }
-    Ok(())
+#[track_caller]
+pub(crate) fn check_bounds<T: PartialOrd + fmt::Display>(lower: T, upper: T) {
+    assert!(
+        lower <= upper,
+        "the lower bound {lower} is above the upper bound {upper}"
+    );
+}
+
+// The size of a constrained length, which `size()` reads and writes.
+#[inline(always)]
+#[track_caller]
+pub(crate) fn check_sizes(lower: usize, upper: usize) {
+    check_bounds(lower, upper);
+    assert!(upper < 65536, "use length() for an upper bound of {upper}");
 }
 
 fn outside(value: i128, lower: i128, upper: Option<i128>) -> String {

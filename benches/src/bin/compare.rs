@@ -103,7 +103,7 @@ mod ours {
             writer.size(self.0.len(), 1, 65535)?;
             for field in &self.0 {
                 writer.unsigned(field.id.into(), 0, 65535, false)?;
-                writer.index(field.criticality, 3, false)?;
+                writer.index(field.criticality, 3, false);
                 writer.open_type(&field.value);
             }
             Ok(())
@@ -216,7 +216,7 @@ mod ours {
 
     impl Encode for Guami {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
-            writer.bits(self.extensions.is_some().into(), 2)?;
+            writer.bits(self.extensions.is_some().into(), 2);
             writer.octet_array(&self.plmn);
             writer.bits_sized(self.region, 8, 8)?;
             writer.bits_sized(self.set, 10, 10)?;
@@ -321,14 +321,14 @@ mod ours {
         fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {
             let present =
                 u64::from(self.time.is_some()) << 1 | u64::from(self.extensions.is_some());
-            writer.bits(present, 3)?;
-            writer.bits(self.cell.extensions.is_some().into(), 2)?;
+            writer.bits(present, 3);
+            writer.bits(self.cell.extensions.is_some().into(), 2);
             writer.octet_array(&self.cell.plmn);
             writer.bits_sized(self.cell.cell, 36, 36)?;
             if let Some(extensions) = &self.cell.extensions {
                 extensions.encode(writer)?;
             }
-            writer.bits(self.area.extensions.is_some().into(), 2)?;
+            writer.bits(self.area.extensions.is_some().into(), 2);
             writer.octet_array(&self.area.plmn);
             writer.octet_array(&self.area.tac);
             if let Some(extensions) = &self.area.extensions {

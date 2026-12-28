@@ -50,8 +50,8 @@ Regenerate the protocol bindings when updating the generator.
 - **Breaking** The builder macros and `Ie::field_of` require an IE assigned to the message.
   To insert a deliberate exception in a builder, supply its criticality, for example `IGNORE Name(value)`.
 - **Breaking** Extraction macros check IE membership at compile time. Use `ie::<T>()` to read an unexpected IE.
-- **Breaking** Invalid reader and writer arguments return `ErrorKind::Argument`.
-  Use `?` on `Writer::bits` and `Writer::index`.
+- **Breaking** A reader and a writer panic for a constraint that no type has, such as a lower
+  bound above the upper one. A release build wrote or read a wrong value before.
 - **Breaking** Both `utf8_string` methods take character bounds and an extension flag.
   For unconstrained strings use `0, UNBOUNDED, false`. The writer returns a `Result`.
 - **Breaking** `Items` takes the item IE as its type parameter.
