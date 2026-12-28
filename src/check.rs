@@ -181,8 +181,9 @@ pub enum Deviation<P: Diagnostics> {
     ///
     /// - A number or a size outside a constraint with an extension marker, such as an
     ///   empty name of the type `SIZE (1..150, ...)`. The value decodes.
-    /// - An ENUMERATED or a CHOICE with an index that this version does not have. The
-    ///   value does not decode: `is_of_later_version()` of the error is `true`.
+    /// - An ENUMERATED or a CHOICE with an index that this version does not have, or an
+    ///   extension INTEGER that does not fit in its `u64` or `i64`. The value does not
+    ///   decode: `is_of_later_version()` of the error is `true`.
     OutsideRoot {
         /// The identifier of the IE.
         id: u16,

@@ -188,8 +188,9 @@ impl Error {
     /// Returns whether the octets hold a value that a later version of the type defines.
     ///
     /// The value is an ENUMERATED or a CHOICE with an index after the extension marker that
-    /// this version does not have, or an extension INTEGER of more than 64 bits. The octets
-    /// are correct, but this version cannot decode them:
+    /// this version does not have, or an extension INTEGER that does not fit in its `u64` or
+    /// `i64`, such as a negative number for a `u64`. The octets are correct, but this version
+    /// cannot decode them:
     ///
     /// ```
     /// use oxirush_aper::Reader;

@@ -28,7 +28,7 @@ Regenerate the protocol bindings when updating the generator.
 - `Reader::choice_index` checks the open type of an unknown CHOICE addition.
   Use `Reader::index` for ENUMERATED.
 - `Error::is_of_later_version` identifies unknown ENUMERATED and CHOICE additions, and extension
-  integers of more than 64 bits.
+  integers that do not fit in their `u64` or `i64`.
 - `ErrorKind::Limit` distinguishes a decoder limitation from a demonstrated wire error.
 - `ErrorKind::UnexpectedIe` identifies an unexpected list item. `ErrorIe::list` identifies the list.
 - `Encode::room` sets the initial capacity of `encode`. The default is 64 octets.

@@ -420,7 +420,7 @@ assert!(decode_strict::<Octets>(&truncated).is_err());
 
 `decode_strict` checks the wire encoding. `encode_strict` rejects values outside the current root of an extensible constraint.
 `Error::is_of_later_version()` is true for an ENUMERATED or CHOICE addition that the type does not have, and
-for an extension INTEGER that does not fit in 64 bits.
+for an extension INTEGER that does not fit in its `u64` or `i64`.
 `ErrorKind::Limit` means the decoder cannot represent the value.
 
 ## Limits
