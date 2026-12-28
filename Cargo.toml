@@ -45,7 +45,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 [dependencies]
 # oxirush-utils 0.6.0 is not on crates.io yet. The revision is here and not in a [patch],
 # which Cargo reads only in the workspace that it builds.
-oxirush-utils = { version = "0.6", git = "https://github.com/linouxis9/oxirush-utils", rev = "fd9186bebf7611f2bd81d3b2073fab7081b23457" }
+oxirush-utils = { version = "0.6", git = "https://github.com/linouxis9/oxirush-utils", rev = "d0721b88897bc57fc1ab5811db0ad6d5043b37d0" }
 
 [[test]]
 name = "json"
