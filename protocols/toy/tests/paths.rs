@@ -19,9 +19,9 @@
 //! what `select`, `set`, `remove`, `insert`, `open`, `check_path` and `enumerated_at`
 //! do with it.
 
-#![cfg(feature = "inspect")]
+#![cfg(feature = "tree")]
 
-use oxirush_toy::inspect;
+use oxirush_toy::paths;
 use oxirush_toy::toy::*;
 use oxirush_toy::tree;
 use oxirush_toy::tree::Value;
@@ -50,7 +50,7 @@ fn octets_of(pdu: &TOYPDU<'_>) -> Vec<Vec<u8>> {
 
 /// The values at `path` in `tree`.
 fn select(tree: &Value, path: &str) -> Vec<Value> {
-    let selected = inspect::select(tree, path).unwrap();
+    let selected = paths::select(tree, path).unwrap();
     selected.into_iter().cloned().collect()
 }
 
@@ -103,7 +103,7 @@ fn repeated_ies_are_edited_one_by_one_in_their_order() {
     .unwrap();
     let mut tree = pdu.to_tree();
     // Each goes by its position, which is how `paths` names it.
-    let paths = inspect::paths(&tree);
+    let paths = paths::paths(&tree);
     assert_eq!(
         paths,
         [
@@ -114,7 +114,7 @@ fn repeated_ies_are_edited_one_by_one_in_their_order() {
     );
     // The name selects each of them, in the order of the message.
     assert_eq!(select(&tree, "/toy/UE-Core-ID"), [tree!(1), tree!(2)]);
-    inspect::set(&mut tree, "/toy/2", tree!(3)).unwrap();
+    paths::set(&mut tree, "/toy/2", tree!(3)).unwrap();
     let edited = TOYPDU::from_tree(&tree).unwrap();
     let tree = edited.to_tree();
     assert_eq!(select(&tree, "/toy/UE-Core-ID"), [tree!(1), tree!(3)]);
@@ -130,8 +130,8 @@ fn an_edit_changes_the_ies_that_it_changes_and_no_other() {
     let wire = hex::decode("00024014000003000a0002002a000b00020007000f400104").unwrap();
     let pdu = TOYPDU::decode(&wire).unwrap();
     let mut tree = pdu.to_tree();
-    inspect::set(&mut tree, "/toy/Cause/radioNetwork", tree!("unspecified")).unwrap();
-    inspect::remove(&mut tree, "/toy/UE-Core-ID").unwrap();
+    paths::set(&mut tree, "/toy/Cause/radioNetwork", tree!("unspecified")).unwrap();
+    paths::remove(&mut tree, "/toy/UE-Core-ID").unwrap();
     let edited = TOYPDU::from_tree(&tree).unwrap();
     assert_eq!(
         hex::encode(edited.encode().unwrap()),
@@ -146,9 +146,9 @@ fn an_edit_changes_the_ies_that_it_changes_and_no_other() {
     );
     // A value set at a path changes the octets of its IE alone.
     let mut tree = release_request().to_tree();
-    inspect::set(&mut tree, "/toy/UE-RAN-ID", tree!(9)).unwrap();
+    paths::set(&mut tree, "/toy/UE-RAN-ID", tree!(9)).unwrap();
     let cause = tree!("Release Due To RAN Generated Reason");
-    inspect::set(&mut tree, "/toy/Cause/radioNetwork", cause).unwrap();
+    paths::set(&mut tree, "/toy/Cause/radioNetwork", cause).unwrap();
     let edited = TOYPDU::from_tree(&tree).unwrap();
     let (before, after) = (octets_of(&release_request()), octets_of(&edited));
     assert_eq!(after[0], before[0]);
@@ -164,7 +164,7 @@ fn a_transfer_is_its_decoded_value_which_an_edit_goes_into() {
     let mut tree = pdu.to_tree();
     let path = "/toy/TransferList/0/failureTransfer/cause/protocol";
     assert_eq!(select(&tree, path), [tree!("semantic-error")]);
-    inspect::set(&mut tree, path, tree!("abstract-syntax-error-reject")).unwrap();
+    paths::set(&mut tree, path, tree!("abstract-syntax-error-reject")).unwrap();
     let edited = TOYPDU::from_tree(&tree).unwrap();
     let checked = edited.to_tree();
     assert_eq!(
@@ -195,7 +195,7 @@ fn an_ie_whose_value_has_no_place_for_its_octets_is_its_octets() {
     assert_eq!(tree["ies"][0], tree!({"Areas": octets}));
     assert_eq!(TOYPDU::from_tree(&tree).unwrap().encode().unwrap(), wire);
     // A typed edit cannot drop the addition: there is no value to edit.
-    let error = inspect::set(&mut tree, "/toy/Areas/0/tAC", tree!(3)).unwrap_err();
+    let error = paths::set(&mut tree, "/toy/Areas/0/tAC", tree!(3)).unwrap_err();
     assert_eq!(error.kind(), tree::ErrorKind::OctetsOnly);
     assert_eq!(
         select(&tree, "/toy/Areas/octets"),
@@ -270,10 +270,10 @@ fn an_ie_that_does_not_decode_is_its_octets() {
     assert_eq!(select(&tree, "/toy/@id=60000/octets"), [tree!("c0ffee")]);
     assert_eq!(TOYPDU::from_tree(&tree).unwrap(), pdu);
     // Its octets are set, and its type is unknown, so a typed value has no encoding.
-    inspect::set(&mut tree, "/toy/0", tree!({"octets": "DECAFBAD"})).unwrap();
+    paths::set(&mut tree, "/toy/0", tree!({"octets": "DECAFBAD"})).unwrap();
     let edited = TOYPDU::from_tree(&tree).unwrap().to_tree();
     assert_eq!(select(&edited, "/toy/0/octets"), [tree!("decafbad")]);
-    inspect::set(&mut tree, "/toy/0", tree!(5)).unwrap();
+    paths::set(&mut tree, "/toy/0", tree!(5)).unwrap();
     assert!(TOYPDU::from_tree(&tree).is_err());
 }
 
@@ -291,7 +291,7 @@ fn an_ie_that_contains_a_type_is_its_decoded_value() {
     assert_eq!(tree, failure);
     let path = "/toy/FailureTransfer/cause/radioNetwork";
     assert_eq!(select(&tree, path), [tree!("unspecified")]);
-    inspect::set(&mut tree, path, tree!("user-inactivity")).unwrap();
+    paths::set(&mut tree, path, tree!("user-inactivity")).unwrap();
     let edited = TOYPDU::from_tree(&tree).unwrap();
     assert_eq!(select(&edited.to_tree(), path), [tree!("user-inactivity")]);
     // The other IEs keep their octets.
@@ -418,13 +418,13 @@ fn a_message_is_shown_and_written_by_name_to_any_depth() {
     // An IE of another form than a tree's is refused.
     let mut explicit = request.clone();
     let ies = tree!({"protocolIEs": [{"id": 31, "criticality": "reject", "value": "ipv4"}]});
-    inspect::set(&mut explicit, TRANSFER, ies).unwrap();
+    paths::set(&mut explicit, TRANSFER, ies).unwrap();
     assert!(written(&explicit).is_err());
     // A criticality that is written in the place of the one of the object set of the
     // transfer is sent, and shown.
     let mut unassigned = request.clone();
     let kind = format!("{TRANSFER}/TransferKind/criticality");
-    inspect::set(&mut unassigned, &kind, tree!("ignore")).unwrap();
+    paths::set(&mut unassigned, &kind, tree!("ignore")).unwrap();
     let pdu = TOYPDU::from_tree(&unassigned).unwrap();
     assert_eq!(pdu.to_tree(), unassigned);
     assert_ne!(pdu.encode().unwrap(), wire);
@@ -433,7 +433,7 @@ fn a_message_is_shown_and_written_by_name_to_any_depth() {
     // `to_tree` shows.
     let mut unexpected = request.clone();
     let cause = tree!({"Cause": {"misc": "unspecified"}});
-    inspect::insert(&mut unexpected, &format!("{TRANSFER}/-"), cause).unwrap();
+    paths::insert(&mut unexpected, &format!("{TRANSFER}/-"), cause).unwrap();
     let error = written(&unexpected).unwrap_err().to_string();
     assert_eq!(
         error,
@@ -443,7 +443,7 @@ fn a_message_is_shown_and_written_by_name_to_any_depth() {
     // An extension has the criticality of the extension set, and shows another one.
     let index = tree!({"ExtensionIndex": 2});
     let extensions = "/toy/TransferList/0/iE-Extensions";
-    inspect::set(&mut extended, extensions, tree!([index])).unwrap();
+    paths::set(&mut extended, extensions, tree!([index])).unwrap();
     let pdu = TOYPDU::from_tree(&extended).unwrap();
     let tree = pdu.to_tree();
     let value = select(&tree, &format!("{extensions}/ExtensionIndex"));
@@ -452,14 +452,14 @@ fn a_message_is_shown_and_written_by_name_to_any_depth() {
     for (criticality, shown) in [("ignore", None), ("reject", Some("reject"))] {
         let mut other = extended.clone();
         let of_index = format!("{extensions}/0/criticality");
-        inspect::set(&mut other, &of_index, tree!(criticality)).unwrap();
+        paths::set(&mut other, &of_index, tree!(criticality)).unwrap();
         let tree = TOYPDU::from_tree(&other).unwrap().to_tree();
         let shown: Vec<Value> = shown.into_iter().map(Value::from).collect();
         assert_eq!(select(&tree, &of_index), shown);
     }
     // One that the extension set does not have says its own.
     let name = tree!({"NodeName": "node-1"});
-    inspect::set(&mut extended, extensions, tree!([name])).unwrap();
+    paths::set(&mut extended, extensions, tree!([name])).unwrap();
     assert_eq!(
         written(&extended).unwrap_err().to_string(),
         "TransferItem has no extension NodeName: write its \
@@ -494,7 +494,7 @@ fn a_message_is_shown_and_written_by_name_to_any_depth() {
     // A transfer that does not decode has its octets, and so has an IE that contains a
     // type when its octets are not of that type.
     let mut undecoded = request.clone();
-    inspect::set(&mut undecoded, TRANSFER, tree!({"octets": "ff"})).unwrap();
+    paths::set(&mut undecoded, TRANSFER, tree!({"octets": "ff"})).unwrap();
     let pdu = TOYPDU::from_tree(&undecoded).unwrap();
     assert_eq!(pdu.to_tree(), undecoded);
     let failure = tree!({"message": "SetupFailure", "ies": [{"FailureTransfer": "ff"}]});
@@ -524,7 +524,7 @@ fn the_ies_of_a_transfer_go_by_name_in_its_place() {
         address.to_lowercase(),
     ] {
         assert_eq!(select(&tree, &path), [tree!(9)], "{path}");
-        assert_eq!(inspect::check_path(name, &path), Ok(()), "{path}");
+        assert_eq!(paths::check_path(name, &path), Ok(()), "{path}");
     }
     // An IE of the contained message goes by its name, its position or its identifier.
     for ie in ["TransferKind", "1", "@id=31", "protocolIEs/1/TransferKind"] {
@@ -536,17 +536,17 @@ fn the_ies_of_a_transfer_go_by_name_in_its_place() {
     let list = "/toy/TransferList";
     assert_eq!(select(&tree, &format!("{list}/*/transfer-ID")), [tree!(1)]);
     // The names of an ENUMERATED are found on the same path.
-    let names = inspect::enumerated_at(name, &format!("{TRANSFER}/TransferKind")).unwrap();
+    let names = paths::enumerated_at(name, &format!("{TRANSFER}/TransferKind")).unwrap();
     assert_eq!(names, Some(&["ipv4", "ipv6", "ipv4v6"][..]));
     // Edits take the same paths: a member is set, an entry is added and one taken out.
     let mut edited = tree.clone();
     let item = select(&tree, &format!("{list}/0"))[0].clone();
-    inspect::set(&mut edited, &format!("{list}/0/transfer-ID"), tree!(5)).unwrap();
-    inspect::insert(&mut edited, &format!("{list}/-"), item.clone()).unwrap();
-    inspect::insert(&mut edited, &format!("{list}/0"), item).unwrap();
-    inspect::set(&mut edited, &format!("{list}/0/transfer-ID"), tree!(7)).unwrap();
-    inspect::remove(&mut edited, &format!("{list}/2")).unwrap();
-    inspect::set(
+    paths::set(&mut edited, &format!("{list}/0/transfer-ID"), tree!(5)).unwrap();
+    paths::insert(&mut edited, &format!("{list}/-"), item.clone()).unwrap();
+    paths::insert(&mut edited, &format!("{list}/0"), item).unwrap();
+    paths::set(&mut edited, &format!("{list}/0/transfer-ID"), tree!(7)).unwrap();
+    paths::remove(&mut edited, &format!("{list}/2")).unwrap();
+    paths::set(
         &mut edited,
         &format!("{TRANSFER}/TransferKind"),
         tree!("ipv6"),
@@ -558,7 +558,7 @@ fn the_ies_of_a_transfer_go_by_name_in_its_place() {
     let kind = select(&after, &format!("{TRANSFER}/TransferKind"));
     assert_eq!(kind, [tree!("ipv6")]);
     let failure = format!("{list}/0/failureTransfer");
-    inspect::set(&mut edited, &failure, Value::Null).unwrap();
+    paths::set(&mut edited, &failure, Value::Null).unwrap();
     assert!(select(&edited, &failure).is_empty());
     // A name that the value does not have is refused with its members, and the tree is
     // as it was.
@@ -582,14 +582,14 @@ fn the_ies_of_a_transfer_go_by_name_in_its_place() {
         ),
     ] {
         for error in [
-            inspect::select(&edited, &path)
+            paths::select(&edited, &path)
                 .map(|_| ())
                 .unwrap_err()
                 .to_string(),
-            inspect::set(&mut edited, &path, tree!(1))
+            paths::set(&mut edited, &path, tree!(1))
                 .unwrap_err()
                 .to_string(),
-            inspect::check_path(name, &path).unwrap_err().to_string(),
+            paths::check_path(name, &path).unwrap_err().to_string(),
         ] {
             assert!(error.contains(value), "{path}: {error}");
             assert!(error.ends_with(&format!(" at {path}")), "{path}: {error}");
@@ -600,7 +600,7 @@ fn the_ies_of_a_transfer_go_by_name_in_its_place() {
     let address = tree!({"value": "0a0000", "length": 24});
     let mut other = tree.clone();
     let place = format!("{TRANSFER}/Tunnel/gTPTunnel/transportLayerAddress");
-    inspect::set(&mut other, &place, address.clone()).unwrap();
+    paths::set(&mut other, &place, address.clone()).unwrap();
     let other = sent(&other).unwrap();
     assert_eq!(select(&other, &place), [address]);
     assert_eq!(select(&other, &format!("{place}/value")), [tree!("0a0000")]);
@@ -636,14 +636,14 @@ fn octets_that_carry_a_type_are_written_and_selected_by_that_type() {
     // A path names the type. The types say whether it can select, and the octets are
     // opened before it does.
     let node = format!("{ie}/{name}/nodeName");
-    assert_eq!(inspect::check_path("SetupRequest", &node), Ok(()));
-    let error = inspect::select(&tree, &node).unwrap_err().to_string();
+    assert_eq!(paths::check_path("SetupRequest", &node), Ok(()));
+    let error = paths::select(&tree, &node).unwrap_err().to_string();
     assert!(error.contains("open decodes them"), "{error}");
-    let error = inspect::set(&mut tree, &node, tree!("node-2"))
+    let error = paths::set(&mut tree, &node, tree!("node-2"))
         .unwrap_err()
         .to_string();
     assert!(error.contains("open decodes them"), "{error}");
-    inspect::open(&mut tree, &node).unwrap();
+    paths::open(&mut tree, &node).unwrap();
     assert_eq!(select(&tree, &node), [tree!("node-1")]);
     // What was opened is selected by the type, in any case of its name, and its paths
     // are listed.
@@ -653,35 +653,35 @@ fn octets_that_carry_a_type_are_written_and_selected_by_that_type() {
     );
     let loose = format!("{ie}/{}/node_name", name.to_lowercase());
     assert_eq!(select(&tree, &loose), [tree!("node-1")]);
-    let paths = inspect::paths(&tree);
+    let paths = paths::paths(&tree);
     assert!(paths.iter().any(|(path, _)| *path == node), "{paths:?}");
     for (path, value) in &paths {
         assert_eq!(select(&tree, path), std::slice::from_ref(value), "{path}");
     }
     assert_eq!(TOYPDU::from_tree(&tree).unwrap(), pdu);
     // An edit goes into it.
-    inspect::set(&mut tree, &node, tree!("node-2")).unwrap();
-    inspect::remove(&mut tree, &format!("{ie}/{name}/message")).unwrap();
+    paths::set(&mut tree, &node, tree!("node-2")).unwrap();
+    paths::remove(&mut tree, &format!("{ie}/{name}/message")).unwrap();
     let mut after = sent(&tree).unwrap();
     assert!(select(&after, ie)[0].is_string());
-    inspect::open(&mut after, &node).unwrap();
+    paths::open(&mut after, &node).unwrap();
     assert_eq!(select(&after, &node), [tree!("node-2")]);
     assert!(select(&after, &format!("{ie}/{name}/message")).is_empty());
     // Octets that are not of the type are opened as their octets, which a path into
     // them says, and are sent as they came.
     let other = TOYPDU::from_tree(&setup(tree!("ff"))).unwrap();
     let mut tree = other.to_tree();
-    inspect::open(&mut tree, &node).unwrap();
+    paths::open(&mut tree, &node).unwrap();
     assert_eq!(
         select(&tree, &format!("{ie}/{name}")),
         [tree!({"octets": "ff"})]
     );
-    let error = inspect::select(&tree, &node).unwrap_err().to_string();
+    let error = paths::select(&tree, &node).unwrap_err().to_string();
     assert!(error.contains("the value is shown as octets"), "{error}");
     assert_eq!(TOYPDU::from_tree(&tree).unwrap(), other);
     // A path that goes through no such name opens nothing.
     let before = tree.clone();
-    inspect::open(&mut tree, "/toy/Areas").unwrap();
+    paths::open(&mut tree, "/toy/Areas").unwrap();
     assert_eq!(tree, before);
     // The name is one of a type that the IE may carry.
     let error = TOYPDU::from_tree(&setup(tree!({"Counts": {}})))
@@ -693,13 +693,13 @@ fn octets_that_carry_a_type_are_written_and_selected_by_that_type() {
     );
     let mut tree = other.to_tree();
     for path in [format!("{ie}/NoSuchType/tAC"), format!("{ie}/tAC")] {
-        let error = inspect::check_path("SetupRequest", &path).unwrap_err();
+        let error = paths::check_path("SetupRequest", &path).unwrap_err();
         assert!(
             error.to_string().contains(&format!("which has {name}")),
             "{error}"
         );
-        assert_eq!(inspect::select(&tree, &path), Err(error.clone()), "{path}");
-        assert_eq!(inspect::open(&mut tree, &path), Err(error), "{path}");
+        assert_eq!(paths::select(&tree, &path), Err(error.clone()), "{path}");
+        assert_eq!(paths::open(&mut tree, &path), Err(error), "{path}");
     }
 }
 
@@ -711,26 +711,26 @@ fn the_name_of_another_ie_after_a_position_says_which_ie_the_entry_is() {
     let endpoint = format!("{ies}/0/Tunnel/gTPTunnel/gTP-TEID");
     assert_eq!(select(&tree, &endpoint), [tree!(9)]);
     let other = format!("{ies}/0/TransferKind");
-    let error = inspect::select(&tree, &other).unwrap_err();
+    let error = paths::select(&tree, &other).unwrap_err();
     let text = error.to_string();
     assert!(
         text.starts_with("this IE is Tunnel, not TransferKind: "),
         "{error}"
     );
     assert!(text.contains("is not a member of Tunnel"), "{error}");
-    assert_eq!(inspect::set(&mut tree, &other, tree!("ipv6")), Err(error));
+    assert_eq!(paths::set(&mut tree, &other, tree!("ipv6")), Err(error));
     // Without a tree, the entry at a position is any IE, and the path is read against
     // the type that the name of the next segment gives it.
-    assert_eq!(inspect::check_path(name, &endpoint), Ok(()));
-    assert_eq!(inspect::check_path(name, &other), Ok(()));
+    assert_eq!(paths::check_path(name, &endpoint), Ok(()));
+    assert_eq!(paths::check_path(name, &other), Ok(()));
     let wrong = format!("{ies}/0/Tunnel/gTPTunel");
-    let error = inspect::check_path(name, &wrong).unwrap_err().to_string();
+    let error = paths::check_path(name, &wrong).unwrap_err().to_string();
     assert!(error.contains("is not a member of Tunnel"), "{error}");
-    let kinds = inspect::enumerated_at(name, &other).unwrap();
+    let kinds = paths::enumerated_at(name, &other).unwrap();
     assert_eq!(kinds, Some(&["ipv4", "ipv6", "ipv4v6"][..]));
     // An edit takes the same path, and an IE goes out whole.
-    inspect::set(&mut tree, &endpoint, tree!(7)).unwrap();
-    inspect::remove(&mut tree, &format!("{ies}/1")).unwrap();
+    paths::set(&mut tree, &endpoint, tree!(7)).unwrap();
+    paths::remove(&mut tree, &format!("{ies}/1")).unwrap();
     let after = sent(&tree).unwrap();
     assert_eq!(select(&after, &endpoint), [tree!(7)]);
     let transfer = &select(&after, TRANSFER)[0];
@@ -742,9 +742,9 @@ fn the_name_of_another_ie_after_a_position_says_which_ie_the_entry_is() {
     let mut tree = sent(&setup);
     let tree = tree.as_mut().unwrap();
     let node = "/toy/Container/ContainerBlob/nodeName";
-    inspect::open(tree, node).unwrap();
+    paths::open(tree, node).unwrap();
     assert_eq!(select(tree, node), [tree!("node-1")]);
-    assert_eq!(inspect::check_path("SetupRequest", node), Ok(()));
+    assert_eq!(paths::check_path("SetupRequest", node), Ok(()));
 }
 
 #[test]
@@ -762,8 +762,8 @@ fn well_known_values_are_shown_and_taken_as_they_are_usually_written() {
 
     // Edited as they are shown, a number in hexadecimal too.
     let before = TOYPDU::decode(&wire).unwrap();
-    inspect::set(&mut tree, &format!("{area}/tAC"), tree!("0x60B72F")).unwrap();
-    inspect::set(&mut tree, &network, tree!("001-01")).unwrap();
+    paths::set(&mut tree, &format!("{area}/tAC"), tree!("0x60B72F")).unwrap();
+    paths::set(&mut tree, &network, tree!("001-01")).unwrap();
     let edited = TOYPDU::from_tree(&tree).unwrap();
     let shown = edited.to_tree();
     assert_eq!(select(&shown, &format!("{area}/tAC")), [tree!(0x60B72F)]);
@@ -772,21 +772,21 @@ fn well_known_values_are_shown_and_taken_as_they_are_usually_written() {
     assert_eq!(octets_of(&edited)[1], octets_of(&before)[1]);
 
     // As JER writes them, after 0x where they are digits alone.
-    inspect::set(&mut tree, &format!("{area}/tAC"), tree!("60b72f")).unwrap();
-    inspect::set(&mut tree, &network, tree!("00f110")).unwrap();
+    paths::set(&mut tree, &format!("{area}/tAC"), tree!("60b72f")).unwrap();
+    paths::set(&mut tree, &network, tree!("00f110")).unwrap();
     assert_eq!(
         TOYPDU::from_tree(&tree).unwrap().encode().unwrap(),
         edited.encode().unwrap()
     );
     // Digits alone are refused: read in two ways, with both, and where both are one
     // number, with that number as JSON writes it.
-    inspect::set(&mut tree, &format!("{area}/tAC"), tree!("000010")).unwrap();
+    paths::set(&mut tree, &format!("{area}/tAC"), tree!("000010")).unwrap();
     let error = TOYPDU::from_tree(&tree).unwrap_err().to_string();
     assert!(
         error.contains("the number 10 ") && error.contains("the number 16"),
         "{error}"
     );
-    inspect::set(&mut tree, &format!("{area}/tAC"), tree!("000007")).unwrap();
+    paths::set(&mut tree, &format!("{area}/tAC"), tree!("000007")).unwrap();
     let error = TOYPDU::from_tree(&tree).unwrap_err().to_string();
     assert!(
         error.contains("\"000007\" is a number in quotes: write 7 without quotes"),
@@ -801,7 +801,7 @@ fn well_known_values_are_shown_and_taken_as_they_are_usually_written() {
         ("broadcastPLMNs/0", tree!("20-893")),
     ] {
         let mut tree = TOYPDU::decode(&wire).unwrap().to_tree();
-        inspect::set(&mut tree, &format!("{area}/{path}"), refused.clone()).unwrap();
+        paths::set(&mut tree, &format!("{area}/{path}"), refused.clone()).unwrap();
         assert!(TOYPDU::from_tree(&tree).is_err(), "{path} {refused}");
     }
 }
@@ -918,7 +918,7 @@ fn an_enumerated_value_is_named_whatever_its_case_and_separators() {
 /// `{ ipv6 (10), ipv4 (5), ..., ipv4v6 (7) }`.
 #[test]
 fn the_values_of_an_enumerated_have_the_indexes_of_per() {
-    let names = inspect::enumerated_at("SetupRequest", &format!("{TRANSFER}/TransferKind"));
+    let names = paths::enumerated_at("SetupRequest", &format!("{TRANSFER}/TransferKind"));
     assert_eq!(names.unwrap(), Some(&["ipv4", "ipv6", "ipv4v6"][..]));
     for (kind, octets, name) in [
         (TransferKind::ipv4, [0x00], "ipv4"),
@@ -939,7 +939,7 @@ fn the_values_of_an_enumerated_have_the_indexes_of_per() {
 #[test]
 fn the_ies_of_a_message_have_paths_by_their_names() {
     let tree = release_request().to_tree();
-    let printed: Vec<_> = (inspect::paths(&tree).iter())
+    let printed: Vec<_> = (paths::paths(&tree).iter())
         .map(|(path, value)| format!("{path} = {value}"))
         .collect();
     // In the order of the tree, which is that of the message.
@@ -965,15 +965,15 @@ fn the_ies_of_a_message_have_paths_by_their_names() {
     assert_eq!(select(&tree, "/toy/*").len(), 3);
     // The criticality of an IE is beside it where the message assigns another one.
     let shown = released(tree!([{"UE-RAN-ID": 7, "criticality": "ignore"}])).unwrap();
-    let listed = inspect::paths(&shown);
+    let listed = paths::paths(&shown);
     let criticality = ("/toy/UE-RAN-ID/criticality".to_string(), tree!("ignore"));
     assert!(listed.contains(&criticality), "{listed:?}");
     // Each path selects its value, and is one that its message can have.
-    for (path, value) in inspect::paths(&sent(&setup_request()).unwrap()) {
+    for (path, value) in paths::paths(&sent(&setup_request()).unwrap()) {
         assert!(!path.contains("protocolIEs"), "{path}");
         let tree = sent(&setup_request()).unwrap();
         assert_eq!(select(&tree, &path), [value], "{path}");
-        assert_eq!(inspect::check_path("SetupRequest", &path), Ok(()), "{path}");
+        assert_eq!(paths::check_path("SetupRequest", &path), Ok(()), "{path}");
     }
 }
 
@@ -982,12 +982,12 @@ fn ies_are_added_and_taken_out_at_a_path() {
     let mut tree = release_request().to_tree();
     // An IE by its name, with its value, at the end.
     let name = tree!({"NodeName": "node-1", "criticality": "ignore"});
-    inspect::insert(&mut tree, "/toy/-", name).unwrap();
+    paths::insert(&mut tree, "/toy/-", name).unwrap();
     // Given octets as an IE, before the cause.
     let unknown = tree!({"60000": {"octets": "c0ffee"}, "criticality": "ignore"});
-    inspect::insert(&mut tree, "/toy/Cause", unknown).unwrap();
-    inspect::remove(&mut tree, "/toy/UE-Core-ID").unwrap();
-    inspect::set(&mut tree, "/toy/UE-RAN-ID", tree!({"octets": "400102"})).unwrap();
+    paths::insert(&mut tree, "/toy/Cause", unknown).unwrap();
+    paths::remove(&mut tree, "/toy/UE-Core-ID").unwrap();
+    paths::set(&mut tree, "/toy/UE-RAN-ID", tree!({"octets": "400102"})).unwrap();
     let pdu = TOYPDU::from_tree(&tree).unwrap();
     let ids: Vec<_> = (pdu.protocol_ies().unwrap().0.iter())
         .map(|ie| ie.id.0)
@@ -1018,18 +1018,18 @@ fn the_ies_of_a_contained_message_go_by_name_in_its_place() {
     }
     // Edits take the same paths: the criticality of one IE, then the IE itself.
     let criticality = format!("{TRANSFER}/Tunnel/criticality");
-    inspect::set(&mut tree, &criticality, tree!("ignore")).unwrap();
+    paths::set(&mut tree, &criticality, tree!("ignore")).unwrap();
     assert_eq!(select(&tree, &criticality), [tree!("ignore")]);
     let count = select(&tree, &format!("{TRANSFER}/*")).len();
-    inspect::remove(&mut tree, &format!("{TRANSFER}/Tunnel")).unwrap();
+    paths::remove(&mut tree, &format!("{TRANSFER}/Tunnel")).unwrap();
     assert_eq!(select(&tree, &format!("{TRANSFER}/*")).len(), count - 1);
     let unknown = tree!({"60000": {"octets": "00"}, "criticality": "ignore"});
-    inspect::insert(&mut tree, &format!("{TRANSFER}/-"), unknown).unwrap();
+    paths::insert(&mut tree, &format!("{TRANSFER}/-"), unknown).unwrap();
     assert_eq!(
         select(&tree, &format!("{TRANSFER}/@id=60000/octets")),
         [tree!("00")]
     );
-    let error = inspect::select(&tree, &format!("{TRANSFER}/misspelled"))
+    let error = paths::select(&tree, &format!("{TRANSFER}/misspelled"))
         .unwrap_err()
         .to_string();
     assert!(error.contains("is not an IE of TOY"), "{error}");
@@ -1059,7 +1059,7 @@ fn a_path_that_names_nothing_is_refused_and_changes_nothing() {
         ("toy/Cause", "expected a path that starts with \"/\""),
         ("/toy/@id=70000", "is not the identifier of an IE"),
     ] {
-        let error = inspect::select(&tree, path).unwrap_err().to_string();
+        let error = paths::select(&tree, path).unwrap_err().to_string();
         assert!(error.contains(reason), "{path}: {error}");
     }
     for (path, reason) in [
@@ -1070,12 +1070,12 @@ fn a_path_that_names_nothing_is_refused_and_changes_nothing() {
         ),
         ("/toy/7", "the path selects nothing"),
     ] {
-        let error = inspect::set(&mut tree, path, tree!(1))
+        let error = paths::set(&mut tree, path, tree!(1))
             .unwrap_err()
             .to_string();
         assert!(error.contains(reason), "{path}: {error}");
     }
-    assert!(inspect::remove(&mut tree, "/toy/NAS-PDU").is_err());
+    assert!(paths::remove(&mut tree, "/toy/NAS-PDU").is_err());
     assert_eq!(tree, before);
 }
 
@@ -1093,12 +1093,12 @@ fn a_message_goes_by_the_name_that_asn1_gives_it() {
     assert_eq!(Toy::object_set_named("NoSuchMessage"), None);
     // A tree that is written from its name.
     let mut tree = tree!({"message": "release request", "ies": []});
-    inspect::insert(&mut tree, "/toy/-", tree!({"UE-RAN-ID": 7})).unwrap();
+    paths::insert(&mut tree, "/toy/-", tree!({"UE-RAN-ID": 7})).unwrap();
     let pdu = TOYPDU::from_tree(&tree).unwrap();
     assert_eq!(name_of(&pdu), Some("ReleaseRequest"));
     assert_eq!(pdu.direction(), Direction::Initiating);
     // The name of an ENUMERATED value of the PDU itself is taken as any other.
-    inspect::set(&mut tree, "/criticality", tree!("Reject")).unwrap();
+    paths::set(&mut tree, "/criticality", tree!("Reject")).unwrap();
     let pdu = TOYPDU::from_tree(&tree).unwrap();
     assert_eq!(pdu.to_tree()["criticality"], tree!("reject"));
 }
@@ -1111,29 +1111,29 @@ fn null_takes_an_optional_member_out_and_a_transfer_is_set_as_its_octets() {
     // selected.
     let failure = format!("{item}/failureTransfer");
     let mut edited = tree.clone();
-    inspect::set(&mut edited, &failure, Value::Null).unwrap();
+    paths::set(&mut edited, &failure, Value::Null).unwrap();
     let mut edited = sent(&edited).unwrap();
     assert!(select(&edited, &failure).is_empty());
-    let error = inspect::set(&mut edited, &failure, Value::Null)
+    let error = paths::set(&mut edited, &failure, Value::Null)
         .unwrap_err()
         .to_string();
     assert!(error.contains("the path selects nothing"), "{error}");
     // A transfer is set as its octets, as the value of an IE is.
     let mut edited = tree.clone();
-    inspect::set(&mut edited, TRANSFER, tree!({"octets": "00"})).unwrap();
+    paths::set(&mut edited, TRANSFER, tree!({"octets": "00"})).unwrap();
     let after = sent(&edited).unwrap();
     assert_eq!(select(&after, &format!("{TRANSFER}/octets")), [tree!("00")]);
     // Its decoded value is not taken out from what holds it as a member that its type
     // always has.
     let mut edited = tree.clone();
-    let error = inspect::remove(&mut edited, TRANSFER)
+    let error = paths::remove(&mut edited, TRANSFER)
         .unwrap_err()
         .to_string();
     assert!(error.contains("its type always has it"), "{error}");
 }
 
 #[test]
-fn what_is_nested_deeper_than_the_inspection_goes_keeps_its_octets() {
+fn what_is_nested_deeper_than_a_tree_goes_keeps_its_octets() {
     // A cause in the extension of a cause, forty times.
     let mut cause = Cause::misc(CauseMisc::unspecified);
     for _ in 0..40 {
@@ -1154,7 +1154,7 @@ fn what_is_nested_deeper_than_the_inspection_goes_keeps_its_octets() {
     let tree = pdu.to_tree();
     // A path has 64 segments at most: the deepest value is listed whole, at a path that
     // selects it.
-    let paths = inspect::paths(&tree);
+    let paths = paths::paths(&tree);
     let (deepest, value) = (paths.iter())
         .max_by_key(|(path, _)| path.matches('/').count())
         .unwrap();
@@ -1164,7 +1164,7 @@ fn what_is_nested_deeper_than_the_inspection_goes_keeps_its_octets() {
         "{deepest}"
     );
     assert_eq!(select(&tree, deepest), std::slice::from_ref(value));
-    // The cause at the bottom, deeper than the inspection goes, is its octets.
+    // The cause at the bottom, deeper than a tree goes, is its octets.
     assert!(tree.to_string().contains("\"octets\""), "{tree}");
     // The other IEs are read, and the PDU is sent as it came.
     assert_eq!(select(&tree, "/toy/UE-RAN-ID"), [tree!(7)]);
@@ -1172,7 +1172,7 @@ fn what_is_nested_deeper_than_the_inspection_goes_keeps_its_octets() {
 }
 
 #[test]
-fn the_levels_that_the_inspection_decodes_are_counted_through_a_transfer() {
+fn the_levels_that_a_tree_decodes_are_counted_through_a_transfer() {
     // A cause in the extension of a cause, forty times.
     let mut cause = Cause::misc(CauseMisc::unspecified);
     for _ in 0..40 {
@@ -1186,7 +1186,7 @@ fn the_levels_that_the_inspection_decodes_are_counted_through_a_transfer() {
     let octets = hex::encode(oxirush_toy::encode(&cause).unwrap());
     let decoded = |path: &str| {
         let mut tree = setup_request();
-        inspect::insert(
+        paths::insert(
             &mut tree,
             path,
             tree!({"Cause": {"octets": &octets}, "criticality": "ignore"}),
@@ -1211,7 +1211,7 @@ fn a_member_is_written_in_any_spelling_of_its_name() {
         members.insert(extensions, index.clone());
         let carried = members.shift_remove("setupTransfer").unwrap();
         members.insert(transfer, carried);
-        inspect::set(&mut tree, entry, item).unwrap();
+        paths::set(&mut tree, entry, item).unwrap();
         let pdu = TOYPDU::from_tree(&tree).map_err(|error| error.to_string());
         pdu.map(|pdu| pdu.to_tree())
     };
@@ -1228,7 +1228,7 @@ fn a_member_is_written_in_any_spelling_of_its_name() {
 #[test]
 fn a_member_that_is_absent_selects_nothing_and_one_that_its_type_has_not_is_an_error() {
     let tree = release_request().to_tree();
-    let select = |path: &str| inspect::select(&tree, path);
+    let select = |path: &str| paths::select(&tree, path);
     // The alternative of a CHOICE that is there, and another one.
     let cause = tree!("user-inactivity");
     assert_eq!(select("/toy/Cause/radioNetwork").unwrap(), [&cause]);
@@ -1254,13 +1254,13 @@ fn a_member_that_is_absent_selects_nothing_and_one_that_its_type_has_not_is_an_e
     // A list of values has no IEs to name.
     let setup = sent(&setup_request()).unwrap();
     let list = "/toy/TransferList";
-    let absent = inspect::select(&setup, &format!("{list}/0/iE-Extensions"));
+    let absent = paths::select(&setup, &format!("{list}/0/iE-Extensions"));
     assert!(absent.unwrap().is_empty());
-    let error = inspect::select(&setup, &format!("{list}/Cause"))
+    let error = paths::select(&setup, &format!("{list}/Cause"))
         .unwrap_err()
         .to_string();
     assert!(error.contains("go by position"), "{error}");
-    let error = inspect::select(&setup, &format!("{list}/0/transfer-id-typo"))
+    let error = paths::select(&setup, &format!("{list}/0/transfer-id-typo"))
         .unwrap_err()
         .to_string();
     assert!(
@@ -1294,13 +1294,13 @@ fn a_procedure_that_the_specification_does_not_have_has_a_tree_of_its_ies() {
     assert_eq!(TOYPDU::from_tree(&tree).unwrap(), pdu);
     // Each IE is read with the type of its identifier, and has its name.
     assert_eq!(select(&tree, "/toy/UE-RAN-ID"), [tree!(7)]);
-    let paths = inspect::paths(&tree);
+    let paths = paths::paths(&tree);
     assert!(
         paths.contains(&("/toy/UE-Core-ID".to_string(), tree!(1))),
         "{paths:?}"
     );
     // An edit of it is sent under the same procedure code.
-    inspect::set(&mut tree, "/toy/UE-RAN-ID", tree!(9)).unwrap();
+    paths::set(&mut tree, "/toy/UE-RAN-ID", tree!(9)).unwrap();
     let edited = TOYPDU::from_tree(&tree).unwrap();
     assert_eq!(edited.procedure_code(), 200);
     assert_eq!(select(&edited.to_tree(), "/toy/UE-RAN-ID"), [tree!(9)]);
@@ -1332,15 +1332,15 @@ fn an_edit_that_one_place_refuses_is_done_at_none() {
     let before = tree.clone();
     // The cause takes the edit, and the tunnel refuses the path.
     let everywhere = "/toy/*/radioNetwork";
-    let error = inspect::set(&mut tree, everywhere, tree!("unspecified"))
+    let error = paths::set(&mut tree, everywhere, tree!("unspecified"))
         .unwrap_err()
         .to_string();
     assert!(error.contains("is not a member of Tunnel"), "{error}");
     assert_eq!(tree, before);
-    assert!(inspect::remove(&mut tree, everywhere).is_err());
+    assert!(paths::remove(&mut tree, everywhere).is_err());
     assert_eq!(tree, before);
     // The cause alone takes it.
-    inspect::set(&mut tree, "/toy/Cause/radioNetwork", tree!("unspecified")).unwrap();
+    paths::set(&mut tree, "/toy/Cause/radioNetwork", tree!("unspecified")).unwrap();
     assert_eq!(
         select(&tree, "/toy/Cause/radioNetwork"),
         [tree!("unspecified")]
@@ -1351,7 +1351,7 @@ fn an_edit_that_one_place_refuses_is_done_at_none() {
     let both = tree["ies"].as_array().unwrap().clone();
     tree["ies"].as_array_mut().unwrap().extend(both);
     let before = tree.clone();
-    assert!(inspect::remove(&mut tree, "/toy/*/radioNetwork").is_err());
+    assert!(paths::remove(&mut tree, "/toy/*/radioNetwork").is_err());
     assert_eq!(tree, before);
 }
 
@@ -1359,11 +1359,11 @@ fn an_edit_that_one_place_refuses_is_done_at_none() {
 fn an_edit_names_a_member_that_the_type_has_and_keeps_what_it_always_has() {
     let mut tree = release_request().to_tree();
     let before = tree.clone();
-    let error = inspect::set(&mut tree, "/toy/Cause/misspelled", tree!(1))
+    let error = paths::set(&mut tree, "/toy/Cause/misspelled", tree!(1))
         .unwrap_err()
         .to_string();
     assert!(error.contains("is not a member of Cause"), "{error}");
-    let error = inspect::remove(&mut tree, "/toy/Cause/radioNetwork")
+    let error = paths::remove(&mut tree, "/toy/Cause/radioNetwork")
         .unwrap_err()
         .to_string();
     assert!(
@@ -1372,7 +1372,7 @@ fn an_edit_names_a_member_that_the_type_has_and_keeps_what_it_always_has() {
     );
     assert_eq!(tree, before);
     // An alternative takes the place of the one that is there.
-    inspect::set(&mut tree, "/toy/Cause/nas", tree!("normal-release")).unwrap();
+    paths::set(&mut tree, "/toy/Cause/nas", tree!("normal-release")).unwrap();
     let written = sent(&tree).unwrap();
     assert_eq!(
         select(&written, "/toy/Cause"),
@@ -1381,16 +1381,16 @@ fn an_edit_names_a_member_that_the_type_has_and_keeps_what_it_always_has() {
     // A member that the type always has stays, and an optional one is added by its name.
     let mut setup = sent(&setup_request()).unwrap();
     let item = "/toy/TransferList/0";
-    let error = inspect::remove(&mut setup, &format!("{item}/transfer-ID"))
+    let error = paths::remove(&mut setup, &format!("{item}/transfer-ID"))
         .unwrap_err()
         .to_string();
     assert!(error.contains("its type always has it"), "{error}");
-    let error = inspect::set(&mut setup, &format!("{item}/transfer-ID"), Value::Null)
+    let error = paths::set(&mut setup, &format!("{item}/transfer-ID"), Value::Null)
         .unwrap_err()
         .to_string();
     assert!(error.contains("its type always has it"), "{error}");
     let index = tree!([{"ExtensionIndex": 1, "criticality": "ignore"}]);
-    inspect::set(&mut setup, &format!("{item}/ie_extensions"), index).unwrap();
+    paths::set(&mut setup, &format!("{item}/ie_extensions"), index).unwrap();
     let written = sent(&setup).unwrap();
     let index = format!("{item}/iE-Extensions/ExtensionIndex");
     assert_eq!(select(&written, &index), [tree!(1)]);
@@ -1414,7 +1414,7 @@ fn a_name_is_its_letters_and_its_digits() {
     assert_eq!(select(&tree, "/Message"), select(&tree, "/message"));
     // An edit writes the member by the name that ASN.1 gives it.
     let mut edited = tree.clone();
-    inspect::set(&mut edited, "/toy/cause/NAS", tree!("deregister")).unwrap();
+    paths::set(&mut edited, "/toy/cause/NAS", tree!("deregister")).unwrap();
     assert_eq!(
         select(&edited, "/toy/Cause"),
         [tree!({"nas": "deregister"})]
@@ -1450,7 +1450,7 @@ fn a_path_is_checked_against_a_message_without_a_tree() {
         ("SetupRequest", &format!("{TRANSFER}/protocolIEs/0/Tunnel")),
         ("SetupRequest", &format!("{TRANSFER}/@id=29/gTPTunnel")),
     ] {
-        let checked = inspect::check_path(message, path);
+        let checked = paths::check_path(message, path);
         assert!(checked.is_ok(), "{message} {path}: {checked:?}");
     }
     for (message, path, reason) in [
@@ -1499,7 +1499,7 @@ fn a_path_is_checked_against_a_message_without_a_tree() {
         ),
         ("SetupRequest", "/toy/TransferList/Cause", "go by position"),
     ] {
-        let error = inspect::check_path(message, path).unwrap_err().to_string();
+        let error = paths::check_path(message, path).unwrap_err().to_string();
         assert!(error.contains(reason), "{message} {path}: {error}");
     }
 }
@@ -1531,17 +1531,17 @@ fn a_path_is_the_names_of_the_tree_and_value_after_an_ie_is_refused() {
         ("/toy/NAS-PDU/value", "/toy/NAS-PDU"),
         ("/toy/@id=60000/value", "/toy/@id=60000"),
     ] {
-        let error = inspect::select(&tree, path).unwrap_err();
+        let error = paths::select(&tree, path).unwrap_err();
         assert_eq!(error.kind(), tree::ErrorKind::Path, "{path}");
         assert_eq!(error.to_string(), joined(written, path));
-        assert!(inspect::select(&tree, written).is_ok(), "{written}");
+        assert!(paths::select(&tree, written).is_ok(), "{written}");
         for refused in [
-            inspect::set(&mut tree, path, tree!(1)),
-            inspect::remove(&mut tree, path),
-            inspect::insert(&mut tree, path, tree!(1)),
-            inspect::open(&mut tree, path),
-            inspect::check_path("ReleaseRequest", path),
-            inspect::enumerated_at("ReleaseRequest", path).map(|_| ()),
+            paths::set(&mut tree, path, tree!(1)),
+            paths::remove(&mut tree, path),
+            paths::insert(&mut tree, path, tree!(1)),
+            paths::open(&mut tree, path),
+            paths::check_path("ReleaseRequest", path),
+            paths::enumerated_at("ReleaseRequest", path).map(|_| ()),
         ] {
             let refused = refused.map_err(|error| error.to_string());
             assert_eq!(refused, Err(joined(written, path)));
@@ -1575,13 +1575,13 @@ fn a_path_is_the_names_of_the_tree_and_value_after_an_ie_is_refused() {
             "/toy/Items/0/item-ID".to_string(),
         ),
     ] {
-        let error = inspect::select(tree, &path).unwrap_err().to_string();
+        let error = paths::select(tree, &path).unwrap_err().to_string();
         assert_eq!(error, joined(&written, &path));
-        assert!(inspect::select(tree, &written).is_ok(), "{written}");
+        assert!(paths::select(tree, &written).is_ok(), "{written}");
     }
     let tree = with_algorithms(24).to_tree();
     assert_eq!(select(&tree, "/toy/Algorithms/value"), [tree!("c00000")]);
-    let checked = inspect::check_path("SetupRequest", "/toy/Algorithms/value");
+    let checked = paths::check_path("SetupRequest", "/toy/Algorithms/value");
     assert_eq!(checked, Ok(()));
 }
 
@@ -1604,15 +1604,15 @@ fn a_private_message_has_no_ies_under_the_root() {
     assert_eq!(tree, tree!({"message": "PrivateMessage", "octets": octets}));
     assert_eq!(TOYPDU::from_tree(&tree).unwrap(), pdu);
     let reason = "a message PrivateMessage has no IEs: its tree has its octets";
-    let error = inspect::select(&tree, "/toy/Cause")
+    let error = paths::select(&tree, "/toy/Cause")
         .unwrap_err()
         .to_string();
     assert!(error.contains(reason), "{error}");
-    let error = inspect::check_path("PrivateMessage", "/toy/Cause")
+    let error = paths::check_path("PrivateMessage", "/toy/Cause")
         .unwrap_err()
         .to_string();
     assert!(error.contains(reason), "{error}");
-    assert_eq!(inspect::check_path("PrivateMessage", "/octets"), Ok(()));
+    assert_eq!(paths::check_path("PrivateMessage", "/octets"), Ok(()));
 }
 
 /// A SETUP REQUEST with counts: the downlink one is an INTEGER (0..4000000000000, ...).
@@ -1645,7 +1645,7 @@ fn an_integer_of_two_to_the_63_or_more_is_a_number() {
         assert_eq!(select(&tree, downlink), [tree!(count)]);
         assert_eq!(TOYPDU::from_tree(&tree).unwrap().encode().unwrap(), wire);
         // Edited, it is what the bindings encode for the other number.
-        inspect::set(&mut tree, downlink, tree!(count - 1)).unwrap();
+        paths::set(&mut tree, downlink, tree!(count - 1)).unwrap();
         assert_eq!(TOYPDU::from_tree(&tree).unwrap(), counted(count - 1));
     }
     // The count has an extension marker, so a later version may have a count of 2^64
@@ -1735,7 +1735,7 @@ fn a_bit_string_of_another_size_than_its_type_gives_has_its_length() {
     // The size that the type gives: hexadecimal, read and edited.
     let mut tree = with_algorithms(16).to_tree();
     assert_eq!(select(&tree, algorithms), [tree!("c000")]);
-    inspect::set(&mut tree, algorithms, tree!("8000")).unwrap();
+    paths::set(&mut tree, algorithms, tree!("8000")).unwrap();
     assert_eq!(select(&sent(&tree).unwrap(), algorithms), [tree!("8000")]);
     // 20 bits and 24 bits are the same three octets, and not the same string.
     for bits in [20, 24] {
@@ -1746,20 +1746,20 @@ fn a_bit_string_of_another_size_than_its_type_gives_has_its_length() {
         // Its two members have paths, which a message is checked against.
         let length = format!("{algorithms}/length");
         assert_eq!(select(&tree, &length), [tree!(bits)]);
-        let paths = inspect::paths(&tree);
+        let paths = paths::paths(&tree);
         assert!(paths.iter().any(|(path, _)| *path == length), "{paths:?}");
-        assert_eq!(inspect::check_path("SetupRequest", &length), Ok(()));
+        assert_eq!(paths::check_path("SetupRequest", &length), Ok(()));
         assert_eq!(TOYPDU::from_tree(&tree).unwrap().encode().unwrap(), wire);
         // Edited to the size of the type, it is what the bindings encode for that.
-        inspect::set(&mut tree, algorithms, tree!("c000")).unwrap();
+        paths::set(&mut tree, algorithms, tree!("c000")).unwrap();
         assert_eq!(TOYPDU::from_tree(&tree).unwrap(), with_algorithms(16));
     }
     // From the size of the type to another one, by the whole value and by its length.
     let mut tree = with_algorithms(16).to_tree();
     let longer = tree!({"value": "c00000", "length": 24});
-    inspect::set(&mut tree, algorithms, longer).unwrap();
+    paths::set(&mut tree, algorithms, longer).unwrap();
     assert_eq!(TOYPDU::from_tree(&tree).unwrap(), with_algorithms(24));
-    inspect::set(&mut tree, &format!("{algorithms}/length"), tree!(20)).unwrap();
+    paths::set(&mut tree, &format!("{algorithms}/length"), tree!(20)).unwrap();
     assert_eq!(TOYPDU::from_tree(&tree).unwrap(), with_algorithms(20));
     // What is not the string that it says is refused: three octets without a length
     // are not the 16 bits of the type, and 20 bits are not two octets.
@@ -1826,8 +1826,8 @@ fn an_ie_of_an_extension_has_the_type_of_what_it_extends() {
     assert_eq!(shown, tree);
     assert_eq!(select(&shown, item), [tree!(3)]);
     // Edited, each by its own type.
-    inspect::set(&mut shown, item, tree!(8)).unwrap();
-    inspect::set(&mut shown, transfer, tree!(1)).unwrap();
+    paths::set(&mut shown, item, tree!(8)).unwrap();
+    paths::set(&mut shown, transfer, tree!(1)).unwrap();
     let edited = TOYPDU::from_tree(&shown).unwrap();
     assert_eq!(octets(&edited), (of_item(8), of_transfer(1)));
     // A path is read against the type without a tree, by the name of the IE, by its
@@ -1838,12 +1838,12 @@ fn an_ie_of_an_extension_has_the_type_of_what_it_extends() {
     ] {
         for ie in ["ExtensionIndex", "@id=40", "0/ExtensionIndex"] {
             let value = format!("{extensions}/{ie}");
-            let checked = inspect::check_path("SetupRequest", &value);
+            let checked = paths::check_path("SetupRequest", &value);
             assert_eq!(checked, Ok(()), "{value}");
-            let names = inspect::enumerated_at("SetupRequest", &value);
+            let names = paths::enumerated_at("SetupRequest", &value);
             assert_eq!(names, Ok(None), "{value}");
             let member = format!("{value}/member");
-            let refused = inspect::check_path("SetupRequest", &member)
+            let refused = paths::check_path("SetupRequest", &member)
                 .unwrap_err()
                 .to_string();
             assert!(refused.contains("has no members, found"), "{refused}");
@@ -1919,7 +1919,7 @@ fn the_items_of_a_list_go_by_their_names_or_their_positions() {
     ] {
         let selected = select(&tree, &format!("{path}/item-ID"));
         assert_eq!(selected, [tree!(1)], "{path}");
-        let checked = inspect::check_path(name, &format!("{path}/item-ID"));
+        let checked = paths::check_path(name, &format!("{path}/item-ID"));
         assert_eq!(checked, Ok(()), "{path}");
     }
     // The name of the item and its identifier select each item.
@@ -1930,29 +1930,29 @@ fn the_items_of_a_list_go_by_their_names_or_their_positions() {
     // An item has the criticality that its object set assigns, which the tree leaves out.
     assert!(select(&tree, &format!("{list}/0/criticality")).is_empty());
     assert_eq!(select(&tree, &format!("{list}/*")).len(), 2);
-    let names = inspect::enumerated_at(name, &format!("{list}/Item/cause/nas")).unwrap();
+    let names = paths::enumerated_at(name, &format!("{list}/Item/cause/nas")).unwrap();
     assert_eq!(
         names,
         Some(&["normal-release", "deregister", "unspecified"][..])
     );
     assert_eq!(
-        inspect::enumerated_at(name, &format!("{list}/@id=23/cause/nas")),
+        paths::enumerated_at(name, &format!("{list}/@id=23/cause/nas")),
         Ok(names)
     );
     // Edits take the same paths: a member is set, an item is added and one taken out.
     let mut edited = tree.clone();
     let first = select(&tree, &format!("{list}/0"))[0].clone();
     let entry = tree!({"Item": first});
-    inspect::set(&mut edited, &format!("{list}/1/item-ID"), tree!(5)).unwrap();
-    inspect::insert(&mut edited, &format!("{list}/-"), entry.clone()).unwrap();
-    inspect::insert(&mut edited, &format!("{list}/0"), entry).unwrap();
-    inspect::set(
+    paths::set(&mut edited, &format!("{list}/1/item-ID"), tree!(5)).unwrap();
+    paths::insert(&mut edited, &format!("{list}/-"), entry.clone()).unwrap();
+    paths::insert(&mut edited, &format!("{list}/0"), entry).unwrap();
+    paths::set(
         &mut edited,
         &format!("{list}/0/cause/nas"),
         tree!("unspecified"),
     )
     .unwrap();
-    inspect::remove(&mut edited, &format!("{list}/3")).unwrap();
+    paths::remove(&mut edited, &format!("{list}/3")).unwrap();
     let after = sent(&edited).unwrap();
     let ids = select(&after, &format!("{list}/*/item-ID"));
     assert_eq!(ids, [tree!(1), tree!(1), tree!(5)]);
@@ -1971,14 +1971,14 @@ fn the_items_of_a_list_go_by_their_names_or_their_positions() {
         ),
     ] {
         for error in [
-            inspect::select(&edited, &path)
+            paths::select(&edited, &path)
                 .map(|_| ())
                 .unwrap_err()
                 .to_string(),
-            inspect::set(&mut edited, &path, tree!(1))
+            paths::set(&mut edited, &path, tree!(1))
                 .unwrap_err()
                 .to_string(),
-            inspect::check_path(name, &path).unwrap_err().to_string(),
+            paths::check_path(name, &path).unwrap_err().to_string(),
         ] {
             assert!(error.contains(reason), "{path}: {error}");
         }
@@ -2005,24 +2005,24 @@ fn an_alternative_of_the_type_null_is_a_value() {
     assert_eq!(tree, unassigned);
     assert_eq!(select(&tree, "/toy/Tunnel/unassigned"), [Value::Null]);
     assert_eq!(select(&tree, "/toy/Tunnel/*"), [Value::Null]);
-    let paths = inspect::paths(&tree);
+    let paths = paths::paths(&tree);
     assert!(
         paths.contains(&("/toy/Tunnel/unassigned".to_string(), Value::Null)),
         "{paths:?}"
     );
     // An alternative that is not there selects nothing.
     assert!(select(&tree, "/toy/Tunnel/gTPTunnel").is_empty());
-    let checked = inspect::check_path("SetupRequest", "/toy/Tunnel/unassigned");
+    let checked = paths::check_path("SetupRequest", "/toy/Tunnel/unassigned");
     assert_eq!(checked, Ok(()));
     // `null` set there is that alternative, in the place of the one there.
     let mut edited = sent(&with_tunnel(tunnel())).unwrap();
-    inspect::set(&mut edited, "/toy/Tunnel/unassigned", Value::Null).unwrap();
+    paths::set(&mut edited, "/toy/Tunnel/unassigned", Value::Null).unwrap();
     assert_eq!(edited, unassigned);
     assert_eq!(sent(&edited).unwrap(), unassigned);
     // Elsewhere, `null` takes an optional member out, which then selects nothing.
     let mut setup = sent(&setup_request()).unwrap();
     let failure = "/toy/TransferList/0/failureTransfer";
-    inspect::set(&mut setup, failure, Value::Null).unwrap();
+    paths::set(&mut setup, failure, Value::Null).unwrap();
     assert!(select(&setup, failure).is_empty());
 }
 
@@ -2035,7 +2035,7 @@ fn an_alternative_of_the_type_null_is_a_value_in_a_procedure_that_the_tables_lac
     octets[1] = 200;
     let tree = TOYPDU::decode(&octets).unwrap().to_tree();
     assert_eq!(tree["procedure_code"], tree!(200));
-    let paths = inspect::paths(&tree);
+    let paths = paths::paths(&tree);
     assert!(
         paths.contains(&("/toy/Tunnel/unassigned".to_string(), Value::Null)),
         "{paths:?}"
@@ -2061,7 +2061,7 @@ fn a_view_in_the_json_encoding_rules_is_read_as_a_tree() {
             {"id": 20, "criticality": "ignore", "value": "node-1"},
         ]},
     });
-    let tree = oxirush_toy::inspect::__tree_of_jer(&view).unwrap();
+    let tree = oxirush_toy::paths::__tree_of_jer(&view).unwrap();
     assert_eq!(
         tree,
         tree!({"message": "SetupRequest", "ies": [
@@ -2076,7 +2076,7 @@ fn a_view_in_the_json_encoding_rules_is_read_as_a_tree() {
         .as_object_mut()
         .unwrap()
         .shift_remove("procedure_code");
-    assert!(oxirush_toy::inspect::__tree_of_jer(&without).is_err());
+    assert!(oxirush_toy::paths::__tree_of_jer(&without).is_err());
 }
 
 /// A transfer is the value that it contains in the JSON Encoding Rules, as pycrate writes
@@ -2085,7 +2085,7 @@ fn a_view_in_the_json_encoding_rules_is_read_as_a_tree() {
 #[test]
 fn a_transfer_in_the_json_encoding_rules_is_read_as_its_decoded_value() {
     let read = |view: Value| {
-        let tree = oxirush_toy::inspect::__tree_of_jer(&view).unwrap();
+        let tree = oxirush_toy::paths::__tree_of_jer(&view).unwrap();
         TOYPDU::from_tree(&tree).map(|_| tree)
     };
     let failure = tree!({"cause": {"protocol": "semantic-error"}});
@@ -2144,23 +2144,23 @@ fn a_value_that_no_table_describes_has_the_members_of_its_tree() {
         {"60000": {"a": 1}, "criticality": "ignore"},
     ]});
     assert_eq!(select(&tree, "/toy/@id=60000/a"), [tree!(1)]);
-    inspect::set(&mut tree, "/toy/@id=60000/b", tree!(2)).unwrap();
+    paths::set(&mut tree, "/toy/@id=60000/b", tree!(2)).unwrap();
     assert_eq!(tree["ies"][0]["60000"], tree!({"a": 1, "b": 2}));
     for refused in ["/toy/@id=60000/c/d", "/toy/@id=60000/A/B"] {
         let before = tree.clone();
         assert!(
-            inspect::set(&mut tree, refused, tree!(3)).is_err(),
+            paths::set(&mut tree, refused, tree!(3)).is_err(),
             "{refused}"
         );
         assert_eq!(tree, before);
     }
-    let error = inspect::select(&tree, "/toy/@id=60000/c").unwrap_err();
+    let error = paths::select(&tree, "/toy/@id=60000/c").unwrap_err();
     assert_eq!(
         error.to_string(),
         "\"c\" is not a member of this value at /toy/@id=60000/c"
     );
-    assert!(inspect::remove(&mut tree, "/toy/@id=60000/c").is_err());
-    inspect::remove(&mut tree, "/toy/@id=60000/a").unwrap();
+    assert!(paths::remove(&mut tree, "/toy/@id=60000/c").is_err());
+    paths::remove(&mut tree, "/toy/@id=60000/a").unwrap();
     assert_eq!(tree["ies"][0]["60000"], tree!({"b": 2}));
 }
 
@@ -2175,7 +2175,7 @@ fn a_bit_string_of_the_size_of_its_type_has_the_members_of_a_bit_string() {
     .unwrap();
     assert_eq!(select(&tree, "/toy/Algorithms"), [tree!("c000")]);
     assert!(select(&tree, "/toy/Algorithms/length").is_empty());
-    let error = inspect::select(&tree, "/toy/Algorithms/x").unwrap_err();
+    let error = paths::select(&tree, "/toy/Algorithms/x").unwrap_err();
     assert_eq!(
         error.to_string(),
         "\"x\" is not a member of a bit string, which has value, length at /toy/Algorithms/x"
@@ -2192,9 +2192,9 @@ fn an_ie_that_a_value_holds_alone_is_added_by_a_set() {
     let held = "/toy/Cause/choice-Extensions";
     assert!(select(&tree, &format!("{held}/ExtendedCause")).is_empty());
     assert!(select(&tree, &format!("{held}/ExtendedCause/x")).is_empty());
-    let deeper = inspect::set(&mut tree, &format!("{held}/ExtendedCause/x"), tree!(1));
+    let deeper = paths::set(&mut tree, &format!("{held}/ExtendedCause/x"), tree!(1));
     assert!(deeper.is_err());
-    inspect::set(
+    paths::set(
         &mut tree,
         &format!("{held}/ExtendedCause"),
         tree!("overload"),
@@ -2213,8 +2213,8 @@ fn an_ie_that_a_value_holds_alone_is_added_by_a_set() {
     let star = format!("{held}/*");
     assert_eq!(select(&bits, &star), [tree!("c000"), tree!("ignore")]);
     // `check_path` takes the same path without a tree.
-    assert_eq!(inspect::check_path("SetupFailure", &star), Ok(()));
-    let error = inspect::select(&bits, &format!("{star}/length")).unwrap_err();
+    assert_eq!(paths::check_path("SetupFailure", &star), Ok(()));
+    let error = paths::select(&bits, &format!("{star}/length")).unwrap_err();
     assert!(
         error
             .to_string()
@@ -2235,11 +2235,11 @@ fn a_set_adds_a_member_at_the_end_of_its_path_alone() {
     let item = "/toy/TransferList/0";
     let before = tree.clone();
     let through = format!("{item}/failureTransfer/cause/nas");
-    assert!(inspect::set(&mut tree, &through, tree!("deregister")).is_err());
-    assert!(inspect::remove(&mut tree, &format!("{item}/failureTransfer")).is_err());
+    assert!(paths::set(&mut tree, &through, tree!("deregister")).is_err());
+    assert!(paths::remove(&mut tree, &format!("{item}/failureTransfer")).is_err());
     assert_eq!(tree, before);
     let failure = tree!({"cause": {"nas": "deregister"}});
-    inspect::set(
+    paths::set(
         &mut tree,
         &format!("{item}/failureTransfer"),
         failure.clone(),
@@ -2265,7 +2265,7 @@ fn a_member_of_the_name_of_its_ie_is_that_member_as_it_is_written() {
         "/toy/Counts/Counts/counts",
     ] {
         assert_eq!(select(&tree, path), [tree!(7)], "{path}");
-        assert_eq!(inspect::check_path("SetupRequest", path), Ok(()), "{path}");
+        assert_eq!(paths::check_path("SetupRequest", path), Ok(()), "{path}");
     }
 }
 
@@ -2280,7 +2280,7 @@ fn the_name_of_a_list_of_ies_stays_after_it_once() {
     .unwrap();
     assert_eq!(select(&tree, "/toy/Items/Items/0/item-ID"), [tree!(1)]);
     assert!(select(&tree, "/toy/Items/Items/Items/0").is_empty());
-    let checked = |path: &str| inspect::check_path("SetupRequest", path);
+    let checked = |path: &str| paths::check_path("SetupRequest", path);
     assert_eq!(checked("/toy/Items/Items/0/item-ID"), Ok(()));
     assert_eq!(checked("/toy/Items/Items/Items/0"), Ok(()));
     assert_eq!(checked("/toy/Areas/Areas/0/tAC"), Ok(()));
@@ -2289,7 +2289,7 @@ fn the_name_of_a_list_of_ies_stays_after_it_once() {
 
 /// Each path that `paths` lists for `tree` selects the value that it lists with it.
 fn each_path_selects_its_value(tree: &Value) {
-    for (path, value) in inspect::paths(tree) {
+    for (path, value) in paths::paths(tree) {
         assert_eq!(select(tree, &path), [value], "{path}");
     }
 }
@@ -2310,7 +2310,7 @@ fn an_ie_held_alone_that_has_no_name_goes_by_its_identifier_in_digits() {
         format!("{held}/@id=60000/octets"),
     ] {
         assert_eq!(select(&tree, &path), [tree!("c0ffee")], "{path}");
-        assert_eq!(inspect::check_path("SetupFailure", &path), Ok(()), "{path}");
+        assert_eq!(paths::check_path("SetupFailure", &path), Ok(()), "{path}");
     }
     assert_eq!(
         select(&tree, &format!("{held}/criticality")),
@@ -2319,7 +2319,7 @@ fn an_ie_held_alone_that_has_no_name_goes_by_its_identifier_in_digits() {
     each_path_selects_its_value(&tree);
     let mut edited = tree.clone();
     let octets = tree!({"octets": "00"});
-    inspect::set(&mut edited, &format!("{held}/60000"), octets.clone()).unwrap();
+    paths::set(&mut edited, &format!("{held}/60000"), octets.clone()).unwrap();
     assert_eq!(select(&edited, &format!("{held}/60000")), [octets]);
     assert_eq!(sent(&edited).unwrap(), edited);
 }
@@ -2356,7 +2356,7 @@ fn an_entry_that_holds_the_ie_whose_value_its_list_is_goes_by_its_position() {
     ] {
         let tree = sent(&written).unwrap();
         assert_eq!(tree, written);
-        let paths = inspect::paths(&tree);
+        let paths = paths::paths(&tree);
         for (path, value) in entry {
             let listed = (format!("{list}/{path}"), value);
             assert!(paths.contains(&listed), "{listed:?} in {paths:?}");
@@ -2377,7 +2377,7 @@ fn an_ie_says_what_its_tree_takes_and_its_octets_give_its_tree() {
     // The CHOICE of the IE Tunnel: each alternative by its name, a SEQUENCE by its
     // members, a transport layer address as an address or as its bits, an alternative
     // without content as `null`, and the IEs of a container as a message.
-    let at = inspect::at("/toy/Tunnel").unwrap();
+    let at = paths::at("/toy/Tunnel").unwrap();
     assert_eq!((at.name, at.ie, at.ies), ("Tunnel", Some(29), None));
     let Takes::OneOf(alternatives) = at.takes else {
         panic!("{:?}", at.takes);
@@ -2410,15 +2410,15 @@ fn an_ie_says_what_its_tree_takes_and_its_octets_give_its_tree() {
         Some(&Takes::Message)
     );
     // An ENUMERATED by its names; a name of no IE is refused.
-    let kind = inspect::at("/toy/TransferKind").unwrap();
+    let kind = paths::at("/toy/TransferKind").unwrap();
     assert_eq!(kind.takes, Takes::Named(&["ipv4", "ipv6", "ipv4v6"]));
-    assert!(inspect::at("/toy/Nothing").is_err());
+    assert!(paths::at("/toy/Nothing").is_err());
     // The octets of a value give the tree that the PDU shows.
     let deregister = tree!({"nas": "deregister"});
-    let value: Cause = inspect::value_from_tree(&deregister).unwrap();
+    let value: Cause = paths::value_from_tree(&deregister).unwrap();
     let octets = oxirush_aper::encode(&value).unwrap();
-    assert_eq!(inspect::tree_at("/toy/Cause", &octets), Ok(deregister));
-    assert!(inspect::tree_at("/toy/Nothing", &octets).is_err());
+    assert_eq!(paths::tree_at("/toy/Cause", &octets), Ok(deregister));
+    assert!(paths::tree_at("/toy/Nothing", &octets).is_err());
 }
 
 #[test]
@@ -2427,7 +2427,7 @@ fn a_path_through_lists_transfers_and_containers_names_its_type() {
     use oxirush_utils::tree::Takes;
     // A transfer, after the position of an entry of a list: the type that its octets
     // contain, with the IEs of its object set.
-    let transfer = inspect::at(TRANSFER).unwrap();
+    let transfer = paths::at(TRANSFER).unwrap();
     assert_eq!((transfer.name, transfer.ie), ("SetupTransfer", None));
     assert_eq!(
         transfer.ies,
@@ -2438,76 +2438,76 @@ fn a_path_through_lists_transfers_and_containers_names_its_type() {
             ][..]
         )
     );
-    let any = inspect::at("/toy/TransferList/*/setupTransfer").unwrap();
+    let any = paths::at("/toy/TransferList/*/setupTransfer").unwrap();
     assert_eq!(any.name, "SetupTransfer");
     // An IE of the transfer goes by its name after it, and its members after it.
-    let ie = inspect::at(&format!("{TRANSFER}/Tunnel")).unwrap();
+    let ie = paths::at(&format!("{TRANSFER}/Tunnel")).unwrap();
     assert_eq!((ie.name, ie.ie), ("Tunnel", Some(29)));
-    let teid = inspect::at(&format!("{TRANSFER}/Tunnel/gTPTunnel/gTP-TEID")).unwrap();
+    let teid = paths::at(&format!("{TRANSFER}/Tunnel/gTPTunnel/gTP-TEID")).unwrap();
     assert_eq!(
         (teid.name, teid.takes),
         ("GTP-TEID", Takes::Number(4294967295))
     );
     // An IE that the transfer does not have is refused, with those that it has.
-    let refused = inspect::at(&format!("{TRANSFER}/Cause"))
+    let refused = paths::at(&format!("{TRANSFER}/Cause"))
         .unwrap_err()
         .to_string();
     assert!(refused.contains("Tunnel, TransferKind"), "{refused}");
     // A member of a type of no name says what it is.
-    let id = inspect::at("/toy/TransferList/0/transfer-ID").unwrap();
+    let id = paths::at("/toy/TransferList/0/transfer-ID").unwrap();
     assert_eq!(
         (id.name, id.takes, id.ies),
         ("INTEGER", Takes::Number(255), None)
     );
     // The container of the transfer, by the name of its member, has its IEs too.
-    let container = inspect::at(&format!("{TRANSFER}/protocolIEs")).unwrap();
+    let container = paths::at(&format!("{TRANSFER}/protocolIEs")).unwrap();
     assert_eq!(container.ies, transfer.ies);
     // An extension container has the IEs of the extension set of its type, and an
     // extension the type that its set gives it there.
-    let extensions = inspect::at("/toy/TransferList/0/iE-Extensions").unwrap();
+    let extensions = paths::at("/toy/TransferList/0/iE-Extensions").unwrap();
     assert_eq!(extensions.takes, Takes::Message);
     assert_eq!(
         extensions.ies,
         Some(&[(40, Criticality::Ignore, Presence::Optional)][..])
     );
-    let index = inspect::at("/toy/TransferList/0/iE-Extensions/ExtensionIndex").unwrap();
+    let index = paths::at("/toy/TransferList/0/iE-Extensions/ExtensionIndex").unwrap();
     assert_eq!(
         (index.name, index.takes),
         ("IndexOfTransfer", Takes::Signed(1, 4))
     );
-    let index = inspect::at("/toy/Items/0/Item/iE-Extensions/0/ExtensionIndex").unwrap();
+    let index = paths::at("/toy/Items/0/Item/iE-Extensions/0/ExtensionIndex").unwrap();
     assert_eq!(index.name, "IndexOfItem");
-    let none = inspect::at("/toy/Areas/0/iE-Extension").unwrap();
+    let none = paths::at("/toy/Areas/0/iE-Extension").unwrap();
     assert_eq!(none.ies, Some(&[][..]));
     // An IE that a value holds alone, by its name.
-    let extended = inspect::at("/toy/Cause/choice-Extensions/ExtendedCause").unwrap();
+    let extended = paths::at("/toy/Cause/choice-Extensions/ExtendedCause").unwrap();
     assert_eq!((extended.name, extended.ie), ("ExtendedCause", Some(41)));
     // A segment that the value has no place for is refused, with what it has.
-    let refused = inspect::at("/toy/Tunnel/gTPTunnel/teid")
+    let refused = paths::at("/toy/Tunnel/gTPTunnel/teid")
         .unwrap_err()
         .to_string();
     assert!(
         refused.contains("transportLayerAddress, gTP-TEID"),
         "{refused}"
     );
-    let refused = inspect::at("/toy/TransferList/first")
+    let refused = paths::at("/toy/TransferList/first")
         .unwrap_err()
         .to_string();
     assert!(refused.contains("is not a position"), "{refused}");
-    assert!(inspect::at("/toy/TransferKind/ipv4").is_err());
+    assert!(paths::at("/toy/TransferKind/ipv4").is_err());
     // The octets of a transfer give its tree, its IEs by name.
     let pdu = TOYPDU::from_tree(&setup_request()).unwrap();
     let ies = octets_of(&pdu);
     let list: TransferList<'_> = oxirush_aper::decode(&ies[1]).unwrap();
     let value = tree!({"protocolIEs": [{"Tunnel": tunnel()}, {"TransferKind": "ipv4"}]});
     let octets = &list.0[0].setup_transfer;
-    assert_eq!(inspect::tree_at(TRANSFER, octets), Ok(value));
-    let teid = inspect::tree_at(
+    assert_eq!(paths::tree_at(TRANSFER, octets), Ok(value));
+    let teid = paths::tree_at(
         &format!("{TRANSFER}/Tunnel/gTPTunnel/gTP-TEID"),
         &[0, 0, 0, 9],
     );
     assert_eq!(teid, Ok(tree!(9)));
-    assert!(inspect::tree_at(TRANSFER, &[0xff]).is_err());
+    assert!(paths::tree_at(TRANSFER, &[0xff]).is_err());
 }
 
 /// A transfer that a tree writes as its octets has them as its member, and one written as
@@ -2526,7 +2526,7 @@ fn a_transfer_written_as_its_octets_has_them_at_its_path() {
         select(&tree, &format!("{TRANSFER}/TransferKind")),
         [tree!("ipv4")]
     );
-    assert!(inspect::select(&tree, &format!("{TRANSFER}/octets")).is_err());
+    assert!(paths::select(&tree, &format!("{TRANSFER}/octets")).is_err());
 }
 
 /// A SETUP REQUEST whose Tunnel holds `levels` transfers, each in the extension of the
@@ -2564,33 +2564,33 @@ fn parsed_paths_share_the_tree_and_edit_like_their_text() {
     let mut parsed = release_request().to_tree();
     let mut text = parsed.clone();
     let id = Path::new("/toy/UE-RAN-ID").unwrap();
-    let selected = inspect::select(&parsed, &id).unwrap();
+    let selected = paths::select(&parsed, &id).unwrap();
     assert!(std::ptr::eq(
         selected[0],
-        inspect::select(&parsed, id.as_str()).unwrap()[0]
+        paths::select(&parsed, id.as_str()).unwrap()[0]
     ));
-    inspect::set(&mut parsed, &id, tree!(42)).unwrap();
-    inspect::set(&mut text, id.as_str(), tree!(42)).unwrap();
+    paths::set(&mut parsed, &id, tree!(42)).unwrap();
+    paths::set(&mut text, id.as_str(), tree!(42)).unwrap();
     assert_eq!(parsed, text);
 
     let cause = Path::new("/toy/Cause").unwrap();
-    inspect::open(&mut parsed, &cause).unwrap();
-    inspect::open(&mut text, cause.as_str()).unwrap();
+    paths::open(&mut parsed, &cause).unwrap();
+    paths::open(&mut text, cause.as_str()).unwrap();
     assert_eq!(parsed, text);
 
     let end = Path::new("/toy/-").unwrap();
     let name = tree!({"NodeName": "node-1", "criticality": "ignore"});
-    inspect::insert(&mut parsed, &end, name.clone()).unwrap();
-    inspect::insert(&mut text, end.as_str(), name).unwrap();
+    paths::insert(&mut parsed, &end, name.clone()).unwrap();
+    paths::insert(&mut text, end.as_str(), name).unwrap();
     assert_eq!(parsed, text);
-    inspect::remove(&mut parsed, &id).unwrap();
-    inspect::remove(&mut text, id.as_str()).unwrap();
+    paths::remove(&mut parsed, &id).unwrap();
+    paths::remove(&mut text, id.as_str()).unwrap();
     assert_eq!(parsed, text);
 
     for path in [id, Path::new("/toy/unknown").unwrap()] {
         let before = text.clone();
-        let error = inspect::remove(&mut text, path.as_str()).unwrap_err();
-        assert_eq!(inspect::remove(&mut parsed, &path), Err(error));
+        let error = paths::remove(&mut text, path.as_str()).unwrap_err();
+        assert_eq!(paths::remove(&mut parsed, &path), Err(error));
         assert_eq!(parsed, before);
         assert_eq!(text, before);
     }
@@ -2604,8 +2604,8 @@ fn the_tree_trait_reads_and_writes_the_protocol_form_of_a_pdu() {
     let pdu: TOYPDU<'static> = {
         let mut value = release_request().to_tree();
         let raw = tree!({"60000": {"octets": "c0ffee"}, "criticality": "ignore"});
-        inspect::insert(&mut value, "/toy/Cause", raw).unwrap();
-        inspect::insert(&mut value, "/toy/-", tree!({"UE-RAN-ID": 8})).unwrap();
+        paths::insert(&mut value, "/toy/Cause", raw).unwrap();
+        paths::insert(&mut value, "/toy/-", tree!({"UE-RAN-ID": 8})).unwrap();
         let read: TOYPDU<'_> = tree::from_value(&value).unwrap();
         assert_eq!(read, TOYPDU::from_tree(&value).unwrap());
         read

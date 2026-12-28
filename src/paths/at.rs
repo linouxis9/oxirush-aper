@@ -27,7 +27,7 @@ use alloc::vec::Vec;
 
 use oxirush_utils::tree::{self, Error, ErrorKind, Takes, Value, same_name};
 
-use super::paths::{no_position, remade, told};
+use super::places::{no_position, remade, told};
 use super::schema::{Field, Kind};
 use super::views::Within;
 use super::{Protocol, Sent};

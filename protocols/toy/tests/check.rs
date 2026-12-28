@@ -33,7 +33,7 @@ use oxirush_toy::{Deviation, Direction, Error, ErrorKind, Fault, Faults, Octets}
 use oxirush_toy::{Ie, build_toy, ie};
 
 /// What `check()` reports of `pdu`, which is the same for the PDU that its octets
-/// decode to. With the `inspect` feature, `tree` is the same message written as a
+/// decode to. With the `tree` feature, `tree` is the same message written as a
 /// tree: it has the same octets.
 fn checked(pdu: &TOYPDU<'_>, tree: &str) -> Vec<Deviation> {
     let deviations = pdu.check().unwrap();
@@ -41,7 +41,7 @@ fn checked(pdu: &TOYPDU<'_>, tree: &str) -> Vec<Deviation> {
     let received = TOYPDU::decode(&octets).unwrap();
     assert_eq!(received, *pdu);
     assert_eq!(received.check().unwrap(), deviations);
-    #[cfg(feature = "inspect")]
+    #[cfg(feature = "tree")]
     {
         let tree = serde_json::from_str(tree).unwrap();
         let written = TOYPDU::from_tree(&tree).unwrap();

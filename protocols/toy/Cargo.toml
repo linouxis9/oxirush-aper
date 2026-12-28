@@ -17,7 +17,7 @@ rust-version = "1.88"
 doctest = false
 
 [features]
-inspect = ["oxirush-aper/inspect", "oxirush-aper/std", "oxirush-utils/tree"]
+tree = ["oxirush-aper/tree", "oxirush-aper/std", "oxirush-utils/tree"]
 
 [dependencies]
 oxirush-aper = { path = "../.." }

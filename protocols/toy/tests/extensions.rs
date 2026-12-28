@@ -381,7 +381,7 @@ fn a_known_single_extension_of_a_choice_must_decode() -> Result<(), Error> {
     Ok(())
 }
 
-#[cfg(feature = "inspect")]
+#[cfg(feature = "tree")]
 #[test]
 fn the_generated_message_check_distinguishes_nested_extension_headers_from_values()
 -> Result<(), Error> {

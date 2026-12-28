@@ -102,14 +102,14 @@ mod error;
 mod faults;
 // For the protocol crates only. It changes with them, so they pin the exact
 // version of this crate.
-#[cfg(feature = "inspect")]
-#[doc(hidden)]
-pub mod inspect;
-#[cfg(feature = "inspect")]
+#[cfg(feature = "tree")]
 #[doc(hidden)]
 pub mod json;
 mod octets;
 mod oid;
+#[cfg(feature = "tree")]
+#[doc(hidden)]
+pub mod paths;
 pub mod protocol;
 mod reader;
 #[cfg(test)]

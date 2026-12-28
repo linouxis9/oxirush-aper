@@ -9,7 +9,7 @@
 # The CI of the crate is the same build without debug information
 # (CARGO_PROFILE_DEV_DEBUG=0), which builds and links each mutant faster.
 
-# Every feature, so that the code of `inspect` is in the build that the tests run on:
+# Every feature, so that the code of `tree` is in the build that the tests run on:
 # without its feature, a mutant of that code would build without it and pass.
 all_features = true
 
@@ -48,27 +48,22 @@ exclude_re = [
     # The value of NULL, which the default value is.
     'src/lib\.rs:.*: replace <impl Decode<.a> for \(\)>::decode ',
     # The paths of a tree:
-    # - the engine raises an error of these kinds without a code of the trees only in the
-    #   readings of members, which the trees do not use, and for a family that opens a value
-    #   where the edit is not to open one or goes through members without an end, which the
-    #   trees never do;
-    'src/inspect/paths\.rs:.*: delete match arm tree::ErrorKind::Value \| tree::ErrorKind::Refused in error$',
     # - every list of IEs of a type is its member protocolIEs, and `transfer` gives none for
     #   a type that is no transfer of protocol IEs;
-    'src/inspect/paths\.rs:.*: replace match guard \*member == IES with true in Protocol::members$',
+    'src/paths/places\.rs:.*: replace match guard \*member == IES with true in Protocol::members$',
     # - a transfer and an IE always have the member that holds their value, in which a
     #   segment that names none of their members is taken: none reaches these arms;
-    'src/inspect/paths\.rs:.*: delete match arm Shape::(Transfer|Ie)\(.* in Protocol::no_member$',
+    'src/paths/places\.rs:.*: delete match arm Shape::(Transfer|Ie)\(.* in Protocol::no_member$',
     # - the members of the entry of an IE are given their shape where the trees list the
     #   paths of a tree, and nowhere else: the criticality beside an IE is a string, which
     #   is listed whole, whatever its shape;
-    'src/inspect/trees\.rs:.*: replace match guard name != CRITICALITY with true in <impl Family for Trees<.*>>::member$',
+    'src/paths/trees\.rs:.*: replace match guard name != CRITICALITY with true in <impl Family for Trees<.*>>::member$',
     # - the arm for any list gives an entry of a list of IEs of an extension the same shape;
-    'src/inspect/paths\.rs:.*: delete match arm Shape::List\(Shape::Extension\(.* in element$',
+    'src/paths/places\.rs:.*: delete match arm Shape::List\(Shape::Extension\(.* in element$',
     # - a type whose one member is a list of IEs, a message, has members of the same shapes
     #   listed or made: `members` gives the list the object set of the transfer of that
     #   name, which a message has none of.
-    'src/inspect/paths\.rs:\d+:66: replace && with \|\| in Protocol::member_shapes$',
+    'src/paths/places\.rs:\d+:66: replace && with \|\| in Protocol::member_shapes$',
     # A PDU and an IE in the usual layout are read at fixed places, and what is otherwise is
     # left to the codec, which reads the same PDU and the same IE: a mutant that leaves more
     # to the codec reads the same, and the high bits of a length are none of its low bits.
@@ -85,8 +80,8 @@ exclude_re = [
     'src/(lib|octets)\.rs:.* in (<impl crate::Encode for Octets<.*>>|Encode)::room$',
     'src/(lib|octets)\.rs:.*: replace (<impl crate::Encode for Octets<.*>>|Encode)::room ',
     'src/writer\.rs:.*: replace \+ with \* in Writer<.a>::octets_in_fragments$',
-    'src/inspect/schema\.rs:\d+:39: replace - with \+ in read_type$',
-    'src/inspect/views\.rs:\d+:43: replace - with \+ in Named<.*>::row$',
+    'src/paths/schema\.rs:\d+:39: replace - with \+ in read_type$',
+    'src/paths/views\.rs:\d+:43: replace - with \+ in Named<.*>::row$',
     # Whether a value uses an extension of its type: `check` encodes a value again when it
     # does, and finds nothing when it does that for a value of the root.
     'src/reader\.rs:.*: replace Reader<.a>::later -> bool with true$',
@@ -100,26 +95,26 @@ exclude_re = [
     # A transport layer address, the one type of the readable form Address, has two sizes
     # (SIZE(1..160, ...)): the octets alone, of a string of one size, are never what the
     # tree shows of it, whatever the condition says, and an address of one bit has no text.
-    'src/inspect/schema\.rs:\d+:(35|44|60|70|73): (replace (==|&&|\|\|) with (!=|\|\||&&)|delete !) in read_type$',
+    'src/paths/schema\.rs:\d+:(35|44|60|70|73): (replace (==|&&|\|\|) with (!=|\|\||&&)|delete !) in read_type$',
     # A number is written as its type has it, or in the general way, which writes the same
     # octets: a mutant that leaves more to the general way writes the same. The tables have
     # no number of other bits than those of its field or of its octets.
-    'src/inspect/schema\.rs:.*: replace Walk<.*>::number -> bool with false$',
-    'src/inspect/schema\.rs:.*: replace match guard .* with (true|false) in Walk<.*>::number$',
-    'src/inspect/schema\.rs:.*: replace (== with !=|&& with \|\||<= with >|<< with >>) in Walk<.*>::number$',
+    'src/paths/schema\.rs:.*: replace Walk<.*>::number -> bool with false$',
+    'src/paths/schema\.rs:.*: replace match guard .* with (true|false) in Walk<.*>::number$',
+    'src/paths/schema\.rs:.*: replace (== with !=|&& with \|\||<= with >|<< with >>) in Walk<.*>::number$',
     # An IE is at every other level of a view: one level less for a transfer decodes the
     # same IEs in it.
-    'src/inspect/views\.rs:.*: replace \+ with \* in Named<.*>::contained$',
+    'src/paths/views\.rs:.*: replace \+ with \* in Named<.*>::contained$',
     # The octets of a number are shifted by eight bits before the next one is joined: | and
     # ^ join them alike.
-    'src/inspect/schema\.rs:\d+:\d+: replace \| with \^ in number$',
+    'src/paths/schema\.rs:\d+:\d+: replace \| with \^ in number$',
     # The size of a list in fragments is checked after its last fragment: a check after an
     # earlier one only refuses sooner, with the same error.
-    'src/inspect/schema\.rs:\d+:(44|57|65): replace (!= with ==|&& with \|\||> with (==|<|>=)) in read_field$',
+    'src/paths/schema\.rs:\d+:(44|57|65): replace (!= with ==|&& with \|\||> with (==|<|>=)) in read_field$',
     # The last bytes of a name, fewer than eight, are shifted by eight bits before the next
     # one is joined: | and ^ join them alike.
-    'src/inspect/hashed\.rs:\d+:\d+: replace \| with \^ in hash$',
+    'src/paths/hashed\.rs:\d+:\d+: replace \| with \^ in hash$',
     # An OCTET STRING of one size below 64K is an OctetArray in the table: no type of the
     # protocols has one of more, which this guard alone would take.
-    'src/inspect/takes\.rs:\d+:51: replace match guard lower == upper with false in Made<.*>::field$',
+    'src/paths/takes\.rs:\d+:51: replace match guard lower == upper with false in Made<.*>::field$',
 ]

@@ -18,7 +18,7 @@
 //! The trees of the PDUs of a protocol, and the paths into them.
 //!
 //! The generator writes the tables of a protocol as a [`Protocol`]. The functions of
-//! `oxirush_ngap::inspect` and `oxirush_s1ap::inspect` call the ones here with these
+//! `oxirush_ngap::paths` and `oxirush_s1ap::paths` call the ones here with these
 //! tables.
 //!
 //! This module is for the protocol crates only, and changes with them. A program calls
@@ -27,7 +27,7 @@
 mod at;
 pub mod hashed;
 mod kinds;
-mod paths;
+mod places;
 pub mod schema;
 mod takes;
 mod trees;
@@ -41,7 +41,7 @@ pub use at::{At, Ies, at, tree_at};
 pub use hashed::Hashed;
 pub use kinds::kinds;
 pub use oxirush_utils::tree::{Error, ErrorKind};
-pub use paths::{listed_ies, named_ies};
+pub use places::{listed_ies, named_ies};
 pub use takes::takes;
 pub use trees::{check_path, enumerated_at, insert, open, paths, remove, select, set};
 pub use views::{
@@ -263,7 +263,7 @@ pub(crate) fn foreign(name: &str, protocol: &str) -> Result<&'static Protocol, E
         ErrorKind::Refused,
         "",
         alloc::format!(
-            "{name} is a type of {protocol}: call oxirush_{}::inspect::register() once, and its \
+            "{name} is a type of {protocol}: call oxirush_{}::paths::register() once, and its \
          tables read and write it",
             protocol.to_ascii_lowercase()
         ),

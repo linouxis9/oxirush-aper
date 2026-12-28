@@ -18,7 +18,7 @@
 //! Checks of the tables that the generator writes. The tests of each protocol crate call
 //! them.
 //!
-//! `__registry_tests!` and `__inspect_tests!` write one test for each check. A check
+//! `__registry_tests!` and `__paths_tests!` write one test for each check. A check
 //! panics if a table is wrong. The feature `__checks` is only for these tests.
 
 use crate::Direction;
@@ -58,24 +58,24 @@ pub fn every_ie_of_an_object_set_has_a_name_and_is_there_once<P: Protocol>() {
     }
 }
 
-#[cfg(feature = "inspect")]
-pub use self::inspect::*;
+#[cfg(feature = "tree")]
+pub use self::trees::*;
 
-#[cfg(feature = "inspect")]
+#[cfg(feature = "tree")]
 pub mod generated;
 
-#[cfg(feature = "inspect")]
+#[cfg(feature = "tree")]
 pub mod keys;
 
 /// The checks of the tables of the trees and of the paths, which `Protocol` of
-/// `inspect` holds.
-#[cfg(feature = "inspect")]
-mod inspect {
+/// `paths` holds.
+#[cfg(feature = "tree")]
+mod trees {
     use alloc::format;
     use alloc::string::{String, ToString};
     use alloc::vec::Vec;
 
-    use crate::inspect::{
+    use crate::paths::{
         Kind, Member, Protocol, Shape, listed_ies, named_ies, paths, same_name, schema, select,
         type_name,
     };
@@ -208,7 +208,7 @@ mod inspect {
                 assert_eq!((p.ie_id)(&name), found.map(|(id, _)| *id), "{name}");
             }
         }
-        let kinds = crate::inspect::kinds(p);
+        let kinds = crate::paths::kinds(p);
         for ty in p.schema {
             for name in near(ty.rust) {
                 let found = p.schema.iter().position(|known| known.rust == name);
@@ -290,7 +290,7 @@ mod inspect {
         let listed = listed_ies(p, "no message", &shown).unwrap();
         assert_eq!(listed, tree!([entry(false)]));
         let refused = listed_ies(p, "no message", &tree!([{"Cause": &value}])).unwrap_err();
-        assert_eq!(refused.kind(), crate::inspect::ErrorKind::Value);
+        assert_eq!(refused.kind(), crate::paths::ErrorKind::Value);
         let text = refused.to_string();
         assert!(text.contains("write the \"criticality\" of"), "{refused}");
         // One that did not decode has its octets, which are sent as they are.
@@ -310,7 +310,7 @@ mod inspect {
         }
         let deep = tree!([{"Cause": deep, "criticality": "ignore"}]);
         let refused = listed_ies(p, "no message", &deep).unwrap_err();
-        assert_eq!(refused.kind(), crate::inspect::ErrorKind::Value);
+        assert_eq!(refused.kind(), crate::paths::ErrorKind::Value);
         assert!(refused.to_string().contains("nests deeper"), "{refused}");
     }
 
@@ -355,7 +355,7 @@ mod inspect {
     }
 
     pub fn each_type_says_what_its_tree_takes(p: &'static Protocol) {
-        let takes = crate::inspect::takes(p);
+        let takes = crate::paths::takes(p);
         assert_eq!(takes.len(), p.schema.len());
         for (id, ty, _) in p.ie_types {
             let row = p
@@ -411,12 +411,12 @@ macro_rules! __registry_tests {
 }
 
 /// A test for each check of the tables of the trees and of the paths, which `$tables`,
-/// a `&'static Protocol` of `inspect`, gives.
+/// a `&'static Protocol` of `paths`, gives.
 #[doc(hidden)]
 #[macro_export]
-macro_rules! __inspect_tests {
+macro_rules! __paths_tests {
     ($tables:expr) => {
-        $crate::__inspect_tests!(@each $tables;
+        $crate::__paths_tests!(@each $tables;
             the_types_name_types_that_have_members_names_or_a_form,
             no_two_names_that_a_path_takes_are_the_same,
             a_name_finds_in_its_hash_what_a_search_of_the_names_finds,
@@ -490,7 +490,7 @@ macro_rules! __written {
             Err(error) => panic!("cannot validate {name}: {error}"),
         }
         // The message is written in one pass, without the view.
-        let message = $crate::inspect::message_in_one_pass($tables, tree);
+        let message = $crate::paths::message_in_one_pass($tables, tree);
         assert!(
             message.as_deref() == Some($crate::protocol::Pdu::value(&decoded).as_ref()),
             "{name} did not encode identically in one pass"

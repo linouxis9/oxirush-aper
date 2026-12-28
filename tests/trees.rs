@@ -54,7 +54,7 @@
 
 use oxirush_aper::Criticality::{self, Ignore, Reject};
 use oxirush_aper::Presence::{self, Mandatory, Optional};
-use oxirush_aper::inspect::{self, Form, Kind, Member, Message, Protocol, Shape, Typed};
+use oxirush_aper::paths::{self, Form, Kind, Member, Message, Protocol, Shape, Typed};
 use oxirush_aper::{Direction, ObjectSet};
 use oxirush_utils::tree;
 use oxirush_utils::tree::{Error, ErrorKind, Map, Value};
@@ -212,7 +212,7 @@ const IE_NAMES: &[(u16, &str)] = &[
 fn ie_id(name: &str) -> Option<u16> {
     let mut names = IE_NAMES.iter();
     names
-        .find(|(_, known)| inspect::same_name(known, name))
+        .find(|(_, known)| paths::same_name(known, name))
         .map(|(id, _)| *id)
 }
 
@@ -223,7 +223,7 @@ fn kind_of(name: &str) -> Option<&'static Kind> {
 
 /// The index in `IE_NAMES` of each identifier.
 const IE_INDEX: [u16; IE_NAMES[IE_NAMES.len() - 1].0 as usize + 1] =
-    inspect::schema::ie_index(IE_NAMES);
+    paths::schema::ie_index(IE_NAMES);
 
 static TOY: Protocol = Protocol {
     name: "TOY",
@@ -232,7 +232,7 @@ static TOY: Protocol = Protocol {
     messages: MESSAGES,
     ie_names: IE_NAMES,
     ie_index: &IE_INDEX,
-    containers: inspect::schema::containers(&[]),
+    containers: paths::schema::containers(&[]),
     ie_types: &[
         (15, "crate::toy::Cause", ""),
         (16, "crate::toy::Holder", ""),
@@ -393,7 +393,7 @@ fn entries_octets(entries: &Value, field: &str) -> Result<Vec<u8>, Error> {
     Ok(octets)
 }
 
-fn ies_decode(octets: &[u8]) -> Result<inspect::Decoded, oxirush_aper::Error> {
+fn ies_decode(octets: &[u8]) -> Result<paths::Decoded, oxirush_aper::Error> {
     // What a later version adds, which the value has no place for
     let (octets, exact) = match octets.split_first() {
         Some((0x80, rest)) => (rest, false),
@@ -417,7 +417,7 @@ fn ies_typed() -> Typed {
 }
 
 /// A RELEASE is its list of IEs after an `R`, which no other message has.
-fn release_decode(octets: &[u8]) -> Result<inspect::Decoded, oxirush_aper::Error> {
+fn release_decode(octets: &[u8]) -> Result<paths::Decoded, oxirush_aper::Error> {
     match octets.split_first() {
         Some((b'R', rest)) => ies_decode(rest),
         _ => Err(decoding("no Release")),
@@ -444,7 +444,7 @@ const NAMES: [&[&str]; 2] = [
 ];
 const ALTERNATIVES: [&str; 2] = ["radioNetwork", "nas"];
 
-fn cause_decode(octets: &[u8]) -> Result<inspect::Decoded, oxirush_aper::Error> {
+fn cause_decode(octets: &[u8]) -> Result<paths::Decoded, oxirush_aper::Error> {
     let mut cause = Map::new();
     let refused = octets.first() == Some(&0xfe);
     let (value, used) = match octets {
@@ -517,7 +517,7 @@ const HOLDER_TAGS: [&str; 8] = [
     "inner",
 ];
 
-fn holder_decode(mut octets: &[u8]) -> Result<inspect::Decoded, oxirush_aper::Error> {
+fn holder_decode(mut octets: &[u8]) -> Result<paths::Decoded, oxirush_aper::Error> {
     let mut holder = Map::new();
     let mut exact = true;
     while let [tag, length, rest @ ..] = octets {
@@ -586,7 +586,7 @@ fn holder_typed() -> Typed {
 }
 
 /// An OCTET STRING (CONTAINING Cause): its length, then its octets.
-fn payload_decode(octets: &[u8]) -> Result<inspect::Decoded, oxirush_aper::Error> {
+fn payload_decode(octets: &[u8]) -> Result<paths::Decoded, oxirush_aper::Error> {
     match octets.split_first() {
         Some((length, contents)) if usize::from(*length) == contents.len() => {
             Ok((hex(contents).into(), true, None))
@@ -601,7 +601,7 @@ fn payload_encode(value: &Value) -> Result<Vec<u8>, Error> {
 }
 
 /// A PRIVATE MESSAGE is its TAC.
-fn private_decode(octets: &[u8]) -> Result<inspect::Decoded, oxirush_aper::Error> {
+fn private_decode(octets: &[u8]) -> Result<paths::Decoded, oxirush_aper::Error> {
     let tac = octets
         .iter()
         .fold(0_u64, |n, octet| n << 8 | u64::from(*octet));
@@ -621,7 +621,7 @@ fn private_typed() -> Typed {
     }
 }
 
-fn octets_decode(octets: &[u8]) -> Result<inspect::Decoded, oxirush_aper::Error> {
+fn octets_decode(octets: &[u8]) -> Result<paths::Decoded, oxirush_aper::Error> {
     Ok((hex(octets).into(), true, None))
 }
 
@@ -629,7 +629,7 @@ fn octets_encode(value: &Value) -> Result<Vec<u8>, Error> {
     unhex(value.as_str().ok_or_else(|| encoding("no octets"))?)
 }
 
-fn items_decode(octets: &[u8]) -> Result<inspect::Decoded, oxirush_aper::Error> {
+fn items_decode(octets: &[u8]) -> Result<paths::Decoded, oxirush_aper::Error> {
     Ok((Value::Array(entries(octets, "value")?), true, None))
 }
 
@@ -637,7 +637,7 @@ fn items_encode(value: &Value) -> Result<Vec<u8>, Error> {
     entries_octets(value, "value")
 }
 
-fn item_decode(octets: &[u8]) -> Result<inspect::Decoded, oxirush_aper::Error> {
+fn item_decode(octets: &[u8]) -> Result<paths::Decoded, oxirush_aper::Error> {
     match octets {
         [item] => Ok(((*item).into(), true, None)),
         _ => Err(decoding("no Item")),
@@ -679,7 +679,7 @@ fn nested(levels: usize) -> Vec<u8> {
 
 /// The octets of the message that `tree` writes.
 fn written(tree: &Value) -> Result<Vec<u8>, Error> {
-    Ok(inspect::tree_parts(&TOY, tree)?.message)
+    Ok(paths::tree_parts(&TOY, tree)?.message)
 }
 
 /// A tree that goes as deep as 256 is written, and one deeper is refused.
@@ -767,7 +767,7 @@ fn the_json_encoding_rules_are_read_as_deep_as_256() {
 fn a_written_tree_is_read_as_deep_as_256() {
     let listed = |node: Value| {
         let tree = tree!([{"Node": (node)}]);
-        inspect::listed_ies(&TOY, "SetupRequest", &tree)
+        paths::listed_ies(&TOY, "SetupRequest", &tree)
     };
     let limit = |result: Result<Value, Error>| result.unwrap_err().kind() == ErrorKind::Value;
     // The IE's value is 1 deep, each next one deeper: the TAC of level n is n + 1 deep
@@ -789,7 +789,7 @@ fn a_written_tree_is_read_as_deep_as_256() {
         for _ in 1..levels {
             cause = link(cause);
         }
-        inspect::listed_ies(&TOY, "SetupRequest", &tree!([{"Cause": (cause)}]))
+        paths::listed_ies(&TOY, "SetupRequest", &tree!([{"Cause": (cause)}]))
     };
     let by_name = |cause: Value| tree!({"choice-Extensions": {"Cause": (cause)}});
     assert!(causes(128, &by_name).is_ok());
@@ -817,7 +817,7 @@ mod another_protocol {
         &[(15, Reject, Mandatory), (16, Ignore, Optional)];
 
     const OTHER_IES: &[(u16, &str)] = &[(15, "Speed"), (16, "Mode"), (40, "Blob")];
-    const OTHER_INDEX: [u16; 41] = inspect::schema::ie_index(OTHER_IES);
+    const OTHER_INDEX: [u16; 41] = paths::schema::ie_index(OTHER_IES);
     const OTHER_TABLES: Protocol = Protocol {
         name: "OTHER",
         root: "other",
@@ -825,7 +825,7 @@ mod another_protocol {
         messages: &[],
         ie_names: OTHER_IES,
         ie_index: &OTHER_INDEX,
-        containers: inspect::schema::containers(&[]),
+        containers: paths::schema::containers(&[]),
         ie_types: &[
             (15, "crate::other::Speed", ""),
             (16, "crate::other::Mode", ""),
@@ -840,9 +840,9 @@ mod another_protocol {
         keys: &[],
         transfers: &[("Wrapper", "Wrapper", WRAPPER_IES)],
         ie_id: |name| match name {
-            _ if inspect::same_name(name, "Speed") => Some(15),
-            _ if inspect::same_name(name, "Mode") => Some(16),
-            _ if inspect::same_name(name, "Blob") => Some(40),
+            _ if paths::same_name(name, "Speed") => Some(15),
+            _ if paths::same_name(name, "Mode") => Some(16),
+            _ if paths::same_name(name, "Blob") => Some(40),
             _ => None,
         },
         kind_of: |name| (name == "Wrapper").then_some(&Kind::Sequence(CONTAINER_OF_IES)),
@@ -874,7 +874,7 @@ mod another_protocol {
         type_form: |_| None,
         transfer_fields: &[],
         transfer_typed: |_| Err(Error::new(ErrorKind::OctetsOnly, "", "no transfer")),
-        carried_typed: |name| inspect::same_name(name, "Wrapper").then(ies_typed),
+        carried_typed: |name| paths::same_name(name, "Wrapper").then(ies_typed),
         any_message: ies_typed,
     };
     static OTHER: Protocol = OTHER_TABLES;
@@ -887,13 +887,13 @@ mod another_protocol {
         carried: &[(40, "Gauge", "crate::second::Gauge")],
         transfers: &[("Gauge", "Gauge", WRAPPER_IES)],
         kind_of: |name| (name == "Gauge").then_some(&Kind::Sequence(CONTAINER_OF_IES)),
-        carried_typed: |name| inspect::same_name(name, "Gauge").then(ies_typed),
+        carried_typed: |name| paths::same_name(name, "Gauge").then(ies_typed),
         ..OTHER_TABLES
     };
 
     const MODES: [&str; 2] = ["slow", "fast"];
 
-    fn mode_decode(octets: &[u8]) -> Result<inspect::Decoded, oxirush_aper::Error> {
+    fn mode_decode(octets: &[u8]) -> Result<paths::Decoded, oxirush_aper::Error> {
         match octets {
             [mode] => MODES
                 .get(usize::from(*mode))
@@ -913,57 +913,57 @@ mod another_protocol {
     /// once.
     #[test]
     fn a_type_of_another_protocol_is_read_and_written_by_the_tables_of_that_protocol() {
-        inspect::register(&OTHER);
-        inspect::register(&OTHER);
-        inspect::register(&SECOND);
+        paths::register(&OTHER);
+        paths::register(&OTHER);
+        paths::register(&SECOND);
         let tree = tree!({"message": "SetupRequest", "ies": [
             {"Container": {"Wrapper": {"protocolIEs": [{"Speed": 7}, {"Mode": "fast"}]}}},
         ]});
-        let parts = inspect::tree_parts(&TOY, &tree).unwrap();
+        let parts = paths::tree_parts(&TOY, &tree).unwrap();
         assert_eq!(parts.message, wrapped());
         // and as a Gauge of SECOND, which is registered too
         let gauge = tree!({"message": "SetupRequest", "ies": [
             {"Container": {"Gauge": {"protocolIEs": [{"Speed": 7}, {"Mode": "fast"}]}}},
         ]});
         assert_eq!(
-            inspect::tree_parts(&TOY, &gauge).unwrap().message,
+            paths::tree_parts(&TOY, &gauge).unwrap().message,
             wrapped()
         );
         // Its octets
         let octets = tree!({"octets": hex(&ies(&[(15, 0, &[7]), (16, 1, &[1])]))});
         let tree =
             tree!({"message": "SetupRequest", "ies": [{"Container": {"Wrapper": (octets)}}]});
-        assert_eq!(inspect::tree_parts(&TOY, &tree).unwrap().message, wrapped());
+        assert_eq!(paths::tree_parts(&TOY, &tree).unwrap().message, wrapped());
         // A name of TOY is no IE of OTHER
         let cause = tree!({"message": "SetupRequest", "ies": [
             {"Container": {"Wrapper": {"protocolIEs": [{"Cause": {"misc": null}}]}}},
         ]});
         assert_eq!(
-            inspect::tree_parts(&TOY, &cause).err().unwrap().kind(),
+            paths::tree_parts(&TOY, &cause).err().unwrap().kind(),
             ErrorKind::NoSuchMember
         );
 
         // The paths go through the name of the type into the IEs of OTHER
         let mode = "/toy/Container/Wrapper/Mode";
-        assert_eq!(inspect::check_path(&TOY, "SetupRequest", mode), Ok(()));
-        let names = inspect::enumerated_at(&TOY, "SetupRequest", mode).unwrap();
+        assert_eq!(paths::check_path(&TOY, "SetupRequest", mode), Ok(()));
+        let names = paths::enumerated_at(&TOY, "SetupRequest", mode).unwrap();
         assert_eq!(names, Some(&MODES[..]));
         let mut tree = tree!({"message": "SetupRequest", "ies": [
             {"Container": hex(&ies(&[(15, 0, &[7]), (16, 1, &[1])]))},
         ]});
         let speed = "/toy/Container/Wrapper/Speed";
         assert_eq!(
-            inspect::select(&TOY, &tree, speed).unwrap_err().kind(),
+            paths::select(&TOY, &tree, speed).unwrap_err().kind(),
             ErrorKind::OctetsOnly
         );
-        inspect::open(&TOY, &mut tree, speed).unwrap();
-        assert_eq!(inspect::select(&TOY, &tree, speed).unwrap(), [&tree!(7)]);
+        paths::open(&TOY, &mut tree, speed).unwrap();
+        assert_eq!(paths::select(&TOY, &tree, speed).unwrap(), [&tree!(7)]);
         assert_eq!(
             tree["ies"][0]["Container"],
             tree!({"Wrapper": {"protocolIEs": [{"Speed": 7}, {"Mode": "fast"}]}})
         );
         // Each value that the listing has, named by OTHER, is selected by its path
-        let listed = inspect::paths(&TOY, &tree);
+        let listed = paths::paths(&TOY, &tree);
         assert!(
             listed
                 .iter()
@@ -972,16 +972,16 @@ mod another_protocol {
         );
         for (path, value) in &listed {
             assert_eq!(
-                inspect::select(&TOY, &tree, path).unwrap(),
+                paths::select(&TOY, &tree, path).unwrap(),
                 [value],
                 "{path}"
             );
         }
         assert_eq!(written(&tree).unwrap(), wrapped());
         // An edit is written by the type of OTHER
-        inspect::set(&TOY, &mut tree, mode, tree!("medium")).unwrap();
+        paths::set(&TOY, &mut tree, mode, tree!("medium")).unwrap();
         assert!(written(&tree).is_err());
-        inspect::set(&TOY, &mut tree, mode, tree!("slow")).unwrap();
+        paths::set(&TOY, &mut tree, mode, tree!("slow")).unwrap();
         let edited = ies(&[(18, 1, &ies(&[(15, 0, &[7]), (16, 1, &[0])]))]);
         assert_eq!(written(&tree).unwrap(), edited);
     }
@@ -991,20 +991,20 @@ mod another_protocol {
 /// that registers it.
 #[test]
 fn a_type_of_a_protocol_that_is_not_registered_is_refused_with_the_call_that_registers_it() {
-    const CALL: &str = "GhostBlob is a type of GHOST: call oxirush_ghost::inspect::register()";
+    const CALL: &str = "GhostBlob is a type of GHOST: call oxirush_ghost::paths::register()";
     let tree = tree!({"message": "SetupRequest", "ies": [{"Container": {"GhostBlob": {"a": 1}}}]});
-    let error = inspect::tree_parts(&TOY, &tree).err().unwrap();
+    let error = paths::tree_parts(&TOY, &tree).err().unwrap();
     assert!(error.to_string().contains(CALL), "{error}");
     let path = "/toy/Container/GhostBlob/a";
-    let error = inspect::check_path(&TOY, "SetupRequest", path).unwrap_err();
+    let error = paths::check_path(&TOY, "SetupRequest", path).unwrap_err();
     assert!(error.to_string().contains(CALL), "{error}");
     let mut tree = tree!({"message": "SetupRequest", "ies": [
         {"Container": hex(&ies(&[(15, 0, &[7]), (16, 1, &[1])]))},
     ]});
     let octets = written(&tree).unwrap();
-    inspect::open(&TOY, &mut tree, "/toy/Container/GhostBlob").unwrap();
+    paths::open(&TOY, &mut tree, "/toy/Container/GhostBlob").unwrap();
     assert_eq!(written(&tree).unwrap(), octets);
-    let error = inspect::select(&TOY, &tree, path).unwrap_err();
+    let error = paths::select(&TOY, &tree, path).unwrap_err();
     assert!(error.to_string().contains(CALL), "{error}");
 }
 

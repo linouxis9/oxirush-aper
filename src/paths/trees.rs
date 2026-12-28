@@ -39,7 +39,7 @@ use oxirush_utils::tree::{
     self, Edit, Error, ErrorKind, Family, Key, Listed, Map, Next, Place, Root, Step, Value,
 };
 
-use super::paths::{
+use super::places::{
     Owner, again, element, element_of, extended, fault, held_id, member, no_position, not_an_id,
     position, refusal, refuse, segment_id, told,
 };

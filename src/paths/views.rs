@@ -27,7 +27,7 @@ use alloc::vec::Vec;
 
 use oxirush_utils::tree::{Error, ErrorKind, Map, Reading, Refused, Value};
 
-use super::paths::{extended, member_name, member_shape, of_a_transfer, remade, written_ie};
+use super::places::{extended, member_name, member_shape, of_a_transfer, remade, written_ie};
 use super::schema::{self, Field, Walk};
 use super::{Message, Protocol, Sent, Shape, Typed, foreign, octets_of, same_name};
 use crate::json::{self, hex};
@@ -85,12 +85,12 @@ fn exactly(typed: Typed, raw: &Value) -> Result<(Value, bool), Error> {
     }
 }
 
-/// Why what is deeper than the inspection goes keeps its octets.
+/// Why what is deeper than a tree goes keeps its octets.
 fn too_deep<T>() -> Result<T, Error> {
     Err(Error::new(
         ErrorKind::Value,
         "",
-        format!("inspection nesting exceeds {NESTING}"),
+        format!("a tree nests deeper than {NESTING}"),
     ))
 }
 
@@ -179,7 +179,7 @@ impl Protocol {
     }
 
     /// Decode the IEs and the transfers of `value`, a value of `shape` which is `depth`
-    /// deep in its view. What is deeper than the inspection goes keeps its octets, with
+    /// deep in its view. What is deeper than a tree goes keeps its octets, with
     /// why.
     fn expand(&self, value: &mut Value, depth: usize, shape: Shape) {
         // A type of another protocol, by its tables.
@@ -257,12 +257,12 @@ impl Protocol {
         depth: usize,
         shape: Shape,
     ) -> Result<(), Error> {
-        // What is decoded at the limit of the inspection has values of its own under it.
+        // What is decoded at the deepest level has values of its own under it.
         if depth > 4 * NESTING {
             return Err(Error::new(
                 ErrorKind::Value,
                 "",
-                format!("inspection nesting exceeds {}", 4 * NESTING),
+                format!("a tree nests deeper than {}", 4 * NESTING),
             ));
         }
         if let Shape::Foreign(name, protocol) = shape {

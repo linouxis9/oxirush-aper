@@ -28,13 +28,13 @@ members = ["protocols/toy"]
 [features]
 # The JSON forms of a value, as the trees of `oxirush-utils`, and the paths into the trees
 # of the application protocols on them.
-inspect = ["dep:oxirush-utils"]
-# With `inspect`, the protocols that a program registers, whose types the octets of an IE
+tree = ["dep:oxirush-utils"]
+# With `tree`, the protocols that a program registers, whose types the octets of an IE
 # of another protocol carry: the handover containers of S1AP in NGAP, and the reverse.
 # The register is a lock of the standard library: without it, none is registered.
 std = []
 # The checks of the tables that the generator writes, which the tests of oxirush-ngap,
-# oxirush-s1ap and TOY run with `__registry_tests!` and `__inspect_tests!`: for those
+# oxirush-s1ap and TOY run with `__registry_tests!` and `__paths_tests!`: for those
 # tests alone, and no part of the API.
 __checks = []
 
@@ -49,8 +49,8 @@ oxirush-utils = { version = "0.6", git = "https://github.com/linouxis9/oxirush-u
 
 [[test]]
 name = "json"
-required-features = ["inspect"]
+required-features = ["tree"]
 
 [[test]]
 name = "trees"
-required-features = ["inspect"]
+required-features = ["tree"]

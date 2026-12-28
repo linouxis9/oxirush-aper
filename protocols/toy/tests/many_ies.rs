@@ -20,9 +20,9 @@
 //! does, so each is done within a bound that a call whose time grows as the square of
 //! it cannot meet: the listing of the paths once took nine minutes on this message.
 
-#![cfg(feature = "inspect")]
+#![cfg(feature = "tree")]
 
-use oxirush_toy::inspect;
+use oxirush_toy::paths;
 use oxirush_toy::toy::*;
 use oxirush_toy::{tree, tree::Value};
 use std::sync::mpsc;
@@ -78,7 +78,7 @@ fn each_call_on_the_most_ies_of_one_name_is_done_within_a_bound() {
     assert_eq!(tree["ies"].as_array().unwrap().len(), MOST);
 
     let listed = tree.clone();
-    let paths = within("paths", move || inspect::paths(&listed));
+    let paths = within("paths", move || paths::paths(&listed));
     // An IE whose identifier is there twice goes by its position.
     let last = format!("/toy/{}", MOST - 1);
     // One value of each IE.
@@ -87,19 +87,19 @@ fn each_call_on_the_most_ies_of_one_name_is_done_within_a_bound() {
 
     let (selected, path) = (tree.clone(), last.clone());
     let one = within("select", move || {
-        inspect::select(&selected, &path).map(|values| values.len())
+        paths::select(&selected, &path).map(|values| values.len())
     });
     assert_eq!(one.unwrap(), 1);
     // A path selects every IE of a message, which has 65,535 at most.
     let selected = tree.clone();
     let all = within("select by name", move || {
-        inspect::select(&selected, "/toy/UE-Core-ID").map(|values| values.len())
+        paths::select(&selected, "/toy/UE-Core-ID").map(|values| values.len())
     });
     assert_eq!(all.unwrap(), MOST);
 
     let (mut edited, path) = (tree.clone(), last);
     let edited = within("set", move || {
-        inspect::set(&mut edited, &path, tree!(2)).map(|()| edited)
+        paths::set(&mut edited, &path, tree!(2)).map(|()| edited)
     })
     .unwrap();
     let same = tree.clone();
@@ -117,7 +117,7 @@ fn each_call_on_the_most_ies_of_one_name_is_done_within_a_bound() {
 fn the_paths_of_ies_without_a_name_are_listed_within_the_bound_too() {
     let pdu = message_of(MOST, 60_000, &[0x00]);
     let tree = within("to_tree", move || pdu.to_tree());
-    let paths: Vec<(String, Value)> = within("paths", move || inspect::paths(&tree));
+    let paths: Vec<(String, Value)> = within("paths", move || paths::paths(&tree));
     assert!(paths.len() >= MOST);
 }
 
@@ -138,10 +138,10 @@ fn open_on_many_containers_is_done_within_a_bound() {
     for path in [name.to_string(), "/toy/*/ContainerBlob/tAC".to_string()] {
         let mut opened = tree.clone();
         let opened = within("open", move || {
-            inspect::open(&mut opened, &path).unwrap();
+            paths::open(&mut opened, &path).unwrap();
             opened
         });
-        let names = inspect::select(&opened, name).unwrap();
+        let names = paths::select(&opened, name).unwrap();
         assert_eq!(names, vec![&tree!("node-1"); CONTAINERS]);
     }
 }

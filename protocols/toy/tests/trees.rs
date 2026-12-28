@@ -18,9 +18,9 @@
 //! The paths of the tree of a PDU of TOY, by the names of its messages and its IEs, as
 //! those of every generated crate read them.
 
-#![cfg(feature = "inspect")]
+#![cfg(feature = "tree")]
 
-use oxirush_toy::inspect::{check_path, enumerated_at, insert, remove, select, set};
+use oxirush_toy::paths::{check_path, enumerated_at, insert, remove, select, set};
 use oxirush_toy::{Toy, tree, tree::ErrorKind};
 
 #[test]
@@ -150,7 +150,7 @@ fn the_name_of_the_ie_stays_after_its_position() {
 
 #[test]
 fn a_value_of_a_type_of_the_bindings_has_the_tree_that_a_pdu_shows_it_with() {
-    use oxirush_toy::inspect::{value_from_tree, value_tree};
+    use oxirush_toy::paths::{value_from_tree, value_tree};
     use oxirush_toy::toy::{AreaItem, BroadcastPLMNs, PLMNIdentity, TAC};
     let item = AreaItem {
         tac: TAC([0, 0, 1]),

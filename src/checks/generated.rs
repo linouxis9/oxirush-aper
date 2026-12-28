@@ -35,8 +35,8 @@ use alloc::vec::Vec;
 use oxirush_utils::tree::{self as utils, Map, Value};
 
 use crate::check::{Deviation, Diagnostics};
-use crate::inspect::schema::{Field, Kind, Text};
-use crate::inspect::{Form, Message, Protocol};
+use crate::paths::schema::{Field, Kind, Text};
+use crate::paths::{Form, Message, Protocol};
 use crate::{Criticality, Presence, UNBOUNDED, json};
 
 /// The octet of which each key of a tree is made, in hexadecimal, so that a test finds a

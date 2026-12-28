@@ -13,16 +13,16 @@ oxirush_aper::__carried! {
 }
 /// Each IE by the letters and the digits of its name, in lower case, as an index of `IE_NAMES`.
 #[rustfmt::skip]
-pub(crate) static IE_HASH: oxirush_aper::inspect::Hashed = oxirush_aper::inspect::Hashed {
+pub(crate) static IE_HASH: oxirush_aper::paths::Hashed = oxirush_aper::paths::Hashed {
     keys: &["uecoreid", "ueranid", "ueids", "cause", "criticalitydiagnostics", "nodename", "securitykey", "items", "item", "transferlist", "container", "areas", "algorithms", "counts", "tunnel", "naspdu", "transferkind", "nodeid", "securitycontext", "failuretransfer", "setuptransfer", "extensionindex", "extendedcause", "tagged", "connections", "resettype", "connectionlistresack", "connectionitem", "target", "nodenameutf8"],
     displacements: &[29, 0, 17, 2, 4, 15, 69, 1],
     slots: &[4, 16, 24, 11, 28, 1, 65535, 10, 17, 18, 13, 21, 23, 19, 6, 22, 5, 3, 65535, 20, 2, 29, 0, 8, 15, 65535, 9, 65535, 14, 12, 65535, 26, 7, 27, 25, 65535],
 };
 use oxirush_aper::UNBOUNDED;
 #[allow(unused_imports)]
-use oxirush_aper::inspect::Form;
+use oxirush_aper::paths::Form;
 #[allow(unused_imports)]
-use oxirush_aper::inspect::schema::{Field as F, Kind as K, Member as M, Text, Type as T};
+use oxirush_aper::paths::schema::{Field as F, Kind as K, Member as M, Text, Type as T};
 /// The types of the protocol, in the order of the names that ASN.1 gives them, which the walker of the trees reads: a type is named by its row.
 #[rustfmt::skip]
 pub(crate) static SCHEMA: &[T] = &[
@@ -116,7 +116,7 @@ pub(crate) static SCHEMA: &[T] = &[
 ];
 /// Each type of `SCHEMA` by its name in the bindings, as its row.
 #[rustfmt::skip]
-pub(crate) static TYPE_HASH: oxirush_aper::inspect::Hashed = oxirush_aper::inspect::Hashed {
+pub(crate) static TYPE_HASH: oxirush_aper::paths::Hashed = oxirush_aper::paths::Hashed {
     keys: &["Algorithms", "AreaItem", "Areas", "BroadcastPLMNs", "Cause", "CauseMisc", "CauseNas", "CauseProtocol", "CauseRadioNetwork", "CellIdentity", "Code", "ConnectionItem", "ConnectionListRes", "ConnectionListResAck", "Connections", "Container", "ContainerBlob", "CoreID", "Counts", "Criticality", "CriticalityDiagnostics", "CriticalityDiagnosticsIEItem", "CriticalityDiagnosticsIEList", "ErrorIndication", "ExtendedCause", "FailureTransfer", "GTPTEID", "GTPTunnel", "IMSI", "IndexOfItem", "IndexOfTransfer", "InitiatingMessage", "Item", "Items", "KindOfTransfer", "Kinds", "Level", "Mixed", "Mode", "NASPDU", "NodeID", "NodeName", "NodeNameUtf8", "Notification", "Octets", "PLMNIdentity", "Presence", "PrivateIEID", "PrivateMessage", "PrivateMessagePrivateIEs", "ProcedureCode", "ProtocolExtensionContainer", "ProtocolExtensionField", "ProtocolExtensionID", "ProtocolIEContainer", "ProtocolIEField", "ProtocolIEID", "RAC", "ReleaseRequest", "ResetAll", "ResetRequest", "ResetResponse", "ResetType", "AnonymousPrivateMessagePrivateIEs", "SecurityContext", "SecurityKey", "SetupFailure", "SetupRequest", "SetupResponse", "SetupTransfer", "SuccessfulOutcome", "TAC", "TOYPDU", "Tagged", "Target", "TransferItem", "TransferKind", "TransferList", "TransportLayerAddress", "TriggeringMessage", "Tunnel", "TypeOfError", "UECoreID", "UEIDPair", "UEIDs", "UERANID", "UnsuccessfulOutcome"],
     displacements: &[9, 0, 1, 3, 0, 6, 2, 0, 7, 18, 23, 35, 0, 14, 3, 0, 4, 7, 22, 13, 1, 59],
     slots: &[35, 71, 65535, 2, 19, 3, 65, 0, 82, 29, 86, 25, 7, 17, 11, 53, 65535, 63, 65535, 34, 65535, 37, 27, 83, 28, 31, 76, 8, 65535, 49, 36, 75, 46, 40, 54, 52, 4, 65535, 38, 81, 70, 1, 65535, 39, 5, 65535, 59, 65535, 60, 65535, 65535, 55, 10, 67, 44, 69, 15, 65535, 51, 74, 65535, 72, 58, 16, 45, 50, 6, 65535, 65535, 61, 57, 14, 65535, 85, 64, 43, 77, 66, 42, 80, 12, 33, 24, 30, 62, 56, 73, 78, 20, 48, 13, 18, 65535, 41, 32, 84, 68, 23, 47, 79, 22, 21, 9, 26],

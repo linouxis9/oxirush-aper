@@ -1,5 +1,5 @@
 //! The procedures and the IEs of the protocol, read from its ASN.1 once: the list that
-//! the macros of the crate and its inspection both expand.
+//! the macros of the crate and its trees both expand.
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
@@ -476,7 +476,7 @@ impl Registry {
             let ty = self.resolve(name)?;
             sets.push((ty.rsplit(':').next().unwrap_or(&ty).to_string(), name, ies));
         }
-        // `inspect` finds a set by the name of the type.
+        // The tree finds a set by the name of the type.
         sets.sort();
         writeln!(out, "oxirush_aper::__extension_sets! {{")?;
         for (ty, name, ies) in sets {
@@ -630,7 +630,7 @@ impl Registry {
                 .ok_or_else(|| anyhow!("{name} names no IE"))?;
             ensure!(
                 alone(&ie.types).as_ref() == Some(&ty),
-                "{name}: the macros and the inspection have two types for the IE"
+                "{name}: the macros and the trees have two types for the IE"
             );
             ie.marker = Some(name);
         }

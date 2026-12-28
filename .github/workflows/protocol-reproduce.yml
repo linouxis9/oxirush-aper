@@ -68,7 +68,7 @@ jobs:
         run: |
           CARGO="$(command -v cargo)" cargo run --locked --manifest-path build/Cargo.toml
           rustfmt --edition 2024 "src/${{ inputs.protocol }}.rs" src/registry.rs \
-            src/inspect_registry.rs rasn/src/bindings.rs
+            src/tree_registry.rs rasn/src/bindings.rs
           git diff --exit-code -- src rasn fuzz/octets.dict fuzz/names.dict
       - name: The extension sets of the bindings, which are those of the ASN.1
         run: python3 ../oxirush-aper/protocols/tests/extension_sets.py "${{ inputs.protocol }}"
@@ -81,6 +81,6 @@ jobs:
           "$RUNNER_TEMP/venv/bin/python" "$generate" --values "$RUNNER_TEMP/values.jsonl"
           git diff --exit-code -- tests/fixtures
       - name: The values of pycrate, which the crate writes to the octets of pycrate
-        run: cargo test --features inspect --test vectors -- --ignored
+        run: cargo test --features tree --test vectors -- --ignored
         env:
           REFERENCE_VALUES: ${{ runner.temp }}/values.jsonl

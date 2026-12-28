@@ -57,7 +57,7 @@ pub(crate) fn well_known(asn: &str) -> Option<&'static str> {
     known.map(|(form, _)| *form)
 }
 
-/// Writes the transfers, the open types and the hashes for `inspect`.
+/// Writes the transfers, the open types and the hashes for the trees.
 ///
 /// - `carried`: the IEs whose octets contain a type that only the text of the
 ///   specification names. Each has the name of the IE without `id-` and the name of the

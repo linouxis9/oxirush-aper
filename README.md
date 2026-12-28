@@ -73,8 +73,8 @@ It needs Rust 1.88 or later. No feature is on by default:
 
 | Feature | Adds |
 |---------|------|
-| `inspect` | JSON trees for oxirush-ngap and oxirush-s1ap |
-| `std` | Needed by oxirush-ngap and oxirush-s1ap for `inspect` |
+| `tree` | JSON trees for oxirush-ngap and oxirush-s1ap |
+| `std` | Needed by oxirush-ngap and oxirush-s1ap for `tree` |
 
 ## Write the codec of a type
 
@@ -441,7 +441,7 @@ Keep the outer deviation for the list or extension path. Handle `Err` separately
 Use `check::answer` for a candidate cause and the decision to stop processing.
 The receiver must still check the direction and procedure before sending a response. Never answer ERROR INDICATION with another ERROR INDICATION.
 
-`Debug` shows the length of `Octets`. Treat the raw bytes, explicitly decoded fields and inspection trees as sensitive.
+`Debug` shows the length of `Octets`. Treat the raw bytes, explicitly decoded fields and trees as sensitive.
 
 ## Limits
 

@@ -92,7 +92,7 @@ mod protocol {
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/protocol.rs"));
 }
 
-use protocol::codec::inspect;
+use protocol::codec::paths;
 use protocol::codec::{tree, tree::Value};
 pub use protocol::{Borrowed, Pdu, TheirPdu, codec, extract_ies, types};
 
@@ -242,7 +242,7 @@ impl Message {
 /// The path of the value that is deepest in a tree: the first of those that
 /// have the most segments.
 fn deepest(tree: &Value) -> String {
-    let paths = inspect::paths(tree);
+    let paths = paths::paths(tree);
     let depth = |path: &str| path.matches('/').count();
     // The last of the deepest ones, from the end, is the first of them.
     let deepest = paths.iter().rev().max_by_key(|(path, _)| depth(path));
@@ -483,22 +483,22 @@ impl Input {
                 done(Pdu::from_tree(&message(at).tree))
             }),
             operation("paths", count, move |at| {
-                drop(black_box(inspect::paths(&message(at).tree)))
+                drop(black_box(paths::paths(&message(at).tree)))
             }),
             operation("select", count, move |at| {
                 let message = message(at);
-                let selected = inspect::select(&message.tree, &message.path).unwrap();
+                let selected = paths::select(&message.tree, &message.path).unwrap();
                 assert!(!selected.is_empty(), "{}", message.path);
                 drop(black_box(selected));
             }),
             operation("check-path", count, move |at| {
                 let message = message(at);
-                done(inspect::check_path(message.name, &message.path))
+                done(paths::check_path(message.name, &message.path))
             }),
             prepared("set", count, move |at| {
                 let (path, value) = &message(at).edit;
                 let (mut tree, mut value) = (message(at).tree.clone(), Some(value.clone()));
-                move || done(inspect::set(&mut tree, path, value.take().unwrap()))
+                move || done(paths::set(&mut tree, path, value.take().unwrap()))
             }),
         ]);
         operations
@@ -563,7 +563,7 @@ mod tests {
             }
             for message in &input.messages {
                 let mut tree = message.tree.clone();
-                inspect::set(&mut tree, &message.edit.0, message.edit.1.clone()).unwrap();
+                paths::set(&mut tree, &message.edit.0, message.edit.1.clone()).unwrap();
                 let edited = Pdu::from_tree(&tree).unwrap().encode().unwrap();
                 assert_ne!(edited, message.octets, "{}", message.name);
                 assert_eq!(edited.len(), message.octets.len(), "{}", message.name);

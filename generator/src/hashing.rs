@@ -16,7 +16,7 @@
 */
 
 //! The perfect hash of the names of a table, written beside it: the displacement of
-//! each bucket and the entry of each slot, which `oxirush_aper::inspect::Hashed` reads
+//! each bucket and the entry of each slot, which `oxirush_aper::paths::Hashed` reads
 //! with the functions of the same file.
 
 use std::cmp::Reverse;
@@ -26,7 +26,7 @@ use anyhow::{Result, ensure};
 
 // The functions that place a name, which the lookup of the crate shares.
 #[allow(dead_code)]
-#[path = "../../src/inspect/hashed.rs"]
+#[path = "../../src/paths/hashed.rs"]
 mod hashed;
 
 /// A static of `Hashed` named `name`, after the documentation `doc`, that finds each of
@@ -63,7 +63,7 @@ pub(crate) fn write(out: &mut String, doc: &str, name: &str, keys: &[String]) ->
     writeln!(out, "#[rustfmt::skip]")?;
     writeln!(
         out,
-        "pub(crate) static {name}: oxirush_aper::inspect::Hashed = oxirush_aper::inspect::Hashed {{\n    \
+        "pub(crate) static {name}: oxirush_aper::paths::Hashed = oxirush_aper::paths::Hashed {{\n    \
          keys: &{keys:?},\n    displacements: &[{}],\n    slots: &[{}],\n}};",
         list(&displacements),
         list(&slots)

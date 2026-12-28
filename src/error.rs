@@ -472,7 +472,7 @@ impl Error {
 
 /// The error of a tree whose value does not encode, or whose octets do not decode: of the
 /// kind `Value`, with the text of this error.
-#[cfg(feature = "inspect")]
+#[cfg(feature = "tree")]
 impl From<Error> for oxirush_utils::tree::Error {
     fn from(error: Error) -> Self {
         Self::new(oxirush_utils::tree::ErrorKind::Value, "", error.to_string())

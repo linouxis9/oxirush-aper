@@ -20,7 +20,7 @@
 
 // The tables, the paths and the functions of the module, which oxirush-aper writes for
 // both protocols.
-oxirush_aper::__inspect! {
+oxirush_aper::__paths! {
     bindings toy, pdu TOYPDU, any crate::toy::ErrorIndication<'a>
 }
 
@@ -29,8 +29,8 @@ use oxirush_aper::Octets;
 use oxirush_aper::json::{self, Tree};
 use oxirush_aper::protocol::Pdu;
 
-/// The tree of a PDU, with the `inspect` feature: the short form in which a message is
-/// shown and written, which the paths of [`inspect`](crate::inspect) read and edit.
+/// The tree of a PDU, with the `tree` feature: the short form in which a message is
+/// shown and written, which the paths of [`paths`](crate::paths) read and edit.
 impl TOYPDU<'_> {
     /// The tree of this PDU: the name of its message and its IEs by name.
     pub fn to_tree(&self) -> Value {
@@ -90,7 +90,7 @@ impl TOYPDU<'_> {
 mod kinds {
     use super::*;
 
-    /// What a type is to the paths, as `inspect::kinds` makes it from the table of the
+    /// What a type is to the paths, as `paths::kinds` makes it from the table of the
     /// types: the shape of a member names its type, its list, its container or the type
     /// that the octets of a transfer contain.
     #[test]

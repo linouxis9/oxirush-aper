@@ -25,7 +25,7 @@
 //! FIXTURES=write cargo test -p oxirush-toy --all-features --test fixtures
 //! ```
 
-#![cfg(feature = "inspect")]
+#![cfg(feature = "tree")]
 
 use oxirush_toy::toy::TOYPDU;
 use oxirush_toy::tree;
@@ -348,17 +348,17 @@ fn the_fixtures_are_the_pdus_written_here() {
 }
 
 /// `select_at`, which decodes the IE of the message that a path names alone, selects what
-/// `inspect::select` selects in the tree of the PDU, errors included, and `set_at` writes
-/// the PDU that `inspect::set` and `from_tree` write: for every path of every fixture, each
+/// `paths::select` selects in the tree of the PDU, errors included, and `set_at` writes
+/// the PDU that `paths::set` and `from_tree` write: for every path of every fixture, each
 /// IE whole, and paths that select nothing or are refused.
 #[test]
 fn select_at_and_set_at_read_and_write_what_the_tree_of_the_pdu_does() {
-    use oxirush_toy::inspect;
+    use oxirush_toy::paths;
     for (name, tree) in messages().into_iter().chain(vectors()) {
         let wire = written(name, &tree);
         let pdu = TOYPDU::decode(&wire).unwrap();
         let tree = pdu.to_tree();
-        let listed = inspect::paths(&tree);
+        let listed = paths::paths(&tree);
         let mut texts: Vec<String> = listed.iter().map(|(path, _)| path.clone()).collect();
         let ies = (tree["ies"].as_array().into_iter().flatten()).filter_map(|ie| {
             let names = ie.as_object()?.keys();
@@ -371,7 +371,7 @@ fn select_at_and_set_at_read_and_write_what_the_tree_of_the_pdu_does() {
         texts.extend(["/toy/*", "/toy/0", "/toy", "", "/toy/Nothing", "/other"].map(String::from));
         for text in &texts {
             let path = tree::Path::new(text).unwrap();
-            let whole = inspect::select(&tree, text)
+            let whole = paths::select(&tree, text)
                 .map(|values| values.into_iter().cloned().collect::<Vec<_>>());
             let (at, whole) = (format!("{:?}", pdu.select_at(&path)), format!("{whole:?}"));
             assert_eq!(at, whole, "{name} {text}");
@@ -379,7 +379,7 @@ fn select_at_and_set_at_read_and_write_what_the_tree_of_the_pdu_does() {
         for (text, value) in listed {
             let path = tree::Path::new(&text).unwrap();
             let mut edited = tree.clone();
-            let by_tree = inspect::set(&mut edited, &text, value.clone())
+            let by_tree = paths::set(&mut edited, &text, value.clone())
                 .and_then(|()| TOYPDU::from_tree(&edited))
                 .and_then(|pdu| Ok(pdu.encode()?));
             let mut by_path = pdu.clone();

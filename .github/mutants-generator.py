@@ -51,7 +51,7 @@ def ran(command, **options):
 def written(protocol):
     """What the generator writes for a protocol crate and keeps: the bindings, and those
     for rasn of its benchmarks, which TOY does not keep."""
-    bindings = [f"src/{protocol}.rs", "src/registry.rs", "src/inspect_registry.rs"]
+    bindings = [f"src/{protocol}.rs", "src/registry.rs", "src/tree_registry.rs"]
     if protocol == "toy":
         return bindings
     return [*bindings, "rasn/src/bindings.rs"]

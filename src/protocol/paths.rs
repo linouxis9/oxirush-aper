@@ -1,9 +1,9 @@
-//! The macros that write the module `inspect` of a protocol crate.
+//! The macros that write the module `paths` of a protocol crate.
 
 /// Returns the functions that read and write the tree of a type.
 #[doc(hidden)]
 #[macro_export]
-// A protocol calls it in its crate, whose `inspect` module `crate::` names.
+// A protocol calls it in its crate, whose `paths` module `crate::` names.
 #[allow(clippy::crate_in_macro_def)]
 macro_rules! __typed {
     ($type:ty) => {{
@@ -11,20 +11,20 @@ macro_rules! __typed {
         static ROW: ::std::sync::OnceLock<usize> = ::std::sync::OnceLock::new();
         // A type that borrows nothing leaves the lifetime without a use.
         #[allow(clippy::needless_lifetimes)]
-        fn decode<'a>(raw: &'a [u8]) -> Result<$crate::inspect::Decoded, $crate::Error> {
-            let row = *ROW.get_or_init(crate::inspect::row::<$type>);
-            crate::inspect::__decode_typed::<$type>(raw, row)
+        fn decode<'a>(raw: &'a [u8]) -> Result<$crate::paths::Decoded, $crate::Error> {
+            let row = *ROW.get_or_init(crate::paths::row::<$type>);
+            crate::paths::__decode_typed::<$type>(raw, row)
         }
         #[allow(clippy::needless_lifetimes)]
-        fn encode<'a>(value: &'a $crate::json::Value) -> Result<Vec<u8>, $crate::inspect::Error> {
-            let row = *ROW.get_or_init(crate::inspect::row::<$type>);
-            crate::inspect::__encode_typed(row, value)
+        fn encode<'a>(value: &'a $crate::json::Value) -> Result<Vec<u8>, $crate::paths::Error> {
+            let row = *ROW.get_or_init(crate::paths::row::<$type>);
+            crate::paths::__encode_typed(row, value)
         }
         #[allow(clippy::needless_lifetimes, clippy::extra_unused_lifetimes)]
         fn row<'a>() -> usize {
-            *ROW.get_or_init(crate::inspect::row::<$type>)
+            *ROW.get_or_init(crate::paths::row::<$type>)
         }
-        $crate::inspect::Typed {
+        $crate::paths::Typed {
             decode,
             encode,
             row,
@@ -42,10 +42,10 @@ macro_rules! __transfers {
         #[allow(clippy::match_single_binding)]
         pub(crate) fn transfer(
             field: &str,
-        ) -> Result<$crate::inspect::Typed, $crate::inspect::Error> {
+        ) -> Result<$crate::paths::Typed, $crate::paths::Error> {
             match field {
                 $($($field => Ok($crate::__typed!($transfer)),)?)*
-                _ => Err($crate::inspect::Error::new($crate::inspect::ErrorKind::OctetsOnly, "", format!(
+                _ => Err($crate::paths::Error::new($crate::paths::ErrorKind::OctetsOnly, "", format!(
                     "{PROTOCOL} has several types for {field}, or none: it is read and \
                      written as its octets"
                 ))),
@@ -63,8 +63,8 @@ macro_rules! __carried {
         pub(crate) const CARRIED: &[(u16, &str, &str)] =
             &[$(($id, $name, stringify!($carried)),)*];
         pub(crate) const FOREIGN: &[(u16, &str, &str)] = &[$(($fid, $fname, $protocol),)*];
-        pub(crate) fn carried(name: &str) -> Option<$crate::inspect::Typed> {
-            $(if $crate::inspect::same_name($name, name) {
+        pub(crate) fn carried(name: &str) -> Option<$crate::paths::Typed> {
+            $(if $crate::paths::same_name($name, name) {
                 return Some($crate::__typed!($carried));
             })*
             None
@@ -72,7 +72,7 @@ macro_rules! __carried {
     };
 }
 
-/// Writes the module `inspect` of a protocol crate.
+/// Writes the module `paths` of a protocol crate.
 ///
 /// It takes the module of the types, the type of the PDU, and a message that has only a
 /// container of protocol IEs.
@@ -80,18 +80,18 @@ macro_rules! __carried {
 #[macro_export]
 // A protocol calls it in its crate, whose items `crate::` names.
 #[allow(clippy::crate_in_macro_def)]
-macro_rules! __inspect {
+macro_rules! __paths {
     (bindings $bindings:ident, pdu $pdu:ident, any $any:ty) => {
         use std::sync::LazyLock;
 
-        use $crate::inspect::{self as shared, Protocol};
-        pub(crate) use $crate::inspect::{Kind, Shape, same_name};
+        use $crate::paths::{self as shared, Protocol};
+        pub(crate) use $crate::paths::{Kind, Shape, same_name};
         use $crate::{AsnType, Decode, Encode};
 
-        use $crate::inspect::Error;
+        use $crate::paths::Error;
         // The name of the protocol, the first segment of the paths of the IEs of the message of
         // a PDU, and what the ASN.1 says of the messages, the IEs and the types.
-        use crate::inspect_registry::{
+        use crate::tree_registry::{
             CARRIED, FOREIGN, IE_HASH, IE_NAMES, IE_TYPES, ITEM_CRITICALITIES, MESSAGES, PROTOCOL,
             ROOT, SCHEMA, TRANSFER_FIELDS, TYPE_HASH,
         };
@@ -148,13 +148,13 @@ macro_rules! __inspect {
             ie_id,
             kind_of,
             enumerated,
-            ie_typed: crate::inspect_registry::ie,
+            ie_typed: crate::tree_registry::ie,
             extension_typed: crate::registry::extension,
-            ie_contents: crate::inspect_registry::ie_contents,
+            ie_contents: crate::tree_registry::ie_contents,
             type_form,
             transfer_fields: TRANSFER_FIELDS,
-            transfer_typed: crate::inspect_registry::transfer,
-            carried_typed: crate::inspect_registry::carried,
+            transfer_typed: crate::tree_registry::transfer,
+            carried_typed: crate::tree_registry::carried,
             any_message,
         };
 
@@ -361,7 +361,7 @@ macro_rules! __inspect {
             shared::tree_at(&TABLES, &at(path)?, octets)
         }
 
-        // For `oxirush_aper::__inspect_tests!`.
+        // For `oxirush_aper::__paths_tests!`.
         #[doc(hidden)]
         pub fn __tables() -> &'static Protocol {
             &TABLES
@@ -375,7 +375,7 @@ macro_rules! __inspect {
 
         // The row of the type `T` in the table of the types.
         pub(crate) fn row<T: AsnType>() -> usize {
-            let row = $crate::inspect::schema::position(crate::inspect_registry::SCHEMA, T::NAME);
+            let row = $crate::paths::schema::position(crate::tree_registry::SCHEMA, T::NAME);
             row.unwrap_or_else(|| {
                 panic!("{} is a type of the bindings, which the table has", T::NAME)
             })
@@ -387,14 +387,13 @@ macro_rules! __inspect {
         pub(crate) fn __decode_typed<'a, T>(
             raw: &'a [u8],
             row: usize,
-        ) -> Result<$crate::inspect::Decoded, $crate::Error>
+        ) -> Result<$crate::paths::Decoded, $crate::Error>
         where
             T: Decode<'a> + Encode + AsnType,
         {
             let read: Result<T, $crate::Error> = $crate::decode(raw);
             let walked = |read: bool| {
-                let walked =
-                    $crate::inspect::schema::tree(crate::inspect_registry::SCHEMA, row, raw);
+                let walked = $crate::paths::schema::tree(crate::tree_registry::SCHEMA, row, raw);
                 // The walker and the typed decoder read the same octets as values.
                 debug_assert_eq!(
                     walked.is_ok(),
@@ -425,7 +424,7 @@ macro_rules! __inspect {
 
         // Encodes a tree as the type of this row.
         pub(crate) fn __encode_typed(row: usize, value: &Value) -> Result<Vec<u8>, Error> {
-            $crate::inspect::schema::write(crate::inspect_registry::SCHEMA, row, value)
+            $crate::paths::schema::write(crate::tree_registry::SCHEMA, row, value)
         }
 
         /// Returns the tree of a value, as the tree of a PDU shows it.
@@ -435,8 +434,8 @@ macro_rules! __inspect {
         /// The value is outside a constraint of its type.
         pub fn value_tree<T: Encode + AsnType>(value: &T) -> Result<Value, Error> {
             let octets = $crate::encode(value)?;
-            Ok($crate::inspect::schema::tree(
-                crate::inspect_registry::SCHEMA,
+            Ok($crate::paths::schema::tree(
+                crate::tree_registry::SCHEMA,
                 row::<T>(),
                 &octets,
             )?)
@@ -455,9 +454,9 @@ macro_rules! __inspect {
             Ok($crate::decode(&octets)?)
         }
 
-        pub(crate) use $crate::inspect::Form;
+        pub(crate) use $crate::paths::Form;
 
-        pub(crate) use $crate::inspect::Typed;
+        pub(crate) use $crate::paths::Typed;
 
         /// Decodes octets inside the tree of a PDU.
         ///

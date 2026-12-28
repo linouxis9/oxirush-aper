@@ -57,8 +57,8 @@
 mod address;
 mod build;
 mod errors;
-mod inspection;
 mod macros;
+mod paths;
 mod pdu;
 mod read;
 
@@ -128,7 +128,7 @@ impl Encode for Criticality {
 }
 
 // The tree is the name.
-#[cfg(feature = "inspect")]
+#[cfg(feature = "tree")]
 impl crate::json::Tree for Criticality {
     const NAME: &'static str = "Criticality";
 
@@ -196,7 +196,7 @@ impl Encode for Presence {
 }
 
 // The tree is the name.
-#[cfg(feature = "inspect")]
+#[cfg(feature = "tree")]
 impl crate::json::Tree for Presence {
     const NAME: &'static str = "Presence";
 
@@ -646,7 +646,7 @@ mod tests {
         assert!(crate::decode::<Criticality>(&[0xc0]).is_err());
     }
 
-    #[cfg(feature = "inspect")]
+    #[cfg(feature = "tree")]
     #[test]
     fn the_tree_of_a_criticality_is_its_name() {
         use crate::json::{Tree, Value, from_value};
@@ -658,7 +658,7 @@ mod tests {
         assert!(from_value::<Criticality>(&Value::from("rejected")).is_err());
     }
 
-    #[cfg(feature = "inspect")]
+    #[cfg(feature = "tree")]
     #[test]
     fn the_tree_of_a_presence_is_its_name() {
         use crate::json::{Tree, Value, from_value};

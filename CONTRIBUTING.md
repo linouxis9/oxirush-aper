@@ -21,7 +21,7 @@ Use an assertion to show the expected result.
 | Directory | Contents |
 |---|---|
 | `src/`, `tests/` | Published library and its tests |
-| `generator/` | Generator for the bindings, registry and inspection tables |
+| `generator/` | Generator for the bindings, the registry and the tables of the trees |
 | `protocols/toy/` | Small generated protocol that tests the shared macros, codec and validation |
 | `protocols/` | Shared NGAP and S1AP tools, tests, fuzz targets and benchmarks |
 | `benches/` | [APER benchmarks](benches/README.md) |
@@ -34,7 +34,7 @@ If you also changed an ASN.1 module, first update `build/asn1.sha256` with `sha2
 
 ```sh
 CARGO="$(command -v cargo)" cargo run --locked --manifest-path build/Cargo.toml
-rustfmt --edition 2024 src/toy.rs src/registry.rs src/inspect_registry.rs
+rustfmt --edition 2024 src/toy.rs src/registry.rs src/tree_registry.rs
 python3 ../tests/extension_sets.py toy
 git diff -- src fuzz/octets.dict fuzz/names.dict
 ```
@@ -65,6 +65,6 @@ cargo +nightly fuzz run fields -- -max_total_time=60 -max_len=512
 ```
 
 The targets in `protocols/fuzz/` decode, edit and build protocol messages.
-The `generated` target creates messages from the registry and checks the round trip through the inspection tree.
+The `generated` target creates messages from the registry and checks the round trip through its tree.
 
 For private reports, see [SECURITY.md](SECURITY.md).

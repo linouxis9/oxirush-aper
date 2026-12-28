@@ -190,7 +190,7 @@ fn debug_shows_only_lengths_for_open_values_even_in_a_message_without_keys() -> 
     Ok(())
 }
 
-#[cfg(feature = "inspect")]
+#[cfg(feature = "tree")]
 #[test]
 fn a_tree_has_the_key() -> Result<(), Error> {
     let written = setup()?.to_tree().to_string().to_ascii_lowercase();
@@ -200,7 +200,7 @@ fn a_tree_has_the_key() -> Result<(), Error> {
 
 /// What is written in the place of a key is not shown in a refusal, which still says
 /// why.
-#[cfg(feature = "inspect")]
+#[cfg(feature = "tree")]
 #[test]
 fn a_refusal_of_a_key_shows_nothing_of_what_is_written() {
     use oxirush_toy::tree;
@@ -231,7 +231,7 @@ fn a_refusal_of_a_key_shows_nothing_of_what_is_written() {
 }
 
 /// The octets of another message, or of a container, can have a key in them.
-#[cfg(feature = "inspect")]
+#[cfg(feature = "tree")]
 #[test]
 fn a_refusal_of_octets_shows_nothing_of_what_is_written() {
     use oxirush_toy::tree;

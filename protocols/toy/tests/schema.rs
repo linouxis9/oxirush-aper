@@ -20,10 +20,10 @@
 //! bits in its readable form, the values that a later version adds to an ENUMERATED and
 //! a CHOICE, and a list whose size has no upper bound below 64K.
 
-#![cfg(feature = "inspect")]
+#![cfg(feature = "tree")]
 
-use oxirush_aper::inspect::schema;
-use oxirush_toy::inspect::{value_from_tree, value_tree};
+use oxirush_aper::paths::schema;
+use oxirush_toy::paths::{value_from_tree, value_tree};
 use oxirush_toy::toy::*;
 use oxirush_toy::tree;
 use oxirush_toy::tree::Value;
@@ -118,7 +118,7 @@ fn a_list_of_no_bound_below_64k_has_its_length_and_its_size() {
     ]);
     assert_eq!(read(&connections), tree!([{"uE-Core-ID": 7}, {}]));
     // A list of no entry is below its lower bound
-    let tables = oxirush_toy::inspect::__tables();
+    let tables = oxirush_toy::paths::__tables();
     let row = schema::position(tables.schema, "Connections").unwrap();
     assert!(schema::tree(tables.schema, row, &[0x00]).is_err());
     assert!(schema::tree(tables.schema, row, &[0x01, 0x00]).is_ok());
@@ -129,8 +129,8 @@ fn a_list_of_no_bound_below_64k_has_its_length_and_its_size() {
 /// that is another is that one, unless it has no members.
 #[test]
 fn the_kind_of_a_member_and_of_a_type_that_is_another() {
-    use oxirush_aper::inspect::{Kind, Shape};
-    let tables = oxirush_toy::inspect::__tables();
+    use oxirush_aper::paths::{Kind, Shape};
+    let tables = oxirush_toy::paths::__tables();
     let Some(Kind::Sequence(members)) = (tables.kind_of)("Tagged") else {
         panic!("Tagged is a SEQUENCE");
     };
@@ -156,8 +156,8 @@ fn the_kind_of_a_member_and_of_a_type_that_is_another() {
 #[test]
 fn what_a_type_of_each_field_takes() {
     use oxirush_toy::tree::Takes;
-    let tables = oxirush_toy::inspect::__tables();
-    let takes = oxirush_aper::inspect::takes(tables);
+    let tables = oxirush_toy::paths::__tables();
+    let takes = oxirush_aper::paths::takes(tables);
     let of = |name: &str| takes[schema::position(tables.schema, name).unwrap()];
     assert_eq!(of("PLMNIdentity"), &Takes::Plmn);
     assert_eq!(of("IMSI"), &Takes::Digits);

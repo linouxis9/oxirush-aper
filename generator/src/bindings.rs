@@ -140,7 +140,7 @@ pub struct Written {
     pub text: String,
     /// Rust type names indexed by exact ASN.1 name.
     pub types: BTreeMap<String, String>,
-    /// The table of the types, which the walker of `oxirush_aper::inspect::schema` reads
+    /// The table of the types, which the walker of `oxirush_aper::paths::schema` reads
     /// and writes trees with: `SCHEMA`, in the order of the names that ASN.1 gives them.
     pub schema: String,
     /// The names that ASN.1 gives the members and the alternatives of the types and the
@@ -1003,7 +1003,7 @@ impl Bindings {
     }
 
     /// The table of the types, one row for each, in the order of the names that ASN.1
-    /// gives them: what the walker of `oxirush_aper::inspect::schema` reads and writes the
+    /// gives them: what the walker of `oxirush_aper::paths::schema` reads and writes the
     /// tree of a value with. A type is named by its row.
     fn schema(&self, modules: &[Module]) -> Result<String> {
         let mut definitions = Vec::new();
@@ -1491,7 +1491,7 @@ impl Bindings {
                             let octets = upper / 8;
                             from(out, &format!("[u8; {octets}]"), "BitString::from(value)")?;
                         }
-                        if crate::inspection::well_known(&definition.asn) == Some("Address") {
+                        if crate::tree::well_known(&definition.asn) == Some("Address") {
                             writeln!(out, "oxirush_aper::__ip_address_conversions!({name});")?;
                         }
                     }
@@ -2192,7 +2192,7 @@ fn write_docs(out: &mut String, docs: &[String]) -> Result<()> {
 /// The readable form of the values of a type that ASN.1 names `asn`, of a kind, when it
 /// is one of the well-known types: an expression of the form in generated code.
 fn readable_form(asn: &str, kind: &Kind) -> Result<Option<String>> {
-    let Some(form) = crate::inspection::well_known(asn) else {
+    let Some(form) = crate::tree::well_known(asn) else {
         return Ok(None);
     };
     Ok(Some(match (form, kind) {

@@ -59,7 +59,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --lib --target thumbv7em-none-eabihf
       # Every feature but `std`, the register of protocols, a lock of the standard library.
-      - run: cargo build --lib --target thumbv7em-none-eabihf --features inspect
+      - run: cargo build --lib --target thumbv7em-none-eabihf --features tree
 
   clippy:
     name: Clippy
@@ -138,7 +138,7 @@ jobs:
       - name: The bindings are those that the generator writes
         run: |
           CARGO="$(command -v cargo)" cargo run --locked --manifest-path build/Cargo.toml
-          rustfmt --edition 2024 src/toy.rs src/registry.rs src/inspect_registry.rs
+          rustfmt --edition 2024 src/toy.rs src/registry.rs src/tree_registry.rs
           git diff --exit-code -- src fuzz/octets.dict fuzz/names.dict
       - name: The extension sets of the bindings are those of the ASN.1
         run: python3 ../tests/extension_sets.py toy

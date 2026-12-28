@@ -24,10 +24,10 @@
 
 extern crate alloc;
 
-#[cfg(feature = "inspect")]
-pub mod inspect;
-#[cfg(feature = "inspect")]
-mod inspect_registry;
+#[cfg(feature = "tree")]
+pub mod paths;
+#[cfg(feature = "tree")]
+mod tree_registry;
 pub mod macros;
 #[doc(hidden)]
 pub mod registry;
@@ -45,7 +45,7 @@ oxirush_aper::__pdu! {
 
 pub use oxirush_aper as aper;
 pub use oxirush_utils::identity;
-#[cfg(feature = "inspect")]
+#[cfg(feature = "tree")]
 pub use oxirush_utils::tree;
 
 pub use oxirush_aper::protocol::{Ie, Message};

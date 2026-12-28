@@ -27,7 +27,7 @@
 //! - [`names`] converts ASN.1 names to Rust names.
 //! - [`registry`] writes the list of the procedures and the IEs, which the macros of the
 //!   protocol crate read.
-//! - [`inspection`] writes the tables for the feature `inspect`.
+//! - [`tree`] writes the tables for the feature `tree`.
 //!
 //! It also writes the dictionaries of the fuzz targets, and the bindings for rasn of the
 //! benchmarks.
@@ -37,7 +37,7 @@ pub mod bindings;
 pub mod containers;
 mod fuzzing;
 mod hashing;
-pub mod inspection;
+pub mod tree;
 pub mod names;
 mod pages;
 pub mod protocol;

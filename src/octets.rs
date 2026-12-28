@@ -227,7 +227,7 @@ impl crate::Encode for Octets<'_> {
     }
 }
 
-#[cfg(feature = "inspect")]
+#[cfg(feature = "tree")]
 impl crate::json::Tree for Octets<'_> {
     const NAME: &'static str = "OCTET STRING";
 

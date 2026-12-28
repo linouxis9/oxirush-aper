@@ -499,11 +499,11 @@ fn changing_an_ie_says_whether_it_did_or_why_it_did_not() {
     assert_eq!(ids(&message), Ok((1, None)));
 }
 
-/// The errors of the `inspect` feature: a test for each kind, as a caller matches on it.
-#[cfg(feature = "inspect")]
-mod inspect_errors {
+/// The errors of the `tree` feature: a test for each kind, as a caller matches on it.
+#[cfg(feature = "tree")]
+mod tree_errors {
     use super::release_request;
-    use oxirush_toy::inspect;
+    use oxirush_toy::paths;
     use oxirush_toy::toy::*;
     use oxirush_toy::tree::{Error, ErrorKind, Value};
     use oxirush_toy::{Octets, tree};
@@ -515,7 +515,7 @@ mod inspect_errors {
         let tree = tree!({"message": "ReleaseRequest", "ies": [{"UE-Core-IDD": 1}]});
         assert_eq!(TOYPDU::from_tree(&tree).unwrap_err().to_string(), ie);
         let tree = release_request().to_tree();
-        let error = inspect::select(&tree, "/toy/UE-Core-IDD").unwrap_err();
+        let error = paths::select(&tree, "/toy/UE-Core-IDD").unwrap_err();
         assert_eq!(error.to_string(), format!("{ie} at /toy/UE-Core-IDD"));
         let tree = tree!({"message": "ReleaseRequst", "ies": []});
         assert_eq!(
@@ -574,9 +574,9 @@ mod inspect_errors {
     #[test]
     fn a_message_that_the_protocol_does_not_have_is_unknown() {
         // A name that is no message, for a path and in a tree.
-        let checked = inspect::check_path("NoSuchMessage", "/toy/Cause");
+        let checked = paths::check_path("NoSuchMessage", "/toy/Cause");
         assert_eq!(kind(checked), ErrorKind::NoSuchMember);
-        let names = inspect::enumerated_at("NoSuchMessage", "/toy/Cause");
+        let names = paths::enumerated_at("NoSuchMessage", "/toy/Cause");
         assert_eq!(kind(names), ErrorKind::NoSuchMember);
         let tree = tree!({"message": "NoSuchMessage", "ies": []});
         let error = TOYPDU::from_tree(&tree).unwrap_err();
@@ -613,7 +613,7 @@ mod inspect_errors {
     fn an_ie_that_the_protocol_does_not_have_is_unknown() {
         // A name that is no IE: after the root of a path, and in a tree.
         let tree = tree();
-        let error = inspect::select(&tree, "/toy/NoSuchIe").unwrap_err();
+        let error = paths::select(&tree, "/toy/NoSuchIe").unwrap_err();
         assert_eq!(error.kind(), ErrorKind::NoSuchMember);
         assert_eq!(
             error.to_string(),
@@ -643,20 +643,20 @@ mod inspect_errors {
         // `@id=` before what is no identifier of an IE.
         for path in ["toy/Cause", "/toy/Cause/~2", "/toy/@id=x", "/toy/@id=70000"] {
             assert_eq!(
-                kind(inspect::select(&tree, path)),
+                kind(paths::select(&tree, path)),
                 ErrorKind::Path,
                 "{path}"
             );
-            let checked = inspect::check_path("ReleaseRequest", path);
+            let checked = paths::check_path("ReleaseRequest", path);
             assert_eq!(kind(checked), ErrorKind::Path, "{path}");
         }
-        let error = inspect::select(&tree, "toy/Cause").unwrap_err();
+        let error = paths::select(&tree, "toy/Cause").unwrap_err();
         assert_eq!(
             error.to_string(),
             "expected a path that starts with \"/\" at toy/Cause"
         );
         // The empty path is the tree itself, as that of a JSON pointer is the document.
-        assert_eq!(inspect::select(&tree, ""), Ok(vec![&tree]));
+        assert_eq!(paths::select(&tree, ""), Ok(vec![&tree]));
     }
 
     #[test]
@@ -665,7 +665,7 @@ mod inspect_errors {
         // A member that a CHOICE does not have, a member of a value that has none, the
         // identifier of an IE where there is no list, and a name where a list goes by
         // position.
-        let error = inspect::select(&tree, "/toy/Cause/radioNetwrok").unwrap_err();
+        let error = paths::select(&tree, "/toy/Cause/radioNetwrok").unwrap_err();
         assert_eq!(error.kind(), ErrorKind::NoSuchMember);
         let text = error.to_string();
         assert!(
@@ -677,15 +677,15 @@ mod inspect_errors {
             ("/toy/Cause/@id=1", ErrorKind::NoSuchMember),
             ("/toy/UE-Core-ID/value", ErrorKind::Path),
         ] {
-            assert_eq!(kind(inspect::select(&tree, path)), of, "{path}");
+            assert_eq!(kind(paths::select(&tree, path)), of, "{path}");
         }
         // An edit at such a path, and the tree is as it was.
         let before = tree.clone();
-        let edit = inspect::set(&mut tree, "/toy/Cause/radioNetwrok", tree!(1));
+        let edit = paths::set(&mut tree, "/toy/Cause/radioNetwrok", tree!(1));
         assert_eq!(kind(edit), ErrorKind::NoSuchMember);
         assert_eq!(tree, before);
         // An IE that the object set of the message does not have, without a tree.
-        let checked = inspect::check_path("ReleaseRequest", "/toy/Areas");
+        let checked = paths::check_path("ReleaseRequest", "/toy/Areas");
         assert_eq!(kind(checked), ErrorKind::NoSuchMember);
         // A member that the type of a written value does not have.
         let error = TOYPDU::from_tree(&tree!({"message": "SetupRequest", "ies": [
@@ -707,11 +707,11 @@ mod inspect_errors {
         // An IE that the message could have and does not have, and a position after
         // its last IE: a selection has nothing there, and an edit says so.
         for path in ["/toy/NAS-PDU", "/toy/7"] {
-            assert_eq!(inspect::select(&tree, path), Ok(vec![]), "{path}");
-            let edit = inspect::set(&mut tree, path, tree!(1));
+            assert_eq!(paths::select(&tree, path), Ok(vec![]), "{path}");
+            let edit = paths::set(&mut tree, path, tree!(1));
             assert_eq!(kind(edit), ErrorKind::NothingSelected, "{path}");
         }
-        let removed = inspect::remove(&mut tree, "/toy/NAS-PDU");
+        let removed = paths::remove(&mut tree, "/toy/NAS-PDU");
         assert_eq!(kind(removed), ErrorKind::NothingSelected);
         assert_eq!(tree, before);
     }
@@ -725,14 +725,14 @@ mod inspect_errors {
         let mut tree = pdu.to_tree();
         let name = "/toy/Container/ContainerBlob/nodeName";
 
-        let error = inspect::select(&tree, name).unwrap_err();
+        let error = paths::select(&tree, name).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::OctetsOnly);
-        let edit = inspect::set(&mut tree, name, tree!("node-2"));
+        let edit = paths::set(&mut tree, name, tree!("node-2"));
         assert_eq!(kind(edit), ErrorKind::OctetsOnly);
 
         // The kind says what to do about it.
-        inspect::open(&mut tree, name).unwrap();
-        assert_eq!(inspect::select(&tree, name), Ok(vec![&tree!("node-1")]));
+        paths::open(&mut tree, name).unwrap();
+        assert_eq!(paths::select(&tree, name), Ok(vec![&tree!("node-1")]));
     }
 
     #[test]
@@ -755,10 +755,10 @@ mod inspect_errors {
         let unknown = tree!([{"65000": {"octets": "c0ffee"}, "criticality": "ignore"}]);
         let tree = written(unknown).unwrap().to_tree();
         assert_eq!(
-            inspect::select(&tree, "/toy/@id=65000/octets"),
+            paths::select(&tree, "/toy/@id=65000/octets"),
             Ok(vec![&tree!("c0ffee")])
         );
-        let error = inspect::select(&tree, "/toy/@id=65000/member").unwrap_err();
+        let error = paths::select(&tree, "/toy/@id=65000/member").unwrap_err();
         assert_eq!(error.kind(), ErrorKind::OctetsOnly);
         assert_eq!(
             error.to_string(),
@@ -876,20 +876,20 @@ mod inspect_errors {
         let mut tree = tree();
         // A member that its type always has and the alternative of a CHOICE are not taken
         // out, and nothing is inserted where there is no list.
-        let removed = inspect::remove(&mut tree, "/toy/Cause/radioNetwork");
+        let removed = paths::remove(&mut tree, "/toy/Cause/radioNetwork");
         assert_eq!(kind(removed), ErrorKind::Refused);
-        let inserted = inspect::insert(&mut tree, "/toy/Cause/radioNetwork", tree!("unspecified"));
+        let inserted = paths::insert(&mut tree, "/toy/Cause/radioNetwork", tree!("unspecified"));
         assert_eq!(kind(inserted), ErrorKind::Refused);
     }
 
     #[test]
-    fn what_is_over_the_limits_of_the_inspection_is_refused() {
+    fn what_is_over_the_limits_is_refused() {
         let tree = tree();
         // A path of more than 64 segments, and one of more than 4096 octets.
         let long = "/0".repeat(65);
-        assert_eq!(kind(inspect::select(&tree, &long)), ErrorKind::Limit);
+        assert_eq!(kind(paths::select(&tree, &long)), ErrorKind::Limit);
         let wide = format!("/{}", "a".repeat(4096));
-        assert_eq!(kind(inspect::select(&tree, &wide)), ErrorKind::Limit);
+        assert_eq!(kind(paths::select(&tree, &wide)), ErrorKind::Limit);
 
         // A tree that is nested deeper than a tree is read.
         let mut deep = tree!(1);
@@ -916,6 +916,6 @@ mod inspect_errors {
         // select.
         let tree = pdu.to_tree();
         assert_eq!(tree, tree!({"message": "ReleaseRequest", "octets": "ff"}));
-        assert_eq!(inspect::select(&tree, "/toy/Cause"), Ok(vec![]));
+        assert_eq!(paths::select(&tree, "/toy/Cause"), Ok(vec![]));
     }
 }

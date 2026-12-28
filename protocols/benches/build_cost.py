@@ -3,9 +3,9 @@
 oxirush-s1ap, from the directory that it is run from: the root of its repository.
 
     python3 ../oxirush-aper/protocols/benches/build_cost.py              # cargo build
-    python3 ../oxirush-aper/protocols/benches/build_cost.py --features inspect
-    python3 ../oxirush-aper/protocols/benches/build_cost.py +1.88.0 --features inspect --release
-    CARGO_PROFILE_DEV_DEBUG=0 python3 ../oxirush-aper/protocols/benches/build_cost.py --features inspect
+    python3 ../oxirush-aper/protocols/benches/build_cost.py --features tree
+    python3 ../oxirush-aper/protocols/benches/build_cost.py +1.88.0 --features tree --release
+    CARGO_PROFILE_DEV_DEBUG=0 python3 ../oxirush-aper/protocols/benches/build_cost.py --features tree
 
 The arguments are those of `cargo build`, after the toolchain when one is
 named. The files that Git tracks are copied to a temporary directory, under

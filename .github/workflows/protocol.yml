@@ -46,7 +46,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --all-features
-      - run: cargo test --features inspect
+      - run: cargo test --features tree
       - run: cargo test
 
   # 32 bits, where a `usize` holds less than a `u64`.
@@ -122,7 +122,7 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --all-targets --all-features -- -D warnings
-      - run: cargo clippy --all-targets --features inspect -- -D warnings
+      - run: cargo clippy --all-targets --features tree -- -D warnings
       - run: cargo clippy --all-targets -- -D warnings
 
   doc:

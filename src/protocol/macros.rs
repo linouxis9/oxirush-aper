@@ -144,8 +144,8 @@ macro_rules! __procedures {
 
         // The object set of each message, the functions of its type and the path of its
         // type.
-        #[cfg(feature = "inspect")]
-        pub(crate) const MESSAGES: &[$crate::inspect::Message] = &[
+        #[cfg(feature = "tree")]
+        pub(crate) const MESSAGES: &[$crate::paths::Message] = &[
             $($((
                 $crate::__set_of!(Initiating, $code),
                 || $crate::__typed!(crate::$bindings::$initiating<'a>),
@@ -364,8 +364,8 @@ macro_rules! __transfer_sets {
         )*
 
         // The name of each transfer in ASN.1, the name of its type, and its object set.
-        #[cfg(feature = "inspect")]
-        pub(crate) const TRANSFERS: &[$crate::inspect::Transfer] = &[$((
+        #[cfg(feature = "tree")]
+        pub(crate) const TRANSFERS: &[$crate::paths::Transfer] = &[$((
             $name,
             stringify!($type),
             <crate::$bindings::$type<'static> as $crate::protocol::Container<'static>>::__IES,
@@ -392,8 +392,8 @@ macro_rules! __extension_sets {
         }
 
         // The extension sets by the name of the type.
-        #[cfg(feature = "inspect")]
-        pub(crate) const EXTENSION_SETS: $crate::inspect::ExtensionSets =
+        #[cfg(feature = "tree")]
+        pub(crate) const EXTENSION_SETS: $crate::paths::ExtensionSets =
             &[$((stringify!($type), &extensions::$type)),*];
     };
 }
@@ -522,23 +522,23 @@ macro_rules! __ies {
             &[$($(($id, $crate::__criticality!($item)),)?)*];
 
         // The type of each IE, and the type that its octets contain.
-        #[cfg(feature = "inspect")]
+        #[cfg(feature = "tree")]
         pub(crate) const IE_TYPES: &[(u16, &str, &str)] = &[
             $($(($id, stringify!($ie), concat!($(stringify!($contents))?)),)?)*
         ];
 
         // The IEs whose type depends on the type that they extend: the identifier, the
         // extended type and the type of the IE there.
-        #[cfg(feature = "inspect")]
+        #[cfg(feature = "tree")]
         pub(crate) const EXTENSION_TYPES: &[(u16, &str, &str)] = &[
             $($($($(($id, stringify!($extended), stringify!($extending)),)+)+)?)*
         ];
 
         // The type of the IE `id` where it extends the type `extended`, if it depends on
         // it.
-        #[cfg(feature = "inspect")]
+        #[cfg(feature = "tree")]
         #[allow(clippy::match_single_binding)]
-        pub(crate) fn extension(id: u16, extended: &str) -> Option<$crate::inspect::Typed> {
+        pub(crate) fn extension(id: u16, extended: &str) -> Option<$crate::paths::Typed> {
             match (id, extended) {
                 $($($($(($id, stringify!($extended)) => {
                     Some($crate::__typed!($extending))
@@ -547,8 +547,8 @@ macro_rules! __ies {
             }
         }
 
-        #[cfg(feature = "inspect")]
-        pub(crate) fn ie(id: u16) -> Result<$crate::inspect::Typed, $crate::inspect::Error> {
+        #[cfg(feature = "tree")]
+        pub(crate) fn ie(id: u16) -> Result<$crate::paths::Typed, $crate::paths::Error> {
             match id {
                 $($($id => Ok($crate::__typed!($ie)),)?)*
                 _ => {
@@ -564,14 +564,14 @@ macro_rules! __ies {
                             extended.join(", ")
                         ),
                     };
-                    Err($crate::inspect::Error::new($crate::inspect::ErrorKind::OctetsOnly, "", reason))
+                    Err($crate::paths::Error::new($crate::paths::ErrorKind::OctetsOnly, "", reason))
                 }
             }
         }
 
-        #[cfg(feature = "inspect")]
+        #[cfg(feature = "tree")]
         #[allow(clippy::match_single_binding)]
-        pub(crate) fn ie_contents(id: u16) -> Option<$crate::inspect::Typed> {
+        pub(crate) fn ie_contents(id: u16) -> Option<$crate::paths::Typed> {
             match id {
                 $($($($id => Some($crate::__typed!($contents)),)?)?)*
                 _ => None,
@@ -641,7 +641,7 @@ macro_rules! __lists {
         )*)?
 
         // The object set of the items of each list, by the name of its type.
-        #[cfg(feature = "inspect")]
+        #[cfg(feature = "tree")]
         pub(crate) const LISTS: &[(&str, &$crate::protocol::__ItemSet)] = &[$($((
             stringify!($list),
             <crate::$bindings::$list<'static> as $crate::protocol::__ListOfIes>::__ITEMS,

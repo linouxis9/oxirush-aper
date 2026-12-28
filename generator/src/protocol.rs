@@ -1,7 +1,7 @@
 //! Runs the generator for one protocol. The `build/` of a protocol crate calls it.
 //!
 //! It runs rasn-compiler on the ASN.1 of the specification. Then it writes the types,
-//! the registry, the tables for `inspect` and the bindings for rasn.
+//! the registry, the tables of the trees and the bindings for rasn.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -125,11 +125,11 @@ fn post_process(protocol: &Protocol, path: &Path, asn_files: &[PathBuf]) -> Resu
     let bindings = crate::bindings::bindings(&resolved, protocol.keys, &[protocol.plmn])?;
 
     // The bindings for rasn: the same types, with the codec of rasn. The registry and the
-    // inspection read them too.
+    // trees read them too.
     let mut for_rasn = resolved;
     for_rasn.push_str(&rasn_support(protocol, &for_rasn)?);
 
-    // The procedures and the IEs, once for the macros and for the inspection.
+    // The procedures and the IEs, once for the macros and for the trees.
     let registry = crate::registry::Registry::read(
         name,
         &for_rasn,
@@ -139,17 +139,17 @@ fn post_process(protocol: &Protocol, path: &Path, asn_files: &[PathBuf]) -> Resu
         bindings.keys.clone(),
     )?;
     let list = registry.list()?;
-    let inspection =
-        crate::inspection::generate(name, &asn, &registry, protocol.carried, protocol.foreign)?;
+    let tables =
+        crate::tree::generate(name, &asn, &registry, protocol.carried, protocol.foreign)?;
     let module = protocol.module();
     fs::write("src/registry.rs", &list)?;
-    let inspection = format!(
-        "{inspection}#[allow(unused_imports)]\nuse oxirush_aper::inspect::schema::{{Field as F, \
+    let tables = format!(
+        "{tables}#[allow(unused_imports)]\nuse oxirush_aper::paths::schema::{{Field as F, \
          Kind as K, Member as M, Text, Type as T}};\nuse oxirush_aper::UNBOUNDED;\n\
-         #[allow(unused_imports)]\nuse oxirush_aper::inspect::Form;\n{}",
+         #[allow(unused_imports)]\nuse oxirush_aper::paths::Form;\n{}",
         bindings.schema
     );
-    fs::write("src/inspect_registry.rs", inspection)?;
+    fs::write("src/tree_registry.rs", tables)?;
     // The dictionaries of the fuzz targets, from the same tables.
     fs::write("fuzz/octets.dict", crate::fuzzing::octets(&registry)?)?;
     fs::write(

@@ -29,7 +29,7 @@ use codec::aper::check::Diagnostics;
 use codec::aper::checks::generated::{self, Choices};
 use codec::aper::protocol::Protocol as _;
 use codec::tree::Value;
-use codec::{Deviation, ErrorKind, aper, inspect};
+use codec::{Deviation, ErrorKind, aper, paths};
 use libfuzzer_sys::arbitrary::{self, Arbitrary};
 use std::sync::LazyLock;
 
@@ -104,8 +104,8 @@ pub fn json(octets: &[u8]) {
 
     // Each path that the tree has selects its value: every one, as an alternative of the
     // type NULL deep in a message is among the last that are listed.
-    for (path, value) in inspect::paths(&tree) {
-        assert_eq!(inspect::select(&tree, &path), Ok(vec![&value]), "{path}");
+    for (path, value) in paths::paths(&tree) {
+        assert_eq!(paths::select(&tree, &path), Ok(vec![&value]), "{path}");
     }
 }
 
@@ -130,7 +130,7 @@ pub fn paths(octets: &[u8]) {
     let mut tree = pdu.to_tree();
 
     // A path that the tree has, cut short, with what the octets add to it.
-    let known = inspect::paths(&tree);
+    let known = paths::paths(&tree);
     let start = match known.get(usize::from(pick) % known.len().max(1)) {
         Some((path, _)) => path.as_str(),
         None => ROOT.as_str(),
@@ -145,13 +145,13 @@ pub fn paths(octets: &[u8]) {
     let set = aper::protocol::object_set::<Protocol>(pdu.direction(), pdu.procedure_code());
     let name = set.map_or("no message", |set| set.name);
     let changed = match function % 7 {
-        0 => inspect::select(&tree, &path).is_err(),
-        1 => inspect::set(&mut tree, &path, value).is_ok(),
-        2 => inspect::insert(&mut tree, &path, value).is_ok(),
-        3 => inspect::remove(&mut tree, &path).is_ok(),
-        4 => inspect::open(&mut tree, &path).is_ok(),
-        5 => inspect::check_path(name, &path).is_err(),
-        _ => inspect::enumerated_at(name, &path).is_err(),
+        0 => paths::select(&tree, &path).is_err(),
+        1 => paths::set(&mut tree, &path, value).is_ok(),
+        2 => paths::insert(&mut tree, &path, value).is_ok(),
+        3 => paths::remove(&mut tree, &path).is_ok(),
+        4 => paths::open(&mut tree, &path).is_ok(),
+        5 => paths::check_path(name, &path).is_err(),
+        _ => paths::enumerated_at(name, &path).is_err(),
     };
     if !changed {
         return;
@@ -159,7 +159,7 @@ pub fn paths(octets: &[u8]) {
 
     // What an edit left is a PDU or an error, and a PDU that it is encodes or is an
     // error: an edit may write a value that its type does not have.
-    let _ = inspect::paths(&tree);
+    let _ = paths::paths(&tree);
     if let Ok(edited) = Pdu::from_tree(&tree)
         && let Ok(octets) = edited.encode()
     {
@@ -360,7 +360,7 @@ static POOL: LazyLock<Pool> = LazyLock::new(|| {
         if let Some(Value::Array(entries)) = tree.get("ies") {
             ies.extend(entries.iter().cloned());
         }
-        for (path, value) in inspect::paths(&tree) {
+        for (path, value) in paths::paths(&tree) {
             let last = path.rsplit('/').next().unwrap_or_default().to_owned();
             if let Value::String(text) = &value {
                 names.push(text.to_string());
@@ -465,7 +465,7 @@ pub struct Edits {
     edits: Vec<Edit>,
 }
 
-/// One edit of a tree. A path is one of those of `inspect::paths`, which the number
+/// One edit of a tree. A path is one of those of `paths::paths`, which the number
 /// picks.
 #[derive(Arbitrary, Debug)]
 enum Edit {
@@ -522,7 +522,7 @@ fn entry_of(path: &str) -> Option<String> {
     Some(segments[..=last].join("/"))
 }
 
-/// Edits a fixture PDU at paths returned by `inspect::paths`.
+/// Edits a fixture PDU at paths returned by `paths::paths`.
 ///
 /// Values come from the input or the fixture trees. Check that accepted
 /// edits round-trip. When no IE is inserted or removed, also check that
@@ -533,7 +533,7 @@ pub fn edit(input: Edits) {
         return;
     };
     let before = pdu.to_tree();
-    let paths = inspect::paths(&before);
+    let paths = paths::paths(&before);
     if paths.is_empty() {
         return;
     }
@@ -549,12 +549,12 @@ pub fn edit(input: Edits) {
         let (path, done) = match edit {
             Edit::Set { path, to } => {
                 let (path, _) = pick(*path);
-                let done = inspect::set(&mut tree, &path, to.value()).is_ok();
+                let done = paths::set(&mut tree, &path, to.value()).is_ok();
                 (path, done)
             }
             Edit::Copy { path, from } => {
                 let ((path, _), (_, value)) = (pick(*path), pick(*from));
-                let done = inspect::set(&mut tree, &path, value).is_ok();
+                let done = paths::set(&mut tree, &path, value).is_ok();
                 (path, done)
             }
             Edit::Seen {
@@ -572,13 +572,13 @@ pub fn edit(input: Edits) {
                 if let Some(to) = to {
                     change(&mut value, walk, to.value());
                 }
-                let done = inspect::set(&mut tree, &path, value).is_ok();
+                let done = paths::set(&mut tree, &path, value).is_ok();
                 (path, done)
             }
             Edit::Remove { path } => {
                 let (path, _) = pick(*path);
                 let parent = path[..path.rfind('/').unwrap_or(0)].to_owned();
-                let done = inspect::remove(&mut tree, &parent).is_ok();
+                let done = paths::remove(&mut tree, &parent).is_ok();
                 (parent, done)
             }
             Edit::Insert { path } => {
@@ -593,14 +593,14 @@ pub fn edit(input: Edits) {
                         .as_array()
                         .and_then(|ies| ies.get(position))
                         .cloned(),
-                    _ => inspect::select(&tree, &entry)
+                    _ => paths::select(&tree, &entry)
                         .ok()
                         .and_then(|selected| selected.first().map(|value| (*value).clone())),
                 };
                 let Some(copy) = copy else {
                     continue;
                 };
-                let done = inspect::insert(&mut tree, &entry, copy).is_ok();
+                let done = paths::insert(&mut tree, &entry, copy).is_ok();
                 (entry, done)
             }
         };
@@ -779,7 +779,7 @@ pub fn transfer(input: Transfer) {
     // the list of places for each new one would be quadratic in their number.
     let mut places: Vec<String> = Vec::new();
     let mut found = std::collections::HashSet::new();
-    for (path, _) in inspect::paths(&tree) {
+    for (path, _) in paths::paths(&tree) {
         let Some(below) = path.strip_prefix(ROOT.as_str()) else {
             continue;
         };
@@ -797,7 +797,7 @@ pub fn transfer(input: Transfer) {
     };
     let mut octets = codec::tree::Map::new();
     octets.insert("octets", Value::from(hex(&input.octets)));
-    if inspect::set(&mut tree, path, Value::Object(octets)).is_err() {
+    if paths::set(&mut tree, path, Value::Object(octets)).is_err() {
         return;
     }
     if let Ok(written) = Pdu::from_tree(&tree) {
@@ -853,7 +853,7 @@ pub fn jer(input: Jer) {
     for (walk, leaf) in input.changes.iter().take(8) {
         change(&mut view, walk, leaf.value());
     }
-    let Ok(tree) = inspect::__tree_of_jer(&view) else {
+    let Ok(tree) = paths::__tree_of_jer(&view) else {
         return;
     };
     if let Ok(written) = Pdu::from_tree(&tree) {
@@ -907,7 +907,7 @@ pub fn walker(input: Walk) {
 pub fn generated(octets: &[u8]) {
     static SEEDS: LazyLock<Option<std::path::PathBuf>> =
         LazyLock::new(|| std::env::var_os("GENERATED_SEEDS").map(Into::into));
-    let tables = codec::inspect::__tables();
+    let tables = codec::paths::__tables();
     let of = |mut choices| generated::message(tables, &mut choices);
     let trees = [Choices::new(octets), Choices::with_other_keys(octets)].map(of);
     if let [Some(tree), Some(other)] = &trees {

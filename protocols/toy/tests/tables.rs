@@ -15,16 +15,16 @@
    limitations under the License.
 */
 
-//! The tables that the generator writes for TOY: its registry, and with `inspect` the
+//! The tables that the generator writes for TOY: its registry, and with `tree` the
 //! tables of the trees and of the paths, as oxirush-aper checks those of each protocol.
 
 oxirush_aper::__registry_tests!(oxirush_toy::Toy);
 
-#[cfg(feature = "inspect")]
-mod inspect {
-    oxirush_aper::__inspect_tests!(oxirush_toy::inspect::__tables());
+#[cfg(feature = "tree")]
+mod trees {
+    oxirush_aper::__paths_tests!(oxirush_toy::paths::__tables());
     oxirush_aper::__generated_tests!(
         oxirush_toy::toy::TOYPDU<'_>,
-        oxirush_toy::inspect::__tables()
+        oxirush_toy::paths::__tables()
     );
 }

@@ -29,7 +29,7 @@ use oxirush_utils::tree;
 use oxirush_utils::tree::Value;
 
 use super::generated::{MARK, tree_of_ie};
-use crate::inspect::Protocol;
+use crate::paths::Protocol;
 use oxirush_utils::tree::Error;
 
 // Returns whether `text` has four octets of a key, in hexadecimal or as numbers.
