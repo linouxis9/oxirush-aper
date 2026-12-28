@@ -1,9 +1,11 @@
 //! Octet strings that are borrowed or owned.
 
 use alloc::borrow::Cow;
+use alloc::boxed::Box;
 use alloc::vec::Vec;
+use core::borrow::Borrow;
 use core::fmt;
-use core::ops::Deref;
+use core::ops::{Deref, DerefMut};
 
 /// An OCTET STRING or the content of an open type, borrowed or owned.
 ///
@@ -32,6 +34,9 @@ use core::ops::Deref;
 /// ```
 #[derive(Clone, Default)]
 pub struct Octets<'a>(Cow<'a, [u8]>);
+
+/// [`Octets`] that borrow nothing, for a struct that keeps them.
+pub type OwnedOctets = Octets<'static>;
 
 impl<'a> Octets<'a> {
     /// An empty octet string.
@@ -80,10 +85,44 @@ impl<'a> Octets<'a> {
         self.0.into_owned()
     }
 
-    /// Returns the octets as a mutable vector. Borrowed octets are copied
-    /// first.
-    pub fn to_mut(&mut self) -> &mut Vec<u8> {
+    /// Returns the octets as a mutable slice. Borrowed octets are copied first.
+    pub fn as_mut_slice(&mut self) -> &mut [u8] {
         self.0.to_mut()
+    }
+
+    /// Appends an octet. Borrowed octets are copied first.
+    pub fn push(&mut self, octet: u8) {
+        self.0.to_mut().push(octet);
+    }
+
+    /// Appends a slice. An empty slice leaves borrowed octets borrowed.
+    pub fn extend_from_slice(&mut self, more: &[u8]) {
+        if !more.is_empty() {
+            self.0.to_mut().extend_from_slice(more);
+        }
+    }
+
+    /// Changes the length. New octets are set to `octet`.
+    /// Borrowed octets stay borrowed unless the length increases.
+    pub fn resize(&mut self, length: usize, octet: u8) {
+        match length <= self.len() {
+            true => self.truncate(length),
+            false => self.0.to_mut().resize(length, octet),
+        }
+    }
+
+    /// Shortens the octets to `length`. Does nothing if they are shorter
+    /// already. Borrowed octets stay borrowed.
+    pub fn truncate(&mut self, length: usize) {
+        match &mut self.0 {
+            Cow::Borrowed(octets) => *octets = &octets[..length.min(octets.len())],
+            Cow::Owned(octets) => octets.truncate(length),
+        }
+    }
+
+    /// Removes all octets.
+    pub fn clear(&mut self) {
+        self.truncate(0);
     }
 }
 
@@ -95,9 +134,38 @@ impl Deref for Octets<'_> {
     }
 }
 
+/// Borrowed octets are copied first.
+impl DerefMut for Octets<'_> {
+    fn deref_mut(&mut self) -> &mut [u8] {
+        self.as_mut_slice()
+    }
+}
+
 impl AsRef<[u8]> for Octets<'_> {
     fn as_ref(&self) -> &[u8] {
         &self.0
+    }
+}
+
+impl Borrow<[u8]> for Octets<'_> {
+    fn borrow(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl<'s> IntoIterator for &'s Octets<'_> {
+    type Item = &'s u8;
+    type IntoIter = core::slice::Iter<'s, u8>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
+/// Collects owned octets.
+impl FromIterator<u8> for Octets<'_> {
+    fn from_iter<I: IntoIterator<Item = u8>>(octets: I) -> Self {
+        Self(Cow::Owned(octets.into_iter().collect()))
     }
 }
 
@@ -122,6 +190,12 @@ impl<'a> From<&'a Vec<u8>> for Octets<'a> {
 impl From<Vec<u8>> for Octets<'_> {
     fn from(octets: Vec<u8>) -> Self {
         Self(Cow::Owned(octets))
+    }
+}
+
+impl From<Box<[u8]>> for Octets<'_> {
+    fn from(octets: Box<[u8]>) -> Self {
+        Self(Cow::Owned(octets.into_vec()))
     }
 }
 
@@ -190,6 +264,24 @@ impl PartialEq<Vec<u8>> for Octets<'_> {
 impl<const N: usize> PartialEq<[u8; N]> for Octets<'_> {
     fn eq(&self, other: &[u8; N]) -> bool {
         self.as_slice() == other
+    }
+}
+
+impl<const N: usize> PartialEq<&[u8; N]> for Octets<'_> {
+    fn eq(&self, other: &&[u8; N]) -> bool {
+        self.as_slice() == *other
+    }
+}
+
+impl PartialEq<Octets<'_>> for &[u8] {
+    fn eq(&self, other: &Octets<'_>) -> bool {
+        *self == other.as_slice()
+    }
+}
+
+impl<const N: usize> PartialEq<Octets<'_>> for [u8; N] {
+    fn eq(&self, other: &Octets<'_>) -> bool {
+        self == other.as_slice()
     }
 }
 
@@ -279,8 +371,29 @@ mod tests {
         assert_eq!(Vec::from(kept), [1, 2, 3]);
 
         let mut changed = borrowed;
-        changed.to_mut().push(4);
+        changed.push(4);
         assert_eq!(changed, [1, 2, 3, 4]);
         assert_eq!(format!("{changed:?}"), "4 octets");
+    }
+
+    #[test]
+    fn a_change_copies_borrowed_octets_only_if_it_must() {
+        let received = [1u8, 2, 3];
+        let mut octets = Octets::from(&received);
+        octets.extend_from_slice(&[]);
+        octets.resize(3, 0);
+        octets.truncate(5);
+        octets.truncate(2);
+        assert!(octets.is_borrowed());
+        assert_eq!(octets, &[1, 2]);
+        octets.resize(4, 9);
+        octets.extend_from_slice(&[7]);
+        octets[0] = 8;
+        assert!(!octets.is_borrowed());
+        assert_eq!(octets, [8, 2, 9, 9, 7]);
+        assert_eq!((&octets).into_iter().copied().collect::<Octets>(), octets);
+        octets.clear();
+        assert!(octets.is_empty());
+        assert_eq!(received, [1, 2, 3]);
     }
 }

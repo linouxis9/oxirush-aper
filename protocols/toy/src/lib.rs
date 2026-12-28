@@ -51,7 +51,7 @@ pub use oxirush_utils::tree;
 pub use oxirush_aper::protocol::{Ie, Message};
 pub use oxirush_aper::{
     AsnType, BitString, Bits, Criticality, Decode, Direction, Encode, Error, ErrorKind, Fault,
-    Faults, ObjectSet, Octets, Presence, decode, encode,
+    Faults, ObjectSet, Octets, OwnedOctets, Presence, decode, encode,
 };
 pub use registry::Deviation;
 pub use registry::Toy;
