@@ -36,6 +36,7 @@ Regenerate the protocol bindings when updating the generator.
 - `put_ie::<T>` replaces the first occurrence or inserts the IE in object-set order.
   On PDUs it preserves the bytes of other IEs and extension additions.
 - `OPT Name(option)` in a PDU builder writes an IE for `Some(value)`.
+- The macro that builds a PDU builds a transfer that is a list of IEs, as a `Containing` for its field.
 - `TransportLayerAddress` accepts IPv4, IPv6 or an address pair. `ip_addresses()` returns the addresses.
 - `initiating()` on a PDU kind identifies the initiating message for a response.
 - `check()` reports list items as `Deviation::InList` and extension fields as `Deviation::InExtensions`.
@@ -50,6 +51,10 @@ Regenerate the protocol bindings when updating the generator.
 
 ### Changed
 
+- **Breaking** A field and an IE that ASN.1 writes as `OCTET STRING (CONTAINING X)` are a `Containing<'a, X>`,
+  which holds the octets. Write `Containing::of(&transfer)?` instead of `encode(&transfer)?.into()`,
+  and `item.transfer.decode()?` instead of `decode::<X>(&item.transfer)?`.
+  Octets that are already encoded still convert with `into()`.
 - **Breaking** The feature `inspect` is `tree`, and the module `inspect` of a protocol crate is `paths`.
   They use oxirush-utils 0.6.
 - **Breaking** The functions of trees and paths return `oxirush_utils::tree::Error`. `kind()` says what is

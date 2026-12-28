@@ -235,6 +235,7 @@ Most reader and writer methods share a name.
 | `SEQUENCE (SIZE (1..256)) OF` | `Vec` | `size`, then the items |
 | `SEQUENCE OF`, without an upper bound | `Vec` | `length`, then the items |
 | `OCTET STRING (SIZE (n))` | `[u8; n]` | `octet_array` |
+| `OCTET STRING (CONTAINING X)` | `Containing<'a, X>` | `octet_string` |
 | Other `OCTET STRING` | `Octets<'a>` | `octet_string` |
 | Open type | `Octets<'a>` | `open_type` |
 | `BIT STRING` of up to 64 bits, without an extension marker | `Bits` | `bits_sized` |

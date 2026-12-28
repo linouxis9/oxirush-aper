@@ -3,7 +3,7 @@ use std::fmt::Write;
 
 use anyhow::{Result, anyhow};
 
-use crate::registry::{Registry, alone, canonical};
+use crate::registry::{Registry, canonical};
 
 /// The well-known types whose values a tree shows in a readable form: the
 /// form, and the names of the types that have it. A name is matched whatever its case
@@ -84,11 +84,8 @@ pub fn generate(
     )?;
     // The member that holds a transfer, and the type that its octets contain.
     writeln!(out, "oxirush_aper::__transfers! {{")?;
-    for (field, alternatives) in &transfers {
-        match alone(alternatives) {
-            Some(ty) => writeln!(out, "    {field:?} {ty};")?,
-            None => writeln!(out, "    {field:?};")?,
-        }
+    for (field, ty) in &transfers {
+        writeln!(out, "    {field:?} {ty};")?;
     }
     writeln!(out, "}}")?;
     // The identifier of an IE whose octets may carry a type, the name that ASN.1 gives

@@ -63,7 +63,9 @@ mod pdu;
 mod read;
 
 pub use address::__ip_addresses;
-pub use build::{__Message, __assigned, __items_of, __message_of_protocol_ies, __put_ie, __set_ie};
+pub use build::{
+    __Message, __assigned, __items_of, __message_of_protocol_ies, __pdu_of, __put_ie, __set_ie,
+};
 pub use errors::{__missing_ie, __missing_ie_of_pdu, __undecodable_ie, __wrong_message};
 pub use pdu::{
     __Lists, __deviating, check, check_structure, check_transfer, check_transfer_structure,
@@ -444,6 +446,11 @@ pub trait Container<'a>: Decode<'a> + Encode + AsnType + InProtocol {
     /// Returns the IEs, in their order. A private message has none.
     #[doc(hidden)]
     fn __fields<'s>(&'s self) -> &'s [<Self::Protocol as Protocol>::Field<'s>];
+    // What the macro that builds it returns: a PDU, or an octet string that contains it.
+    #[doc(hidden)]
+    type __Built;
+    #[doc(hidden)]
+    fn __built(octets: Octets<'static>) -> Self::__Built;
 }
 
 /// A message of the protocol, such as `UEContextReleaseRequest`.

@@ -66,6 +66,16 @@ macro_rules! extract_toy_ies {
 /// # Ok::<(), oxirush_toy::Error>(())
 /// ```
 ///
+/// The transfer of another type does not compile either:
+///
+/// ```compile_fail
+/// use oxirush_toy::{build_toy, toy::*};
+///
+/// let failure = build_toy!(SetupTransfer, TransferKind(TransferKind::ipv4))?;
+/// let pdu = build_toy!(SetupFailure, FailureTransfer(failure))?;
+/// # Ok::<(), oxirush_toy::Error>(())
+/// ```
+///
 /// Nor does it for one IE of a message or of a transfer:
 ///
 /// ```compile_fail

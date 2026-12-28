@@ -16,7 +16,7 @@
 */
 
 //! The pages of the bindings that say more than a type does: the IEs of each message and of
-//! each transfer, and the type that the octets of a field contain.
+//! each transfer.
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -24,17 +24,10 @@ use std::fmt::Write;
 use anyhow::{Result, ensure};
 use regex::Regex;
 
-use crate::registry::{Registry, alone, canonical};
+use crate::registry::{Registry, alone};
 
 /// Adds to `bindings` the documentation that `registry` gives.
-///
-/// `contained` has the members that are octets of another type, as ASN.1 names them, each
-/// with the type.
-pub(crate) fn documented(
-    bindings: &str,
-    registry: &Registry,
-    contained: &BTreeMap<String, String>,
-) -> Result<String> {
+pub(crate) fn documented(bindings: &str, registry: &Registry) -> Result<String> {
     let mut tables = BTreeMap::new();
     let messages = registry.procedures.values();
     let messages = messages.flat_map(|procedure| procedure.messages.iter().flatten());
@@ -43,20 +36,9 @@ pub(crate) fn documented(
             tables.insert(message.name.as_str(), table(registry, ies)?);
         }
     }
-    let contained: BTreeMap<String, &str> = contained
-        .iter()
-        .map(|(member, ty)| (canonical(member), name(ty)))
-        .collect();
     let summary = Regex::new(r"^\s*/// `([A-Za-z][A-Za-z0-9-]*) ::= SEQUENCE`")?;
-    let octets = Regex::new(r"^\s*pub (\w+): (?:Option<)?Octets<")?;
     let mut out = String::with_capacity(bindings.len());
     for line in bindings.lines() {
-        if let Some(ty) = octets
-            .captures(line)
-            .and_then(|found| contained.get(&canonical(&found[1])))
-        {
-            writeln!(out, "/// The octets of a [`{ty}`].")?;
-        }
         writeln!(out, "{line}")?;
         let table = summary.captures(line).and_then(|found| {
             let (_, [name]) = found.extract();
@@ -85,7 +67,7 @@ fn table(registry: &Registry, ies: &[(u16, String, String)]) -> Result<String> {
             None => format!("{} ({id})", ie.name),
         };
         let ty = match (alone(&ie.contents), alone(&ie.types)) {
-            (Some(ty), _) => format!("[`{}`], in octets", name(&ty)),
+            (Some(ty), _) => format!("[`Containing`] a [`{}`]", name(&ty)),
             (None, Some(ty)) => format!("[`{}`]", name(&ty)),
             (None, None) => String::new(),
         };

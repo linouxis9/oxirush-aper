@@ -179,6 +179,7 @@ macro_rules! __message {
             fn __fields<'s>(&'s self) -> &'s [crate::$bindings::ProtocolIEField<'s>] {
                 &[]
             }
+            $crate::__message!(@built $protocol);
         }
     };
     ($protocol:path, $bindings:ident, $direction:ident, $code:literal, $type:ty
@@ -195,8 +196,17 @@ macro_rules! __message {
             fn __fields<'s>(&'s self) -> &'s [crate::$bindings::ProtocolIEField<'s>] {
                 &self.protocol_ies.0
             }
+            $crate::__message!(@built $protocol);
         }
         $crate::__readers!($protocol, "message", $type);
+    };
+    (@built $protocol:path) => {
+        type __Built = <$protocol as $crate::protocol::Protocol>::Pdu<'static>;
+        #[inline]
+        fn __built(octets: $crate::Octets<'static>) -> Self::__Built {
+            use $crate::protocol::Message;
+            $crate::protocol::__pdu_of::<Self>(Self::CRITICALITY, octets)
+        }
     };
     (@traits $protocol:path, $bindings:ident, $direction:ident, $code:literal, $type:ty,
         $of_protocol_ies:literal) => {
@@ -345,6 +355,11 @@ macro_rules! __transfer_sets {
                 fn __fields<'s>(&'s self) -> &'s [crate::$bindings::ProtocolIEField<'s>] {
                     &self.protocol_ies.0
                 }
+                type __Built = $crate::Containing<'static, crate::$bindings::$type<'static>>;
+                #[inline]
+                fn __built(octets: $crate::Octets<'static>) -> Self::__Built {
+                    octets.into()
+                }
             }
             impl<'a> $crate::protocol::Transfer<'a> for crate::$bindings::$type<'a> {}
             $crate::__readers!(crate::$protocol, "transfer", crate::$bindings::$type<'a>);
@@ -460,6 +475,39 @@ macro_rules! __set_of {
     };
 }
 
+/// Writes the marker type of an IE, if it has a name: the protocol, the identifier and the
+/// name of the IE, the type of the value, then the type that its octets contain.
+#[doc(hidden)]
+#[macro_export]
+// The registry of a protocol calls it in its crate, whose items `crate::` names.
+#[allow(clippy::crate_in_macro_def)]
+macro_rules! __ie {
+    ($protocol:ident $id:literal $name:literal, $ie:ty $(, $contents:ty)?) => {};
+    ($protocol:ident $id:literal $name:literal, $ie:ty, $contents:ty => $own:ident) => {
+        $crate::__ie!($protocol $id $name, $crate::Containing<'a, $contents> => $own);
+    };
+    ($protocol:ident $id:literal $name:literal, $ie:ty => $own:ident) => {
+        #[doc = concat!("The IE ", $name, ", of identifier ", stringify!($id), ".")]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub struct $own;
+
+        impl $crate::protocol::Ie for $own {
+            type Protocol = crate::$protocol;
+            const ID: u16 = $id;
+            const NAME: &'static str = $name;
+            type Value<'a> = $ie;
+
+            #[inline]
+            fn __owned<'a, 'b>(octets: &'a [u8]) -> Result<Self::Value<'b>, $crate::Error> {
+                // A type that borrows nothing is its own owned value.
+                #[allow(unused_imports)]
+                use $crate::protocol::__IntoOwned as _;
+                $crate::decode::<$ie>(octets).map(|value| value.into_owned())
+            }
+        }
+    };
+}
+
 /// Takes the IEs of a protocol, from its `src/registry.rs`. A line has, in this order:
 ///
 /// - the identifier
@@ -484,26 +532,9 @@ macro_rules! __ies {
         // The protocol crate has the page of the module, where it names it.
         #[allow(non_camel_case_types)]
         pub mod ie {
-            $($($(
-                #[doc = concat!("The IE ", $name, ", of identifier ", stringify!($id), ".")]
-                #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-                pub struct $own;
-
-                impl $crate::protocol::Ie for $own {
-                    type Protocol = crate::$protocol;
-                    const ID: u16 = $id;
-                    const NAME: &'static str = $name;
-                    type Value<'a> = $ie;
-
-                    #[inline]
-                    fn __owned<'a, 'b>(octets: &'a [u8]) -> Result<Self::Value<'b>, $crate::Error> {
-                        // A type that borrows nothing is its own owned value.
-                        #[allow(unused_imports)]
-                        use $crate::protocol::__IntoOwned as _;
-                        $crate::decode::<$ie>(octets).map(|value| value.into_owned())
-                    }
-                }
-            )?)?)*
+            $($(
+                $crate::__ie!($protocol $id $name, $ie $(, $contents)? $(=> $own)?);
+            )?)*
         }
 
         // The identifier and the name of each IE, sorted by identifier.
@@ -1114,26 +1145,24 @@ macro_rules! __extract_ie {
 #[macro_export]
 macro_rules! __build {
     ($k:tt, $bindings:ident, $name:literal, REJECT $msg:ident $(, $($ies:tt)*)?) => {
-        $crate::__build_pdu!($k, $bindings, $crate::Criticality::Reject, $msg, $($($ies)*)?)
+        $crate::__build_pdu!($k, $bindings, $msg, pdu($crate::Criticality::Reject), $($($ies)*)?)
     };
     ($k:tt, $bindings:ident, $name:literal, IGNORE $msg:ident $(, $($ies:tt)*)?) => {
-        $crate::__build_pdu!($k, $bindings, $crate::Criticality::Ignore, $msg, $($($ies)*)?)
+        $crate::__build_pdu!($k, $bindings, $msg, pdu($crate::Criticality::Ignore), $($($ies)*)?)
     };
     ($k:tt, $bindings:ident, $name:literal, NOTIFY $msg:ident $(, $($ies:tt)*)?) => {
-        $crate::__build_pdu!($k, $bindings, $crate::Criticality::Notify, $msg, $($($ies)*)?)
+        $crate::__build_pdu!($k, $bindings, $msg, pdu($crate::Criticality::Notify), $($($ies)*)?)
     };
-    // The criticality of the PDU is that of its procedure.
+    // The criticality of the PDU is that of its procedure. A transfer has none.
     ($k:tt, $bindings:ident, $name:literal, $msg:ident $(, $($ies:tt)*)?) => {
-        $crate::__build_pdu!($k, $bindings,
-            <$k::$bindings::$msg<'static> as $crate::protocol::Message<'static>>::CRITICALITY,
-            $msg, $($($ies)*)?)
+        $crate::__build_pdu!($k, $bindings, $msg, built(), $($($ies)*)?)
     };
     // What is not written so, which says what is wrong.
     ($k:tt, $bindings:ident, $name:literal, $($other:tt)*) => {
         compile_error!(concat!(
             $name,
             " takes the message, after REJECT, IGNORE or NOTIFY for a PDU of another \
-             criticality than its procedure, then each IE as `Name(value)`, \
+             criticality than its procedure, or the transfer, then each IE as `Name(value)`, \
              `OPT Name(option)` or `CRITICALITY Name(value)`"
         ))
     };
@@ -1143,15 +1172,15 @@ macro_rules! __build {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __build_pdu {
-    ($k:tt, $bindings:ident, $outer:expr, $msg:ident, $($ies:tt)*) => {{
-        // The message is a container of protocol IEs.
+    ($k:tt, $bindings:ident, $msg:ident, $built:ident($($outer:expr)?), $($ies:tt)*) => {{
+        // The message or the transfer is a container of protocol IEs.
         $crate::protocol::__message_of_protocol_ies::<$k::$bindings::$msg<'static>>();
         #[allow(unused_mut)]
         let mut _message = $crate::protocol::__Message::<
             <$k::$bindings::$msg<'static> as $crate::protocol::InProtocol>::Protocol,
         >::new();
         $crate::__build_ies!($k, $bindings, _message, $msg, $($ies)*);
-        _message.pdu::<$k::$bindings::$msg<'static>>($outer)
+        _message.$built::<$k::$bindings::$msg<'static>>($($outer)?)
     }};
 }
 

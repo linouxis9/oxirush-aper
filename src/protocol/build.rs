@@ -160,33 +160,55 @@ impl<P: Protocol> __Message<P> {
         }
     }
 
-    /// Returns the PDU of the message `M`, or the error of the first IE that did not
-    /// encode.
+    /// Returns what the macro builds of `M`: the PDU of a message, or an octet string that
+    /// contains a transfer.
+    #[doc(hidden)]
+    pub fn built<'a, M: Container<'a, Protocol = P>>(self) -> Result<M::__Built, Error> {
+        self.octets().map(M::__built)
+    }
+
+    /// Returns the PDU of the message `M`.
     #[doc(hidden)]
     pub fn pdu<'a, M: Message<'a, Protocol = P>>(
-        mut self,
+        self,
         criticality: Criticality,
     ) -> Result<P::Pdu<'static>, Error> {
+        let octets = self.octets()?;
+        Ok(__pdu_of::<M>(criticality, octets))
+    }
+
+    /// Returns the octets, or the error of the first IE that did not encode.
+    #[inline]
+    fn octets(mut self) -> Result<Octets<'static>, Error> {
         if let Some(error) = self.error {
             return Err(error);
         }
         // A container has 65535 IEs at most.
         let Ok(count) = u16::try_from(self.count) else {
-            let size = Error::new(ErrorKind::Encode, "the value does not encode").because(format!(
-                "a size of {} is outside its constraint (0..65535)",
-                self.count
-            ));
-            return Err(size.of_protocol_ies(self.count));
+            return Err(too_many_ies(self.count));
         };
         self.octets[1..3].copy_from_slice(&count.to_be_bytes());
-        let value = Octets::owned(self.octets);
-        Ok(<P::Pdu<'static> as Pdu<'static>>::__of(
-            M::DIRECTION,
-            M::PROCEDURE_CODE,
-            criticality,
-            value,
-        ))
+        Ok(Octets::owned(self.octets))
     }
+}
+
+#[cold]
+fn too_many_ies(count: usize) -> Error {
+    Error::new(ErrorKind::Encode, "the value does not encode")
+        .because(format!(
+            "a size of {count} is outside its constraint (0..65535)"
+        ))
+        .of_protocol_ies(count)
+}
+
+/// Returns the PDU of the message `M`, whose encoding is `octets`.
+#[doc(hidden)]
+#[inline]
+pub fn __pdu_of<'a, M: Message<'a>>(
+    criticality: Criticality,
+    octets: Octets<'static>,
+) -> <M::Protocol as Protocol>::Pdu<'static> {
+    Pdu::__of(M::DIRECTION, M::PROCEDURE_CODE, criticality, octets)
 }
 
 /// Does not compile if `M` is a private message, which has no protocol IEs.

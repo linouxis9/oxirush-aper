@@ -64,6 +64,8 @@ enum Kind {
         range: Range,
     },
     ObjectIdentifier,
+    /// An OCTET STRING that contains a type of the bindings, by its name.
+    Containing(String),
     /// An open type.
     Open,
     List {
@@ -158,7 +160,16 @@ pub struct Written {
 /// converts to and from the `Plmn` of oxirush-utils, which the crate of the bindings
 /// then depends on. Every other type that is a fixed number of octets prints them in
 /// hexadecimal.
-pub(crate) fn bindings(description: &str, keys: &[&str], plmns: &[&str]) -> Result<Written> {
+///
+/// `asn` is the text of the modules, which says what an `OCTET STRING (CONTAINING X)`
+/// contains: the description does not.
+pub(crate) fn bindings(
+    description: &str,
+    asn: &str,
+    keys: &[&str],
+    plmns: &[&str],
+) -> Result<Written> {
+    let contained = crate::registry::contained(asn)?;
     let file = syn::parse_file(description).context("parse the resolved bindings")?;
     let mut modules = Vec::new();
     for item in &file.items {
@@ -171,15 +182,11 @@ pub(crate) fn bindings(description: &str, keys: &[&str], plmns: &[&str]) -> Resu
             .context("a module without content")?;
         modules.push(Module {
             name: module.ident.to_string(),
-            entries: entries(items).with_context(|| format!("in {}", module.ident))?,
+            entries: entries(items, &contained).with_context(|| format!("in {}", module.ident))?,
         });
     }
-    let bindings = Bindings::new(&modules, keys, plmns)?;
-    let text = bindings.write(&modules)?;
-    let schema = bindings.schema(&modules)?;
-    let definitions = modules.iter().flat_map(|module| &module.entries);
     let mut types = BTreeMap::new();
-    for entry in definitions.clone() {
+    for entry in modules.iter().flat_map(|module| &module.entries) {
         if let Entry::Definition(definition) = entry {
             let previous = types.insert(definition.asn.clone(), definition.name.clone());
             ensure!(
@@ -189,6 +196,24 @@ pub(crate) fn bindings(description: &str, keys: &[&str], plmns: &[&str]) -> Resu
             );
         }
     }
+    // A type that octets contain has its name in the bindings from here on.
+    for entry in modules.iter_mut().flat_map(|module| &mut module.entries) {
+        if let Entry::Definition(definition) = entry
+            && let Shape::Sequence(members) = &mut definition.shape
+        {
+            for member in members {
+                if let Kind::Containing(name) = &mut member.kind {
+                    let ty = types.get(name.as_str());
+                    *name = ty.with_context(|| format!("unknown type {name}"))?.clone();
+                }
+            }
+        }
+    }
+    let mut bindings = Bindings::new(&modules, keys, plmns)?;
+    bindings.contained = crate::registry::contained_types(asn)?;
+    let text = bindings.write(&modules)?;
+    let schema = bindings.schema(&modules)?;
+    let definitions = modules.iter().flat_map(|module| &module.entries);
     let members = definitions.flat_map(|entry| match entry {
         Entry::Definition(definition) => match &definition.shape {
             Shape::Sequence(members) | Shape::Choice(members) | Shape::Enumerated(members) => {
@@ -211,7 +236,7 @@ pub(crate) fn bindings(description: &str, keys: &[&str], plmns: &[&str]) -> Resu
 
 // ── Reading the description ─────────────────────────────────────────────────
 
-fn entries(items: &[Item]) -> Result<Vec<Entry>> {
+fn entries(items: &[Item], contained: &BTreeMap<String, String>) -> Result<Vec<Entry>> {
     let named_number = regex::Regex::new(r"Integer::from\((-?\d+)i128\)")?;
     let converted = regex::Regex::new(r"Self :: (\w+) \(value\)")?;
     let mut entries: Vec<Entry> = Vec::new();
@@ -252,7 +277,8 @@ fn entries(items: &[Item]) -> Result<Vec<Entry>> {
                 let shape = match &item.fields {
                     Fields::Named(fields) => {
                         ensure!(!attributes.delegate, "{name} delegates to named members");
-                        let members: Result<Vec<_>> = fields.named.iter().map(member).collect();
+                        let members = fields.named.iter().map(|field| member(field, contained));
+                        let members: Result<Vec<_>> = members.collect();
                         let members = members.with_context(|| format!("in {name}"))?;
                         let mut names = BTreeSet::new();
                         for member in &members {
@@ -414,7 +440,7 @@ fn tokens(node: &impl quote::ToTokens) -> String {
     node.to_token_stream().to_string()
 }
 
-fn member(field: &syn::Field) -> Result<Member> {
+fn member(field: &syn::Field, contained: &BTreeMap<String, String>) -> Result<Member> {
     let attributes = attributes(&field.attrs)?;
     let name = field.ident.as_ref().context("a member without a name")?;
     let name = name.to_string();
@@ -432,7 +458,23 @@ fn member(field: &syn::Field) -> Result<Member> {
         .identifier
         .clone()
         .unwrap_or_else(|| name.clone());
-    let kind = kind(&ty, &attributes).with_context(|| format!("in {name}"))?;
+    let kind = match contained.get(&asn) {
+        // rasn-compiler writes `value("0..")` for an OCTET STRING that contains a type.
+        Some(contained) => {
+            ensure!(
+                tokens(&ty) == "OctetString"
+                    && attributes.size.is_none()
+                    && attributes.value
+                        == Some(Range {
+                            lower: Some(0),
+                            ..Range::default()
+                        }),
+                "{asn} is no OCTET STRING that contains a type"
+            );
+            Kind::Containing(contained.clone())
+        }
+        None => kind(&ty, &attributes).with_context(|| format!("in {name}"))?,
+    };
     let owned = kind.is_named(EXTENSIONS_OF_A_SEQUENCE);
     ensure!(
         !owned || asn.starts_with("iE-Extension"),
@@ -596,17 +638,7 @@ fn kind(ty: &Type, attributes: &Attributes) -> Result<Kind> {
             integer(attributes.value.unwrap_or_default())?
         }
         "OctetString" => {
-            // rasn-compiler writes `value("0..")` for an OCTET STRING that is constrained
-            // to contain a type, which constrains nothing in PER.
-            let contains = Range {
-                lower: Some(0),
-                upper: None,
-                extensible: false,
-            };
-            ensure!(
-                attributes.value.is_none_or(|value| value == contains),
-                "a value constraint on {written}"
-            );
+            no_value()?;
             match (size.lower, size.upper) {
                 (Some(lower), Some(upper))
                     if lower == upper && upper < 65536 && !size.extensible =>
@@ -732,6 +764,8 @@ struct Bindings {
     open_fields: BTreeMap<String, String>,
     /// The names for a list of these types.
     containers: BTreeSet<String>,
+    /// The types that an OCTET STRING contains, by their names in ASN.1.
+    contained: BTreeSet<String>,
 }
 
 impl Bindings {
@@ -766,6 +800,7 @@ impl Bindings {
             plmns: BTreeMap::new(),
             open_fields: BTreeMap::new(),
             containers: BTreeSet::new(),
+            contained: BTreeSet::new(),
         };
         // A PLMN identity is three octets, or a name for a type that is.
         for plmn in plmns {
@@ -925,7 +960,11 @@ impl Bindings {
 
     fn borrows(&self, kind: &Kind) -> bool {
         match kind {
-            Kind::Octets(_) | Kind::BitString(_) | Kind::Text { .. } | Kind::Open => true,
+            Kind::Octets(_)
+            | Kind::BitString(_)
+            | Kind::Text { .. }
+            | Kind::Containing(_)
+            | Kind::Open => true,
             Kind::List { of, .. } => self.borrows(of),
             Kind::Named(name) => self.borrowing.contains(name),
             _ => false,
@@ -944,6 +983,10 @@ impl Bindings {
             Kind::BitString(_) => format!("BitString<{life}>"),
             Kind::Text { .. } => format!("Cow<{life}, str>"),
             Kind::ObjectIdentifier => "ObjectIdentifier".into(),
+            Kind::Containing(name) => {
+                let contained = self.ty(&Kind::Named(name.clone()), life);
+                format!("Containing<{life}, {contained}>")
+            }
             Kind::List { of, .. } => format!("Vec<{}>", self.ty(of, life)),
             Kind::Named(name) => match self.borrowing.contains(name) {
                 true => format!("{name}<{life}>"),
@@ -976,8 +1019,8 @@ impl Bindings {
             writeln!(out, "use alloc::vec::Vec;")?;
             writeln!(
                 out,
-                "use oxirush_aper::{{AsnType, BitString, Bits, Decode, Encode, Error, \
-                 ObjectIdentifier, Octets, Reader, UNBOUNDED, Writer, in_field}};"
+                "use oxirush_aper::{{AsnType, BitString, Bits, Containing, Decode, Encode, \
+                 Error, ObjectIdentifier, Octets, Reader, UNBOUNDED, Writer, in_field}};"
             )?;
             for entry in &module.entries {
                 match entry {
@@ -1186,6 +1229,7 @@ impl Bindings {
             }
             Kind::OctetArray(size) => format!("F::OctetArray({size})"),
             Kind::Octets(range) => format!("F::Octets({}, {})", bounds(range), range.extensible),
+            Kind::Containing(_) => "F::Octets(0, UNBOUNDED, false)".into(),
             Kind::Bits(range) => format!("F::Bits({})", bounds(range)),
             Kind::BitString(range) => {
                 format!("F::BitString({}, {})", bounds(range), range.extensible)
@@ -1564,6 +1608,13 @@ impl Bindings {
             out,
             "impl AsnType for {named} {{ const NAME: &'static str = {asn:?}; }}"
         )?;
+        if self.contained.contains(asn) {
+            let owned = named.replace("'_", "'static");
+            writeln!(
+                out,
+                "impl oxirush_aper::__Contained for {named} {{ type Owned = {owned}; }}"
+            )?;
+        }
         Ok(())
     }
 
@@ -1939,6 +1990,10 @@ impl Bindings {
                 bounds(range),
                 range.extensible
             )),
+            Kind::Containing(_) => {
+                let octets = unwrap("reader.octet_string(0, UNBOUNDED, false)");
+                format!("Containing::from({octets})")
+            }
             Kind::Bits(range) => unwrap(&format!("reader.bits_sized({})", bounds(range))),
             Kind::BitString(range) => unwrap(&format!(
                 "reader.bit_string({}, {})",
@@ -2040,6 +2095,10 @@ impl Bindings {
                 bounds(range),
                 range.extensible
             )?,
+            Kind::Containing(_) => writeln!(
+                out,
+                "writer.octet_string({referred}, 0, UNBOUNDED, false){tail};"
+            )?,
             Kind::Bits(range) => {
                 writeln!(out, "writer.bits_sized({copied}, {}){tail};", bounds(range))?
             }
@@ -2124,6 +2183,7 @@ fn asn1(kind: &Kind) -> String {
         Kind::Integer { range, .. } => format!("INTEGER{}", constraint(range, false)),
         Kind::OctetArray(size) => format!("OCTET STRING (SIZE ({size}))"),
         Kind::Octets(range) => format!("OCTET STRING{}", constraint(range, true)),
+        Kind::Containing(name) => format!("OCTET STRING (CONTAINING {name})"),
         Kind::Bits(range) | Kind::BitString(range) => {
             format!("BIT STRING{}", constraint(range, true))
         }
@@ -2227,7 +2287,7 @@ mod tests {
             .add_asn_literal(module)
             .compile_to_string()
             .map_err(|error| anyhow::anyhow!("{error}"))?;
-        bindings(&resolved.generated, keys, &[])
+        bindings(&resolved.generated, asn, keys, &[])
     }
 
     fn text(asn: &str) -> String {
@@ -2246,10 +2306,34 @@ mod tests {
         assert!(text.contains("pub const MINUS_ONE: i64 = -1;"), "{text}");
     }
 
+    /// A member that is an `OCTET STRING (CONTAINING X)` has the type of what it contains.
+    /// Two members of one name contain the same type.
+    #[test]
+    fn a_member_that_contains_a_type_says_it() {
+        let asn = "Held ::= SEQUENCE { part OCTET STRING }
+            Other ::= SEQUENCE { number BOOLEAN }
+            Holder ::= SEQUENCE {
+                item OCTET STRING (CONTAINING Held),
+                other OCTET STRING (CONTAINING Other) OPTIONAL
+            }";
+        let text = text(asn);
+        assert!(
+            text.contains("pub item: Containing<'a, Held<'a>>,"),
+            "{text}"
+        );
+        assert!(
+            text.contains("pub other: Option<Containing<'a, Other>>,"),
+            "{text}"
+        );
+        let second = "Second ::= SEQUENCE {\nother OCTET STRING (CONTAINING Held)\n}";
+        let error = written(&format!("{asn}\n{second}"), &[]).err().unwrap();
+        assert_eq!(error.to_string(), "two members other contain two types");
+    }
+
     /// The bindings of a description written by hand, in a module `toy`.
     fn described(items: &str, keys: &[&str]) -> Result<Written> {
         let description = format!("pub mod toy {{ use rasn::prelude::*; {items} }}");
-        bindings(&description, keys, &[])
+        bindings(&description, "", keys, &[])
     }
 
     /// An INTEGER has the smallest native type that holds its range, and none past 64

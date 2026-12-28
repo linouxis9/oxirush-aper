@@ -291,7 +291,7 @@ fn the_extension_type_depends_on_the_enclosing_asn_type() -> Result<(), Error> {
     assert_eq!(checked(&pdu)?, []);
     let transfers = TransferList(vec![TransferItem {
         transfer_id: 1,
-        setup_transfer: Octets::EMPTY,
+        setup_transfer: Octets::EMPTY.into(),
         failure_transfer: None,
         ie_extensions: Some(ProtocolExtensionContainer(vec![index])),
     }]);

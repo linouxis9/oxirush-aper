@@ -13,7 +13,7 @@ use rasn_compiler::OutputMode;
 use rasn_compiler::prelude::{Compiler, RasnBackend, RasnConfig};
 use regex::Regex;
 
-use crate::registry::{Registry, alone};
+use crate::registry::Registry;
 
 /// A protocol, as its generator names it.
 pub struct Protocol {
@@ -122,7 +122,7 @@ fn post_process(protocol: &Protocol, path: &Path, asn_files: &[PathBuf]) -> Resu
         .map(fs::read_to_string)
         .collect::<std::io::Result<Vec<_>>>()?
         .join("\n");
-    let bindings = crate::bindings::bindings(&resolved, protocol.keys, &[protocol.plmn])?;
+    let bindings = crate::bindings::bindings(&resolved, &asn, protocol.keys, &[protocol.plmn])?;
 
     // The bindings for rasn: the same types, with the codec of rasn. The registry and the
     // trees read them too.
@@ -159,12 +159,7 @@ fn post_process(protocol: &Protocol, path: &Path, asn_files: &[PathBuf]) -> Resu
     let mut text = bindings.text;
     text.push_str(&support(protocol, &bindings.borrowing)?);
     transfers(&text, &registry)?;
-    let contained = registry.contained(&asn)?;
-    let contained = contained
-        .into_iter()
-        .filter_map(|(member, types)| Some((member, alone(&types)?)))
-        .collect();
-    let text = crate::pages::documented(&text, &registry, &contained)?;
+    let text = crate::pages::documented(&text, &registry)?;
     let file = format!("src/{module}.rs");
     fs::write(file, text).with_context(|| format!("write the {name} bindings"))
 }

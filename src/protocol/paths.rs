@@ -32,22 +32,20 @@ macro_rules! __typed {
     }};
 }
 
-/// Takes the fields of a protocol that contain an encoded type, each with its type. A
-/// field that can contain several types has only its name.
+/// Takes the fields of a protocol that contain an encoded type, each with its type.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __transfers {
-    ($($field:literal $($transfer:path)?;)*) => {
+    ($($field:literal $transfer:path;)*) => {
         pub(crate) const TRANSFER_FIELDS: &[&str] = &[$($field,)*];
         #[allow(clippy::match_single_binding)]
         pub(crate) fn transfer(
             field: &str,
         ) -> Result<$crate::paths::Typed, $crate::paths::Error> {
             match field {
-                $($($field => Ok($crate::__typed!($transfer)),)?)*
+                $($field => Ok($crate::__typed!($transfer)),)*
                 _ => Err($crate::paths::Error::new($crate::paths::ErrorKind::OctetsOnly, "", format!(
-                    "{PROTOCOL} has several types for {field}, or none: it is read and \
-                     written as its octets"
+                    "{PROTOCOL} has no type for {field}: it is read and written as its octets"
                 ))),
             }
         }

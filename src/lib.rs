@@ -98,6 +98,7 @@ pub mod check;
 #[cfg(feature = "__checks")]
 #[doc(hidden)]
 pub mod checks;
+mod containing;
 mod error;
 mod faults;
 // For the protocol crates only. It changes with them, so they pin the exact
@@ -124,6 +125,7 @@ use alloc::vec::Vec;
 struct Readme;
 
 pub use bits::{BitString, Bits};
+pub use containing::{__Contained, Containing};
 pub use error::{Error, ErrorIe, ErrorKind, ErrorList, in_field};
 pub use faults::{Fault, Faults, Noted};
 pub use octets::{Octets, OwnedOctets};

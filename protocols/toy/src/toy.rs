@@ -18,8 +18,8 @@ pub mod toy_common_data_types {
     pub use oxirush_aper::Criticality;
     pub use oxirush_aper::Presence;
     use oxirush_aper::{
-        AsnType, BitString, Bits, Decode, Encode, Error, ObjectIdentifier, Octets, Reader,
-        UNBOUNDED, Writer, in_field,
+        AsnType, BitString, Bits, Containing, Decode, Encode, Error, ObjectIdentifier, Octets,
+        Reader, UNBOUNDED, Writer, in_field,
     };
     /// `PrivateIE-ID ::= CHOICE`.
     #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -207,8 +207,8 @@ pub mod toy_constants {
     use alloc::borrow::Cow;
     use alloc::vec::Vec;
     use oxirush_aper::{
-        AsnType, BitString, Bits, Decode, Encode, Error, ObjectIdentifier, Octets, Reader,
-        UNBOUNDED, Writer, in_field,
+        AsnType, BitString, Bits, Containing, Decode, Encode, Error, ObjectIdentifier, Octets,
+        Reader, UNBOUNDED, Writer, in_field,
     };
     pub const ID_ALGORITHMS: ProtocolIEID = ProtocolIEID(27);
     pub const ID_AREAS: ProtocolIEID = ProtocolIEID(26);
@@ -270,8 +270,8 @@ pub mod toy_containers {
     use alloc::borrow::Cow;
     use alloc::vec::Vec;
     use oxirush_aper::{
-        AsnType, BitString, Bits, Decode, Encode, Error, ObjectIdentifier, Octets, Reader,
-        UNBOUNDED, Writer, in_field,
+        AsnType, BitString, Bits, Containing, Decode, Encode, Error, ObjectIdentifier, Octets,
+        Reader, UNBOUNDED, Writer, in_field,
     };
     /// `ProtocolIE-Field ::= SEQUENCE`.
     #[doc = " `ProtocolIE-Field`: an IE of a protocol IE container, and a `ProtocolIE-SingleContainer`."]
@@ -492,8 +492,8 @@ pub mod toy_ies {
     use alloc::borrow::Cow;
     use alloc::vec::Vec;
     use oxirush_aper::{
-        AsnType, BitString, Bits, Decode, Encode, Error, ObjectIdentifier, Octets, Reader,
-        UNBOUNDED, Writer, in_field,
+        AsnType, BitString, Bits, Containing, Decode, Encode, Error, ObjectIdentifier, Octets,
+        Reader, UNBOUNDED, Writer, in_field,
     };
     /// `Algorithms ::= BIT STRING (SIZE (16, ...))`.
     #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1674,6 +1674,9 @@ pub mod toy_ies {
     impl AsnType for FailureTransfer {
         const NAME: &'static str = "FailureTransfer";
     }
+    impl oxirush_aper::__Contained for FailureTransfer {
+        type Owned = FailureTransfer;
+    }
     impl<'a> Decode<'a> for FailureTransfer {
         fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
             let present = reader.bits(2)?;
@@ -2742,6 +2745,9 @@ pub mod toy_ies {
     impl AsnType for SetupTransfer<'_> {
         const NAME: &'static str = "SetupTransfer";
     }
+    impl oxirush_aper::__Contained for SetupTransfer<'_> {
+        type Owned = SetupTransfer<'static>;
+    }
     impl<'a> Decode<'a> for SetupTransfer<'a> {
         fn decode(reader: &mut Reader<'a>) -> Result<Self, Error> {
             let present = reader.bits(1)?;
@@ -2986,10 +2992,8 @@ pub mod toy_ies {
     #[derive(Debug, Clone, PartialEq, Eq, Hash)]
     pub struct TransferItem<'a> {
         pub transfer_id: u8,
-        /// The octets of a [`SetupTransfer`].
-        pub setup_transfer: Octets<'a>,
-        /// The octets of a [`FailureTransfer`].
-        pub failure_transfer: Option<Octets<'a>>,
+        pub setup_transfer: Containing<'a, SetupTransfer<'a>>,
+        pub failure_transfer: Option<Containing<'a, FailureTransfer>>,
         pub ie_extensions: Option<ProtocolExtensionContainer<'static>>,
     }
     impl<'a> TransferItem<'a> {
@@ -3013,15 +3017,17 @@ pub mod toy_ies {
             let transfer_id = reader
                 .unsigned(0, 255, false)
                 .map_err(in_field("transfer_id"))? as u8;
-            let setup_transfer = reader
-                .octet_string(0, UNBOUNDED, false)
-                .map_err(in_field("setup_transfer"))?;
+            let setup_transfer = Containing::from(
+                reader
+                    .octet_string(0, UNBOUNDED, false)
+                    .map_err(in_field("setup_transfer"))?,
+            );
             let failure_transfer = if present & 2 != 0 {
-                Some(
+                Some(Containing::from(
                     reader
                         .octet_string(0, UNBOUNDED, false)
                         .map_err(in_field("failure_transfer"))?,
-                )
+                ))
             } else {
                 None
             };
@@ -3471,8 +3477,8 @@ pub mod toy_pdu_contents {
     use alloc::borrow::Cow;
     use alloc::vec::Vec;
     use oxirush_aper::{
-        AsnType, BitString, Bits, Decode, Encode, Error, ObjectIdentifier, Octets, Reader,
-        UNBOUNDED, Writer, in_field,
+        AsnType, BitString, Bits, Containing, Decode, Encode, Error, ObjectIdentifier, Octets,
+        Reader, UNBOUNDED, Writer, in_field,
     };
     /// `ErrorIndication ::= SEQUENCE`, with an extension marker.
     ///
@@ -3841,7 +3847,7 @@ pub mod toy_pdu_contents {
     /// | IE | Type | Presence | Criticality |
     /// | --- | --- | --- | --- |
     /// | [`Cause`](crate::ie::Cause) | [`Cause`] | mandatory | ignore |
-    /// | [`FailureTransfer`](crate::ie::FailureTransfer) | [`FailureTransfer`], in octets | optional | ignore |
+    /// | [`FailureTransfer`](crate::ie::FailureTransfer) | [`Containing`] a [`FailureTransfer`] | optional | ignore |
     /// | [`CriticalityDiagnostics`](crate::ie::CriticalityDiagnostics) | [`CriticalityDiagnostics`] | optional | ignore |
     #[derive(Debug, Clone, PartialEq, Eq, Hash)]
     pub struct SetupFailure<'a> {
@@ -3943,7 +3949,7 @@ pub mod toy_pdu_contents {
     /// | --- | --- | --- | --- |
     /// | [`NodeName`](crate::ie::NodeName) | [`NodeName`] | optional | ignore |
     /// | [`SecurityContext`](crate::ie::SecurityContext) | [`SecurityContext`] | conditional | reject |
-    /// | [`SetupTransfer`](crate::ie::SetupTransfer) | [`SetupTransfer`], in octets | optional | ignore |
+    /// | [`SetupTransfer`](crate::ie::SetupTransfer) | [`Containing`] a [`SetupTransfer`] | optional | ignore |
     /// | [`CriticalityDiagnostics`](crate::ie::CriticalityDiagnostics) | [`CriticalityDiagnostics`] | optional | ignore |
     /// | [`NodeNameUtf8`](crate::ie::NodeNameUtf8) | [`NodeNameUtf8`] | optional | ignore |
     #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -4002,8 +4008,8 @@ pub mod toy_pdu_descriptions {
     use alloc::borrow::Cow;
     use alloc::vec::Vec;
     use oxirush_aper::{
-        AsnType, BitString, Bits, Decode, Encode, Error, ObjectIdentifier, Octets, Reader,
-        UNBOUNDED, Writer, in_field,
+        AsnType, BitString, Bits, Containing, Decode, Encode, Error, ObjectIdentifier, Octets,
+        Reader, UNBOUNDED, Writer, in_field,
     };
     /// `InitiatingMessage ::= SEQUENCE`.
     #[derive(Debug, Clone, PartialEq, Eq, Hash)]

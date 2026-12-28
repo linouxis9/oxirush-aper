@@ -106,6 +106,32 @@ fn ident(id_name: &str) -> String {
     id_name.trim_start_matches("id-").replace('-', "_")
 }
 
+/// The members that are octets of another type, as `OCTET STRING (CONTAINING X)`, by the
+/// name that ASN.1 gives them, each with the name of the type.
+pub(crate) fn contained(asn: &str) -> Result<BTreeMap<String, String>> {
+    let contained = Regex::new(
+        r"(?m)^\s*([A-Za-z][A-Za-z0-9-]*)\s+OCTET\s+STRING\s*\(\s*CONTAINING\s+([A-Za-z][A-Za-z0-9-]*)\s*\)",
+    )?;
+    let mut members = BTreeMap::new();
+    for c in contained.captures_iter(asn) {
+        let previous = members.insert(c[1].to_string(), c[2].to_string());
+        ensure!(
+            previous.is_none_or(|previous| previous == c[2]),
+            "two members {} contain two types",
+            &c[1]
+        );
+    }
+    Ok(members)
+}
+
+/// The types that an OCTET STRING contains, of a member or of an IE, by their names in
+/// ASN.1.
+pub(crate) fn contained_types(asn: &str) -> Result<BTreeSet<String>> {
+    let containing = Regex::new(r"\(\s*CONTAINING\s+([A-Za-z][A-Za-z0-9-]*)\s*\)")?;
+    let types = containing.captures_iter(asn);
+    Ok(types.map(|c| c[1].to_string()).collect())
+}
+
 impl Registry {
     /// Read the registry of `protocol` from its ASN.1 and the bindings `generated` from it.
     pub fn read(
@@ -252,19 +278,13 @@ impl Registry {
         Ok(found)
     }
 
-    /// The members and the alternatives that are octets of another type, as
-    /// `OCTET STRING (CONTAINING X)`, by the name that ASN.1 gives them: the types that the
-    /// octets have, more than one where two types have such a member.
-    pub(crate) fn contained(&self, asn: &str) -> Result<BTreeMap<String, BTreeSet<String>>> {
-        let contained = Regex::new(
-            r"(?m)^\s*([A-Za-z][A-Za-z0-9-]*)\s+OCTET\s+STRING\s*\(\s*CONTAINING\s+([A-Za-z][A-Za-z0-9-]*)\s*\)",
-        )?;
-        let mut members: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        for c in contained.captures_iter(asn) {
-            let ty = self.resolve(&c[2])?;
-            members.entry(c[1].to_string()).or_default().insert(ty);
-        }
-        Ok(members)
+    /// The members of [`contained`], each with the path of the type in the crate.
+    pub(crate) fn contained(&self, asn: &str) -> Result<BTreeMap<String, String>> {
+        let members = contained(asn)?;
+        let members = members.into_iter();
+        members
+            .map(|(member, ty)| Ok((member, self.resolve(&ty)?)))
+            .collect()
     }
 
     /// The path in the crate of the generated type that ASN.1 names `name`.
@@ -896,7 +916,7 @@ pub mod toy {
 }"#;
 
     fn read(asn: &str) -> Result<Registry> {
-        let parsed = crate::bindings::bindings(GENERATED, &[], &[])?;
+        let parsed = crate::bindings::bindings(GENERATED, "", &[], &[])?;
         Registry::read(
             "TOY",
             GENERATED,
