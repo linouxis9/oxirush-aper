@@ -739,47 +739,18 @@ fn utf8_sizes_count_characters_without_changing_the_wire_format() -> Result<(), 
 }
 
 #[test]
-fn bounded_diagnostics_keep_the_ie_that_terminates_the_procedure() {
-    let mut deviations: Vec<_> = (0..256)
-        .map(|position| Deviation::UnexpectedIe {
-            id: 1000 + position as u16,
-            name: None,
-            position,
-            criticality: Criticality::Notify,
-        })
-        .collect();
-    deviations.push(Deviation::MissingIe {
-        id: RAN,
-        name: "UE-RAN-ID",
-        criticality: Criticality::Reject,
-    });
-    let items = criticality_diagnostics_for_response(Criticality::Reject, &deviations)
-        .ies_criticality_diagnostics
-        .unwrap()
-        .0;
-    assert_eq!(items.len(), 256);
-    assert_eq!(items[254].ie_id.0, 1254);
-    assert_eq!(items[255].ie_id.0, RAN);
-    assert_eq!(items[255].type_of_error, TypeOfError::missing);
-    assert_eq!(aper::check::omitted_diagnostics_items(&deviations), 1);
-    deviations.swap(0, 256);
-    deviations.push(Deviation::UnexpectedIe {
-        id: 5000,
+fn the_diagnostics_have_the_first_256_errors() {
+    let unknown = |position| Deviation::UnexpectedIe {
+        id: 1000 + position as u16,
         name: None,
-        position: 256,
-        criticality: Criticality::Ignore,
-    });
-    let items = criticality_diagnostics_for_response(Criticality::Reject, &deviations)
-        .ies_criticality_diagnostics
-        .unwrap()
-        .0;
-    assert_eq!(items[0].ie_id.0, RAN);
+        position,
+        criticality: Criticality::Notify,
+    };
+    let deviations: Vec<_> = (0..257).map(unknown).collect();
+    let diagnostics = criticality_diagnostics_for_response(Criticality::Reject, &deviations);
+    let items = diagnostics.ies_criticality_diagnostics.unwrap().0;
+    assert_eq!(items.len(), 256);
     assert_eq!(items[255].ie_id.0, 1255);
-    assert_eq!(aper::check::omitted_diagnostics_items(&deviations), 1);
-    assert_eq!(
-        aper::check::omitted_diagnostics_items(&deviations[..256]),
-        0
-    );
 }
 
 #[test]

@@ -36,7 +36,6 @@ Regenerate the protocol bindings when updating the generator.
 - `initiating()` on a PDU kind identifies the initiating message for a response.
 - `check()` reports list items as `Deviation::InList` and extension fields as `Deviation::InExtensions`.
   `Deviation::inner()` returns the innermost diagnostic.
-- `omitted_diagnostics_items` counts reportable items beyond the 256-item wire limit.
 - Generated message and transfer documentation lists IE types, presence and criticality.
 - `inspect::tree_of_ie` decodes each occurrence of a named IE. Other IEs retain their bytes and positions.
 - `inspect::tree_with_ie_alone` omits the other IEs. `inspect::named_ie` identifies the IE in a path.
@@ -77,7 +76,6 @@ Regenerate the protocol bindings when updating the generator.
 - Fixed octet arrays of 65,536 octets or more use length determinants and fragmentation, as required by X.691 §17.8.
 - `answer` prioritizes transfer syntax errors regardless of IE criticality.
   Unknown additions still use the IE's criticality.
-- Criticality Diagnostics retains a reportable terminating IE when truncating a long list.
 - `check` verifies the order of known extension IDs, reports duplicates and checks assigned criticalities.
   Each recognized extension uses the type assigned by its enclosing object set.
 - The decoder checks padding, nested IEs and value faults inside CHOICE additions.

@@ -485,10 +485,7 @@ impl<P: Diagnostics> Deviation<P> {
                  is {assigned}"
             ),
             Self::UnknownChoice {
-                id,
-                name,
-                position,
-                ..
+                id, name, position, ..
             } => write!(
                 formatter,
                 "{name} (IE {id}), at position {position}, selects an unknown alternative"
@@ -627,8 +624,6 @@ impl<P: Diagnostics> Deviation<P> {
 ///
 /// The first three arguments are those of the received message. The IE has the
 /// [item](Deviation::diagnostics_item) of each deviation, up to 256.
-/// A reportable terminating IE keeps a slot even if it comes later.
-/// See [`omitted_diagnostics_items`].
 ///
 /// In a response of the same procedure, use [`criticality_diagnostics_for_response`].
 pub fn criticality_diagnostics<P: Diagnostics>(
@@ -669,7 +664,13 @@ pub fn criticality_diagnostics_for_response<P: Diagnostics>(
 /// out of order requires local error handling. Never answer ERROR INDICATION
 /// with another ERROR INDICATION (§10.5).
 pub fn answer<P: Diagnostics>(deviations: &[Deviation<P>]) -> Option<(P::Cause, bool)> {
-    let (_, cause) = selected(deviations)?;
+    let causes = deviations.iter().filter_map(Deviation::protocol_cause);
+    let cause = causes.min_by_key(|cause| match cause {
+        ProtocolCause::TransferSyntaxError => 0,
+        ProtocolCause::AbstractSyntaxErrorReject
+        | ProtocolCause::AbstractSyntaxErrorFalselyConstructedMessage => 1,
+        ProtocolCause::AbstractSyntaxErrorIgnoreAndNotify => 2,
+    })?;
     Some((P::cause(cause), cause.rejects()))
 }
 
@@ -679,52 +680,12 @@ impl ProtocolCause {
     }
 }
 
-fn selected<P: Diagnostics>(deviations: &[Deviation<P>]) -> Option<(usize, ProtocolCause)> {
-    deviations
-        .iter()
-        .enumerate()
-        .filter_map(|(index, deviation)| Some((index, deviation.protocol_cause()?)))
-        .min_by_key(|(_, cause)| match cause {
-            ProtocolCause::TransferSyntaxError => 0,
-            ProtocolCause::AbstractSyntaxErrorReject
-            | ProtocolCause::AbstractSyntaxErrorFalselyConstructedMessage => 1,
-            ProtocolCause::AbstractSyntaxErrorIgnoreAndNotify => 2,
-        })
-}
-
 // maxnoofErrors in both protocols.
 const MAX_ERRORS: usize = 256;
 
-/// Returns how many reportable items exceed the limit of [`criticality_diagnostics`].
-///
-/// IEs with criticality `ignore` and deviations without an item do not count.
-pub fn omitted_diagnostics_items<P: Diagnostics>(deviations: &[Deviation<P>]) -> usize {
-    deviations
-        .iter()
-        .filter_map(Deviation::diagnostics_item)
-        .count()
-        .saturating_sub(MAX_ERRORS)
-}
-
 fn items<P: Diagnostics>(deviations: &[Deviation<P>]) -> Option<Vec<P::Item>> {
-    let mut items = Vec::new();
-    for (index, deviation) in deviations.iter().enumerate() {
-        let Some(item) = deviation.diagnostics_item() else {
-            continue;
-        };
-        items.push(item);
-        if items.len() == MAX_ERRORS {
-            // Reserve the last slot for the terminating IE if it would be lost.
-            if let Some((at, cause)) = selected(deviations)
-                && at > index
-                && cause.rejects()
-                && let Some(item) = deviations[at].diagnostics_item()
-            {
-                items[MAX_ERRORS - 1] = item;
-            }
-            break;
-        }
-    }
+    let items = deviations.iter().filter_map(Deviation::diagnostics_item);
+    let items: Vec<_> = items.take(MAX_ERRORS).collect();
     (!items.is_empty()).then_some(items)
 }
 

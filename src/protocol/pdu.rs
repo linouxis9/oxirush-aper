@@ -1092,9 +1092,7 @@ macro_rules! __pdu {
             ///
             /// `deviations` is the result of [`check`](Self::check). The IE has the
             /// procedure code, the direction and the criticality of this PDU, and up to
-            /// 256 IEs with errors. Use
-            /// `oxirush_aper::check::omitted_diagnostics_items`
-            /// to count the remaining reportable items.
+            /// 256 IEs with errors.
             ///
             /// ```
             #[doc = concat!("use ", stringify!($name), "::", stringify!($bindings), "::*;")]
