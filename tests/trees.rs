@@ -925,10 +925,7 @@ mod another_protocol {
         let gauge = tree!({"message": "SetupRequest", "ies": [
             {"Container": {"Gauge": {"protocolIEs": [{"Speed": 7}, {"Mode": "fast"}]}}},
         ]});
-        assert_eq!(
-            paths::tree_parts(&TOY, &gauge).unwrap().message,
-            wrapped()
-        );
+        assert_eq!(paths::tree_parts(&TOY, &gauge).unwrap().message, wrapped());
         // Its octets
         let octets = tree!({"octets": hex(&ies(&[(15, 0, &[7]), (16, 1, &[1])]))});
         let tree =
@@ -971,11 +968,7 @@ mod another_protocol {
             "{listed:?}"
         );
         for (path, value) in &listed {
-            assert_eq!(
-                paths::select(&TOY, &tree, path).unwrap(),
-                [value],
-                "{path}"
-            );
+            assert_eq!(paths::select(&TOY, &tree, path).unwrap(), [value], "{path}");
         }
         assert_eq!(written(&tree).unwrap(), wrapped());
         // An edit is written by the type of OTHER

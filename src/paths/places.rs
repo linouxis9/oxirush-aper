@@ -41,9 +41,9 @@ const WRITTEN: usize = 256;
 
 // ── The errors ──────────────────────────────────────────────────────────────
 
-/// The kinds that the code of an error of the engine carries. The engine takes a
-/// `NoSuchMember` for a place that another one makes up for, and a `Refused` for the end
-/// of the walk, whatever the kind is that the caller gets.
+/// The kinds that a caller gets, each by its code. While the engine walks, an error is
+/// `NoSuchMember` if another place can make up for it, and `Refused` if it ends the walk.
+/// Its code keeps the kind for the caller.
 const KINDS: [ErrorKind; 7] = [
     ErrorKind::NoSuchMember,
     ErrorKind::Path,
@@ -358,8 +358,8 @@ impl Protocol {
         Error::new(ErrorKind::NoSuchMember, "", reason).with_member(name)
     }
 
-    /// Why a segment or a member of a tree that `name` names is no IE of the protocol,
-    /// with the names of the IEs that are nearest to it, if some are near.
+    /// Why `name` is no IE of the protocol, with the names of the IEs that are nearest to
+    /// it, if some are near.
     pub(super) fn no_ie(&self, name: &str) -> Error {
         let names: Vec<&str> = self.ie_names.iter().map(|(_, name)| *name).collect();
         let nearest = nearest_names(&names, name);

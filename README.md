@@ -11,10 +11,9 @@ For 5G messages use [oxirush-ngap](https://github.com/linouxis9/oxirush-ngap).
 For 4G messages use [oxirush-s1ap](https://github.com/linouxis9/oxirush-s1ap).
 Both re-export this crate as `aper`. Use `oxirush-aper` directly to implement a codec for another ASN.1 type.
 
-## Implement an ASN.1 type
+## Read and write fields
 
-Implement `AsnType`, `Decode` and `Encode`. Read and write the fields in ASN.1 order.
-For a CHOICE, `choice_index` reads the alternative and checks the length of an unknown addition.
+A `Writer` appends fields to a buffer, and a `Reader` reads them back. Each method takes the bounds of the ASN.1 constraint.
 
 ```rust
 use oxirush_aper::{Reader, Writer};
@@ -78,8 +77,8 @@ It needs Rust 1.88 or later. No feature is on by default:
 
 ## Write the codec of a type
 
-Implement `Decode` and `Encode`. Both go through the fields in the order of the ASN.1, with
-the bounds of each constraint:
+Implement `AsnType`, `Decode` and `Encode`. Read and write the fields in the order of the ASN.1.
+For a CHOICE, `choice_index` reads the alternative and checks the length of an unknown addition.
 
 ```rust
 use oxirush_aper::{AsnType, Decode, Encode, Error, Reader, Writer};
@@ -254,6 +253,7 @@ An extensible UTF-8 size constraint adds no extension bit to the encoding.
 The reader can borrow contiguous octets from the input. Fragmented values use owned storage.
 So do fixed strings of one or two octets read with `octet_string`, since they can cross byte boundaries.
 Call `into_owned()` to keep the value after releasing the input buffer.
+`Debug` shows the length of `Octets`, not the bytes.
 
 ```rust
 use oxirush_aper::Octets;
@@ -386,7 +386,7 @@ fn main() -> Result<(), Error> {
 }
 ```
 
-## Choose a decoder
+## Which function to use
 
 These functions expect one complete value. A field reader alone cannot tell whether more fields follow.
 
@@ -419,29 +419,9 @@ assert!(decode_strict::<Octets>(&truncated).is_err());
 ```
 
 `decode_strict` checks the wire encoding. `encode_strict` rejects values outside the current root of an extensible constraint.
-An unknown ENUMERATED or CHOICE addition sets `Error::is_of_later_version()`.
+`Error::is_of_later_version()` is true for an ENUMERATED or CHOICE addition that the type does not have, and
+for an extension INTEGER that does not fit in 64 bits.
 `ErrorKind::Limit` means the decoder cannot represent the value.
-
-## Read and check an NGAP or S1AP PDU
-
-Decoding the outer protocol data unit (PDU) leaves the message in an open type.
-Bound the input size before decoding. Keep the original bytes separately if you need an exact capture.
-
-| Task | Method |
-|---|---|
-| Route a PDU | Read `direction` and `procedure_code` |
-| Read an IE | `ie::<T>()` reads the first occurrence. Iterate `ies::<T>()` to see repeats and later failures |
-| Check message headers | `check_structure()` compares the procedure and IE headers with the specification |
-| Validate known values | `check()` also reads list items and assigned extensions. Check contained transfers separately |
-| Change an IE | `put_ie::<T>()` replaces the first occurrence or inserts an allowed IE in specification order |
-
-`check()` returns an empty list when it finds no deviations. Use `Deviation::inner()` to inspect a nested problem.
-Keep the outer deviation for the list or extension path. Handle `Err` separately if the container cannot be read or the decoder reaches a limit.
-
-Use `check::answer` for a candidate cause and the decision to stop processing.
-The receiver must still check the direction and procedure before sending a response. Never answer ERROR INDICATION with another ERROR INDICATION.
-
-`Debug` shows the length of `Octets`. Treat the raw bytes, explicitly decoded fields and trees as sensitive.
 
 ## Limits
 
@@ -473,3 +453,14 @@ vulnerability, see [SECURITY.md](SECURITY.md).
 
 Copyright 2025-2026 Valentin D'Emmanuele. Licensed under the Apache License,
 Version 2.0. See [LICENSE](LICENSE).
+
+## Related crates
+
+- [oxirush-utils](https://github.com/linouxis9/oxirush-utils): 3GPP identities and JSON trees.
+- [oxirush-ngap](https://github.com/linouxis9/oxirush-ngap): NGAP, between a gNB and an AMF.
+- [oxirush-s1ap](https://github.com/linouxis9/oxirush-s1ap): S1AP, between an eNB and an MME.
+- [oxirush-nas](https://github.com/linouxis9/oxirush-nas): the NAS messages of 5G and 4G.
+- [oxirush-security](https://github.com/linouxis9/oxirush-security): NAS security, AKA and key derivation.
+- [oxirush-sctp](https://github.com/linouxis9/oxirush-sctp): SCTP sockets for NGAP and S1AP.
+- [oxirush-gtp-u](https://github.com/linouxis9/oxirush-gtp-u): GTP-U tunnels and a test UPF.
+- [oxirush-pfcp](https://github.com/linouxis9/oxirush-pfcp): PFCP, between an SMF and a UPF.

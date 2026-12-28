@@ -11,25 +11,29 @@ Regenerate the protocol bindings when updating the generator.
   Use `as_slice()` for explicit access.
 - `Reader` and `Writer` omit input and output bytes from `Debug`.
   Errors for invalid open types and unbounded octet strings in trees report lengths.
-- In 0.1.0 through 0.4.0, diagnostics could expose key bytes in unexpected fields or malformed trees.
-  Review logs from those versions. Treat raw bytes and inspection trees as sensitive.
+- In 0.1.0 to 0.4.0, `Debug` of `Reader`, `Writer` and `Octets` printed bytes, which can include a key.
+  So did the error of a tree with a key in the wrong form. Check the logs written with those versions.
 
 ### Added
 
-- `check` reports `UnknownChoice` for an IE whose selected alternative is an
-  unknown single container. It uses the parent IE’s received criticality and
-  retains the diagnostic of the child. A nested extension does not promote
-  its criticality to the enclosing message.
+- `check` reports `UnknownChoice` for an IE whose alternative is an IE that the type does not have.
+  The report of that IE follows.
+- `check` reports a mandatory extension that is missing.
+- `check::ignored_is_missing()` adds the missing IE for an ignored value that a procedure needs.
+- `decode_with_faults()` of a PDU decodes like `decode()` and reports the faults of the encoding.
+- `Octets` has `as_mut_slice`, `push`, `extend_from_slice`, `resize`, `truncate` and `clear`.
+  `OwnedOctets` is `Octets<'static>`.
 - `Reader` and `Writer` support lower-bounded integers with `unsigned_from` and `signed_from`.
   Use `signed_unbounded` for an unconstrained integer.
 - `Reader::choice_index` checks the open type of an unknown CHOICE addition.
   Use `Reader::index` for ENUMERATED.
-- `Error::is_of_later_version` identifies unknown ENUMERATED and CHOICE additions.
+- `Error::is_of_later_version` identifies unknown ENUMERATED and CHOICE additions, and extension
+  integers of more than 64 bits.
 - `ErrorKind::Limit` distinguishes a decoder limitation from a demonstrated wire error.
 - `ErrorKind::UnexpectedIe` identifies an unexpected list item. `ErrorIe::list` identifies the list.
 - `Encode::room` sets the initial capacity of `encode`. The default is 64 octets.
 - `from_items` and `items` build and read lists of single-container IEs with the assigned ID and criticality.
-- `put_ie::<T>` replaces the first occurrence or inserts an allowed IE in object-set order.
+- `put_ie::<T>` replaces the first occurrence or inserts the IE in object-set order.
   On PDUs it preserves the bytes of other IEs and extension additions.
 - `OPT Name(option)` in a PDU builder writes an IE for `Some(value)`.
 - `TransportLayerAddress` accepts IPv4, IPv6 or an address pair. `ip_addresses()` returns the addresses.
@@ -37,16 +41,22 @@ Regenerate the protocol bindings when updating the generator.
 - `check()` reports list items as `Deviation::InList` and extension fields as `Deviation::InExtensions`.
   `Deviation::inner()` returns the innermost diagnostic.
 - Generated message and transfer documentation lists IE types, presence and criticality.
-- `inspect::tree_of_ie` decodes each occurrence of a named IE. Other IEs retain their bytes and positions.
-- `inspect::tree_with_ie_alone` omits the other IEs. `inspect::named_ie` identifies the IE in a path.
-- `inspect::select`, `set`, `remove`, `insert` and `open` accept a parsed
+- `paths::tree_of_ie` decodes each occurrence of a named IE. Other IEs retain their bytes and positions.
+- `paths::tree_with_ie_alone` omits the other IEs. `paths::named_ie` identifies the IE in a path.
+- `paths::select`, `set`, `remove`, `insert` and `open` accept a parsed
   `oxirush_utils::tree::Path` in APER and in the protocol crates.
-- With `inspect`, protocol PDUs implement `oxirush_utils::tree::Tree`.
+- With the feature `tree`, protocol PDUs implement `oxirush_utils::tree::Tree`.
   Generic readers use the same message and IE names as the PDU methods.
 
 ### Changed
 
-- **Breaking** The `inspect` feature uses oxirush-utils 0.6 trees and paths.
+- **Breaking** The feature `inspect` is `tree`, and the module `inspect` of a protocol crate is `paths`.
+  They use oxirush-utils 0.6.
+- **Breaking** The functions of trees and paths return `oxirush_utils::tree::Error`. `kind()` says what is
+  wrong, `at()` where and `member()` the name.
+- **Breaking** `ErrorKind` has no `Path`, `Value`, `UnknownMessage` and `UnknownIe`.
+- `set` and `insert` take any value that converts to a tree. `set` adds to the end of a list with `-` or
+  the index after the last item, as `insert` does.
 - **Breaking** The builder macros and `Ie::field_of` require an IE assigned to the message.
   To insert a deliberate exception in a builder, supply its criticality, for example `IGNORE Name(value)`.
 - **Breaking** Extraction macros check IE membership at compile time. Use `ie::<T>()` to read an unexpected IE.
@@ -91,8 +101,22 @@ Regenerate the protocol bindings when updating the generator.
 
 ### Removed
 
+- **Breaking** `Octets::to_mut`. Use `push`, `extend_from_slice` or `as_mut_slice`.
 - Use `check()` and `check_structure()` on the PDU in place of the hidden
   `check::deviations`, `check::structure_deviations` and `check::Wrong`.
+
+### Migration from 0.4
+
+| 0.4 | 0.5 |
+|-----|-----|
+| `features = ["inspect"]` | `features = ["tree"]` |
+| `inspect::select(..)` | `paths::select(..)` |
+| `ErrorKind::Path` | `tree::ErrorKind::Path`, `Limit`, `NotAList`, `Scalar`, `NothingSelected` or `NoSuchMember` |
+| `ErrorKind::Value` | `tree::ErrorKind::Value`, `MissingMember` or `Refused` |
+| `ErrorKind::UndecodableIe` of a path into octets | `tree::ErrorKind::OctetsOnly` |
+| `ErrorKind::UnknownMessage`, `UnknownIe` | `tree::ErrorKind::NoSuchMember`, or `OctetsOnly` for an IE without a type |
+| `octets.to_mut().push(1)` | `octets.push(1)` |
+| `__inspect!`, `src/inspect_registry.rs` | `__paths!`, `src/tree_registry.rs` |
 
 ## 0.4.0 - 2026-11-16
 

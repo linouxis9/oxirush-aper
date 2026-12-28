@@ -676,11 +676,12 @@ pub fn answer<P: Diagnostics>(deviations: &[Deviation<P>]) -> Option<(P::Cause, 
 
 /// Adds the `MissingIe` of the IE `id` if the receiver ignores its value.
 ///
-/// A receiver ignores a value that it does not understand, unless the criticality is
-/// `reject`, and continues as if the message did not have the IE (TS 38.413 and TS 36.413
-/// §10.3.4.2). Call this for an IE without which it cannot continue, such as the Reset
-/// Type: the IE is then missing, with the criticality of the specification, `assigned`
-/// (§10.3.5).
+/// A receiver ignores a value that it does not understand if the criticality is not
+/// `reject`. It continues as if the message did not have the IE (TS 38.413 and TS 36.413
+/// §10.3.4.2).
+///
+/// Call this for an IE that the procedure needs, such as the Reset Type. `assigned` is the
+/// criticality that the specification assigns to the IE (§10.3.5).
 pub fn ignored_is_missing<P: Diagnostics>(
     deviations: &mut Vec<Deviation<P>>,
     id: u16,
