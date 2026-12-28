@@ -911,22 +911,13 @@ impl<'a> Reader<'a> {
         Ok(Additions { bitmap, next: 0 })
     }
 
-    /// Reads an OCTET STRING of exactly `N` octets.
+    /// Reads an OCTET STRING of exactly `N` octets, 65,535 at most. A longer one is an
+    /// [`octet_string`](Self::octet_string).
     #[inline]
     pub fn octet_array<const N: usize>(&mut self) -> Result<[u8; N], Error> {
+        const { assert!(N < 65536, "use octet_string()") }
         let mut array = [0; N];
-        if N >= 65536 {
-            // Fixed lengths of 64K and above have length determinants (X.691 §17.8).
-            let mut used = 0;
-            self.visit_octets(|part| {
-                let end = used + part.len();
-                if let Some(place) = array.get_mut(used..end) {
-                    place.copy_from_slice(part);
-                }
-                used = end;
-            })?;
-            check_size(used, N, N)?;
-        } else if N > 2 {
+        if N > 2 {
             array.copy_from_slice(self.octets(N)?);
         } else {
             let short = self.bits(N * 8)?.to_be_bytes();
@@ -1012,41 +1003,25 @@ impl<'a> Reader<'a> {
 
     #[inline]
     fn octets_in_fragments(&mut self) -> Result<Octets<'a>, Error> {
-        self.read_octets(|_, _| ())
-    }
-
-    #[inline]
-    fn read_octets(
-        &mut self,
-        mut inspect: impl FnMut(&mut Self, &[u8]),
-    ) -> Result<Octets<'a>, Error> {
         let (count, more) = self.length()?;
         let first = self.octets(count)?;
-        inspect(self, first);
-        if !more {
-            return Ok(Octets::borrowed(first));
+        match more {
+            false => Ok(Octets::borrowed(first)),
+            true => self.more_fragments(first).map(Octets::owned),
         }
-        self.more_fragments(first, inspect).map(Octets::owned)
     }
 
     #[cold]
-    fn more_fragments(
-        &mut self,
-        first: &[u8],
-        mut inspect: impl FnMut(&mut Self, &[u8]),
-    ) -> Result<Vec<u8>, Error> {
+    fn more_fragments(&mut self, first: &[u8]) -> Result<Vec<u8>, Error> {
         // Validate the second fragment before reserving room for both.
         let (mut fragment, mut more) = self.length_after(first.len())?;
         let second = self.octets(fragment)?;
-        inspect(self, second);
         let mut gathered = Vec::with_capacity(first.len() + second.len());
         gathered.extend_from_slice(first);
         gathered.extend_from_slice(second);
         while more {
             (fragment, more) = self.length_after(fragment)?;
-            let chunk = self.octets(fragment)?;
-            inspect(self, chunk);
-            gathered.extend_from_slice(chunk);
+            gathered.extend_from_slice(self.octets(fragment)?);
         }
         Ok(gathered)
     }
@@ -1323,22 +1298,18 @@ impl<'a> Reader<'a> {
 
     /// Reads an OBJECT IDENTIFIER.
     pub fn object_identifier(&mut self) -> Result<ObjectIdentifier, Error> {
-        let octets = if self.notes.is_none() {
-            self.octets_in_fragments()?
-        } else {
-            // An arc may span fragments. The bit position includes the length
-            // determinants of earlier fragments, never the lengths that follow.
+        let octets = self.octets_in_fragments()?;
+        if self.notes.is_some() {
+            // Exact for a string in one piece, which every known identifier is.
+            let start = self.position() - octets.len() * 8;
             let mut first = true;
-            self.read_octets(|reader, part| {
-                let start = reader.position() - part.len() * 8;
-                for (at, octet) in part.iter().enumerate() {
-                    if first && *octet == 0x80 {
-                        reader.note(Fault::LongArc, start + at * 8);
-                    }
-                    first = octet & 0x80 == 0;
+            for (at, octet) in octets.iter().enumerate() {
+                if first && *octet == 0x80 {
+                    self.note(Fault::LongArc, start + at * 8);
                 }
-            })?
-        };
+                first = octet & 0x80 == 0;
+            }
+        }
         ObjectIdentifier::from_contents(&octets)
     }
 

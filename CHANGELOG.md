@@ -71,9 +71,10 @@ Regenerate the protocol bindings when updating the generator.
 
 ### Fixed
 
-- OBJECT IDENTIFIER faults report the bit offset in the encoded fragment. An unfinished final arc is a decoding error.
+- An OBJECT IDENTIFIER whose last arc is not finished is a decoding error.
 - `Reader::list` respects its 4 KiB limit on initial reservations even if one element exceeds that size.
-- Fixed octet arrays of 65,536 octets or more use length determinants and fragmentation, as required by X.691 §17.8.
+- **Breaking** `octet_array` takes 65,535 octets at most, and a longer array does not compile. Use `octet_string`,
+  which writes the length that X.691 §17.8 requires.
 - `answer` prioritizes transfer syntax errors regardless of IE criticality.
   Unknown additions still use the IE's criticality.
 - `check` verifies the order of known extension IDs, reports duplicates and checks assigned criticalities.

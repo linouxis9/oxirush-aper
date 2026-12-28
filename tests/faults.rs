@@ -436,21 +436,3 @@ fn a_value_of_the_extension_root_has_the_extension_bit_zero() {
     assert_eq!(string, "A");
     assert_eq!(noted(&faults), [(Fault::RootAsExtension, 0)]);
 }
-
-#[test]
-fn an_oid_fault_names_the_wire_bit_in_each_fragment() {
-    // The first field in the input is a bit. The first subidentifier has a
-    // redundant leading octet, and another arc spans a fragment boundary.
-    let mut wire = vec![0x80, 0xc1, 0x80, 0x2a];
-    wire.resize(2 + 16_384, 0);
-    *wire.last_mut().unwrap() = 0x81;
-    wire.extend([3, 0, 0x80, 1]);
-    let mut reader = Reader::noting(&wire);
-    assert!(reader.bit().unwrap());
-    let oid = reader.object_identifier().unwrap();
-    assert!(oid.arcs().ends_with(&[128, 1]));
-    assert_eq!(
-        noted(reader.faults()),
-        [(Fault::LongArc, 16), (Fault::LongArc, (wire.len() - 2) * 8)]
-    );
-}

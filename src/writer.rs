@@ -575,13 +575,14 @@ impl<'a> Writer<'a> {
         self.word(word >> (octets.len() * 8 - count), count);
     }
 
-    /// Writes an OCTET STRING of exactly `N` octets.
+    /// Writes an OCTET STRING of exactly `N` octets, 65,535 at most. A longer one is an
+    /// [`octet_string`](Self::octet_string).
     #[inline]
     pub fn octet_array<const N: usize>(&mut self, octets: &[u8; N]) {
+        const { assert!(N < 65536, "use octet_string()") }
         match N {
             0..=2 => self.short(octets, N * 8),
-            3..=65535 => self.octets(octets),
-            _ => self.octets_in_fragments(octets),
+            _ => self.octets(octets),
         }
     }
 
