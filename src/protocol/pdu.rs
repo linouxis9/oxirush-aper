@@ -252,7 +252,8 @@ pub fn holds_key<P: Protocol>(direction: Direction, code: u8) -> bool {
 /// # What is not checked
 ///
 /// - Conditions for conditional IEs. These are in the text of the specification.
-/// - Payloads carried in octet strings. Use [`check_transfer`] for a contained transfer.
+/// - Payloads carried in octet strings. A contained transfer that is a list of IEs has its
+///   own check, [`check_transfer`]. For another payload, decoding it is the check.
 /// - The IEs of a private message or an unknown procedure.
 ///
 /// # Errors
@@ -659,7 +660,8 @@ macro_rules! __pdu {
         diagnostics $diagnostics:literal,
         release $release:literal, display $display:literal,
         ue $first:ident $second:ident,
-        pair $pair:ident $choice:ident $both:ident($first_member:ident, $second_member:ident) $alone:ident
+        pair $pair:ident $choice:ident $both:ident($first_member:ident, $second_member:ident) $alone:ident,
+        contained $contained:literal
     ) => {
         impl<'a> crate::$bindings::$pdu<'a> {
             /// Decodes the outer PDU from one SCTP message.
@@ -1072,8 +1074,10 @@ macro_rules! __pdu {
             /// Checks the procedure and the message's known IEs.
             ///
             /// Returns an empty list if no deviations were found. This includes
-            /// checks of list items and assigned extensions. Use
-            /// `oxirush_aper::protocol::check` for the scope of the checks.
+            /// checks of list items and assigned extensions.
+            /// `oxirush_aper::protocol::check` lists what is not checked.
+            ///
+            #[doc = $contained]
             ///
             /// Pass all deviations to `oxirush_aper::check::answer`
             /// to choose a cause. Check the direction and procedure before replying.
