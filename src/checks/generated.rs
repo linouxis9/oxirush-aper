@@ -213,9 +213,9 @@ pub fn tree_of_ie(protocol: &'static Protocol, message: &Message, id: u16) -> Va
 }
 
 /// A tree while it is made.
-pub(super) struct Made<'m, 'o> {
-    pub(super) protocol: &'static Protocol,
-    pub(super) choices: &'m mut Choices<'o>,
+struct Made<'m, 'o> {
+    protocol: &'static Protocol,
+    choices: &'m mut Choices<'o>,
 }
 
 impl Made<'_, '_> {
@@ -270,7 +270,7 @@ impl Made<'_, '_> {
     }
 
     /// The value of the IE `id` where it extends the type `extended`.
-    pub(super) fn extension(&mut self, id: u16, extended: &str, depth: usize) -> Value {
+    fn extension(&mut self, id: u16, extended: &str, depth: usize) -> Value {
         match (self.protocol.extension_typed)(id, extended) {
             Some(typed) => self.row((typed.row)(), depth),
             None => self.ie(id, depth).unwrap_or(Value::Null),
@@ -278,7 +278,7 @@ impl Made<'_, '_> {
     }
 
     /// The criticality that a tree gives the IE `id` in a single container.
-    pub(super) fn assigned(&self, id: u16) -> Option<Criticality> {
+    fn assigned(&self, id: u16) -> Option<Criticality> {
         let mut items = self.protocol.item_criticalities.iter();
         let (_, assigned) = items.find(|(item, _)| *item == id)?;
         Some(*assigned)
@@ -305,7 +305,7 @@ impl Made<'_, '_> {
     /// The value of the IE `id`, or what its octets contain for an IE of octets that
     /// contain a type; `None` for an IE of several types. Octets that may carry a type
     /// are octets, as a tree shows them.
-    pub(super) fn ie(&mut self, id: u16, depth: usize) -> Option<Value> {
+    fn ie(&mut self, id: u16, depth: usize) -> Option<Value> {
         let protocol = self.protocol;
         let row = match (protocol.ie_contents)(id) {
             Some(contents) => (contents.row)(),
@@ -315,7 +315,7 @@ impl Made<'_, '_> {
     }
 
     /// The name of the IE `id`.
-    pub(super) fn name(&self, id: u16) -> &'static str {
+    fn name(&self, id: u16) -> &'static str {
         let index = self.protocol.ie_index[usize::from(id)];
         self.protocol.ie_names[usize::from(index)].1
     }
@@ -330,7 +330,7 @@ impl Made<'_, '_> {
     }
 
     /// A value of the type of `row`.
-    pub(super) fn row(&mut self, row: usize, depth: usize) -> Value {
+    fn row(&mut self, row: usize, depth: usize) -> Value {
         let protocol = self.protocol;
         let ty = &protocol.schema[row];
         if let Some((_, set)) = protocol.lists.iter().find(|(name, _)| *name == ty.rust) {
@@ -431,7 +431,7 @@ impl Made<'_, '_> {
     }
 
     /// A value of `field`.
-    pub(super) fn field(&mut self, field: &Field, depth: usize) -> Value {
+    fn field(&mut self, field: &Field, depth: usize) -> Value {
         let protocol = self.protocol;
         let containers = protocol.containers;
         match *field {
@@ -638,7 +638,7 @@ pub fn difference(read: &Value, written: &Value) -> String {
 }
 
 /// An entry of a container: the value of an IE by its name, with its criticality.
-pub(super) fn entry(name: &'static str, value: Value, criticality: Option<Criticality>) -> Value {
+fn entry(name: &'static str, value: Value, criticality: Option<Criticality>) -> Value {
     let mut entry = Map::new();
     entry.push(name, value);
     if let Some(criticality) = criticality {

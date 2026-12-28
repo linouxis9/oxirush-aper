@@ -310,7 +310,7 @@ impl Protocol {
     }
 
     // The criticality that the specification assigns to the IE `id` in a `container`.
-    pub(super) fn assigned(&self, container: Shape, id: u16) -> Option<Criticality> {
+    pub(crate) fn assigned(&self, container: Shape, id: u16) -> Option<Criticality> {
         match container {
             Shape::Ies(Some(message)) => {
                 let ie = message.ies.iter().find(|(known, ..)| *known == id);
