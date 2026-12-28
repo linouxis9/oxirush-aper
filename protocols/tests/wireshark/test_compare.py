@@ -51,9 +51,10 @@ class Comparison(unittest.TestCase):
     def test_coverage_counts_comparisons_and_excludes_containers(self):
         field = compare.Node(compare.ET.fromstring('<field name="ngap.sample" show="2" />'))
         coverage = collections.Counter()
-        for value in ({"member": "a"}, [0, 1], 2):
-            compare.compare_named("ngap", compare.Mapping(self.mapping), coverage, self.fail,
-                                  "ie", {"sample": [field]}, {"sample": [value]})
+        with patch.object(compare, "field_types", return_value={"ngap.sample": "FT_UINT32"}):
+            for value in ({"member": "a"}, [0, 1], 2):
+                compare.compare_named("ngap", compare.Mapping(self.mapping), coverage, self.fail,
+                                      "ie", {"sample": [field]}, {"sample": [value]})
         self.assertEqual(coverage[("(pdu)", "ngap.sample", "compared")], 2)
 
     def test_requires_the_pinned_version_unless_explicitly_overridden(self):
