@@ -64,4 +64,4 @@ It covers the 127/128, 16,383/16,384 and 65,535/65,536 octet boundaries.
 The edit cases include an extension addition and a late failure on a truncated addition.
 
 A counting allocator records requests and bytes. For cycles and instructions, the program subtracts two `perf stat` observations and divides by the additional calls.
-The JSON keeps the raw pairs. A missing or non-increasing pair makes that counter unavailable without discarding the timing.
+A counter that is missing or does not increase is shown as unavailable.

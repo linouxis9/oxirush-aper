@@ -13,7 +13,7 @@
 """The comparison with rasn: the crate and the derive of rasn 0.30, each decoding
 and encoding five values of NGAP with the same types (`src/bin/compare.rs`).
 
-    python3 benches/compare.py [--core N] [--perf COMMAND] [--rounds N] [--continue]
+    python3 benches/compare.py [--core N] [--perf COMMAND] [--rounds N]
 
 Run it from the root of the repository. It builds `compare` in benches/target, runs each
 operation on one core (--core, 2 by default), with --perf for the cycles and the
@@ -23,8 +23,7 @@ of the two crates runs once a round, in turns, --rounds rounds (10 by default), 
 busy moment of the machine falls on both: a figure is the median of the rounds, with the
 lowest and the highest time, and the ratio of the times is given only where the two
 spreads do not overlap. It prints the table of the README and those of
-benches/README.md. --rounds 0 builds the program and measures nothing; --continue builds
-nothing, and adds its rounds to those of the runs before it.
+benches/README.md. --rounds 0 builds the program and measures nothing.
 """
 
 import argparse
@@ -140,37 +139,31 @@ def main():
     arguments.add_argument("--core", type=int, default=2)
     arguments.add_argument("--perf", default="perf", help="the perf command, or ''")
     arguments.add_argument("--rounds", type=int, default=10)
-    arguments.add_argument("--continue", dest="more", action="store_true",
-                           help="build nothing, and add the rounds to those of results.json")
     arguments = arguments.parse_args()
     perf = arguments.perf.split()
     if perf and shutil.which(perf[-1]) is None:
         perf = []
     target = os.environ.get("CARGO_TARGET_DIR", str(HERE / "target"))
-    if not arguments.more:
-        subprocess.run(["cargo", "build", "--release", "--manifest-path",
-                        str(HERE / "Cargo.toml"), "--bin", "compare"], check=True,
-                       env=dict(os.environ, CARGO_TARGET_DIR=target))
+    subprocess.run(["cargo", "build", "--release", "--manifest-path",
+                    str(HERE / "Cargo.toml"), "--bin", "compare"], check=True,
+                   env=dict(os.environ, CARGO_TARGET_DIR=target))
     if not arguments.rounds:
         return
     program = pathlib.Path(target) / "release" / "compare"
     listed = subprocess.run([str(program), "list"], text=True, capture_output=True,
                             check=True).stdout
     values = [line.split("\t") for line in listed.splitlines()]
-    kept = pathlib.Path(target) / "results.json"
-    done = json.loads(kept.read_text()) if arguments.more and kept.exists() else {}
     calls = {(value, operation, codec): iterations_of(program, codec, operation, value, arguments.core)
              for value, _ in values for operation in ("decode", "encode") for codec in ("aper", "rasn")}
-    runs = {key: done.get("runs", {}).get("/".join(key), []) for key in calls}
-    loads = [*done.get("loads", []), load()]
+    runs = {key: [] for key in calls}
+    loads = [load()]
     for _ in range(arguments.rounds):
         for key, iterations in calls.items():
             value, operation, codec = key
             runs[key].append(measure(program, codec, operation, value, iterations, arguments.core, perf))
     loads.append(load())
-    kept.write_text(json.dumps({"runs": {"/".join(key): runs[key] for key in runs}, "loads": loads}))
-    if not all(runs.values()):
-        return
+    kept = pathlib.Path(target) / "results.json"
+    kept.write_text(json.dumps({"/".join(key): runs[key] for key in runs}))
     results = {}
     for value, octets in values:
         results[value] = {"octets": len(octets) // 2}
@@ -178,8 +171,7 @@ def main():
             results[value][operation] = {codec: summary(runs[(value, operation, codec)])
                                          for codec in ("aper", "rasn")}
     print(tables(results))
-    rounds = min(len(figures) for figures in runs.values())
-    print(f"On {machine()}, core {arguments.core}, {rounds} rounds, with a load average of "
+    print(f"On {machine()}, core {arguments.core}, {arguments.rounds} rounds, with a load average of "
           f"{min(loads, key=float)} to {max(loads, key=float)}.")
 
 

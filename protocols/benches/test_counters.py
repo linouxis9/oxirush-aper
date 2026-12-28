@@ -36,36 +36,25 @@ class TestCounters(unittest.TestCase):
                 arguments = ("codec", "aper", "decode", "value", 10, 1, ["perf"])
             yield script["measure"], arguments, script["summary"]
 
-    def test_invalid_difference(self):
+    def test_the_difference_of_two_runs_is_the_figure_of_a_call(self):
         for measure, arguments, summary in self.cases():
+            with patch("subprocess.run", side_effect=[results("", ""), results(20, 40), results(60, 120)]):
+                run = measure(*arguments)
+            self.assertEqual((run["cycles"], run["instructions"]), (1, 2))
+            combined = summary([run, {"ns": 22.3, "instructions": 4}])
+            self.assertEqual(combined, {"ns": 22, "low": 21.7, "high": 22.3, "instructions": 3})
+
+    def test_a_counter_that_does_not_increase_is_left_out(self):
+        for measure, arguments, _ in self.cases():
             for longer in (70, 80, "<not counted>"):
                 with self.subTest(arguments=arguments, longer=longer):
                     calls = [results("", ""), results(80, 90), results(longer, 150)]
                     with patch("subprocess.run", side_effect=calls):
                         run = measure(*arguments)
-                    self.assertNotIn("cycles", run)
-                    self.assertEqual(run["counters"]["cycles"], [80, longer if isinstance(longer, int) else None])
-                    self.assertEqual(run["counters"]["calls"], 40)
-                    self.assertEqual(summary([run]), {"ns": 21.7, "low": 21.7, "high": 21.7,
-                                                      "allocations": 0, "instructions": 1.5})
-
-    def test_incomplete_rounds(self):
-        for measure, arguments, summary in self.cases():
-            with patch("subprocess.run", side_effect=[results("", ""), results(20, 40), results(60, 120)]):
-                run = measure(*arguments)
-            self.assertEqual(summary([run])["cycles"], 1)
-            broken = {"cycles": 1, "counters": {"cycles": [40, 20], "calls": 20}}
-            for stale in ({"cycles": -2}, {}, {"cycles": 1}, broken):
-                with self.subTest(arguments=arguments, stale=stale):
-                    combined = summary([run, {"ns": 22.3, **stale}])
-                    self.assertNotIn("cycles", combined)
-                    self.assertEqual(combined["ns"], 22)
+                    self.assertEqual(run, {"ns": 21.7, "allocations": 0, "instructions": 1.5})
 
     def test_missing_counter_process(self):
-        for measure, arguments, summary in self.cases():
-            with self.subTest(arguments=arguments):
-                with patch("subprocess.run", side_effect=[results("", ""), results(10, 20), OSError("no perf")]):
-                    run = measure(*arguments)
-                self.assertEqual(run["counters"]["instructions"], [20, None])
-                self.assertNotIn("instructions", summary([run]))
-                self.assertEqual(run["ns"], 21.7)
+        for measure, arguments, _ in self.cases():
+            with patch("subprocess.run", side_effect=[results("", ""), results(10, 20), OSError("no perf")]):
+                run = measure(*arguments)
+            self.assertEqual(run, {"ns": 21.7, "allocations": 0})

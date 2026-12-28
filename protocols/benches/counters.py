@@ -35,43 +35,23 @@ def counts(stderr):
 
 
 def record(result, iterations, measure):
-    """Keep both observations even when the per-call difference is unavailable."""
-    # The second run adds a warm-up and three timed loops of this many calls.
-    raw = result["counters"] = {"calls": 4 * iterations}
-    first, second = {}, {}
+    """Add the counters of one call: a run of twice the calls, minus a run."""
     try:
         first = measure(iterations)
         second = measure(2 * iterations)
     except (subprocess.CalledProcessError, RuntimeError, OSError) as error:
         print(f"perf: {error}", file=sys.stderr)
+        return
     for name in COUNTERS:
-        raw[name] = [first.get(name), second.get(name)]
-        value = per_call(raw, name)
-        if value is not None:
-            result[name] = value
-
-
-def per_call(raw, name):
-    """Return no estimate when a count is missing or fails to increase."""
-    low, high = raw.get(name, (None, None))
-    calls = raw.get("calls", 0)
-    if low is not None and high is not None and high > low > 0 and calls > 0:
-        return (high - low) / calls
-    return None
+        difference = second.get(name, 0) - first.get(name, math.inf)
+        if difference > 0:
+            # The second run adds a warm-up and three timed loops of this many calls.
+            result[name] = difference / (4 * iterations)
 
 
 def summary(runs):
-    """Report each median only when the measurement is available in every round."""
-    figures = {}
-    for name in runs[0]:
-        if name == "counters":
-            continue
-        if name in COUNTERS:
-            values = [per_call(run.get("counters", {}), name) for run in runs]
-        else:
-            values = [run.get(name) for run in runs]
-        if all(isinstance(value, (int, float)) for value in values):
-            figures[name] = statistics.median(values) if min(values) != max(values) else values[0]
-    figures["low"] = min(run["ns"] for run in runs)
-    figures["high"] = max(run["ns"] for run in runs)
-    return figures
+    """The median of each figure that every round has, and the range of the times."""
+    figures = {name: statistics.median(run[name] for run in runs)
+               for name in runs[0] if all(name in run for run in runs)}
+    times = [run["ns"] for run in runs]
+    return figures | {"low": min(times), "high": max(times)}
