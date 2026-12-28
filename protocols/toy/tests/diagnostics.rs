@@ -783,32 +783,58 @@ fn bounded_diagnostics_keep_the_ie_that_terminates_the_procedure() {
 }
 
 #[test]
-fn a_decoder_limit_is_not_a_transfer_syntax_error() -> Result<(), Error> {
+fn an_extension_integer_of_any_size_is_a_value_of_a_later_version() -> Result<(), Error> {
     let count = Counts {
         count_ul: 0,
         counts: None,
         count_dl: u64::MAX,
         ie_extensions: None,
     };
-    let mut request = build_toy!(SetupRequest, Areas(areas()), Counts(count))?;
-    let mut ies = request.protocol_ies()?.into_owned();
-    let value = ies.0[1].value.to_mut();
-    let at = value.len() - 9;
-    assert_eq!(value[at - 1], 9);
-    assert_eq!(value[at], 0);
-    // A positive extension INTEGER that needs more than 64 bits.
-    value[at] = 1;
-    request.set_protocol_ies(ies)?;
-    assert_eq!(request.check_structure()?, []);
-    let error = request.check().unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::Limit);
-    assert_eq!(error.ie().unwrap().id, 28);
-    assert_eq!(error.fields().collect::<Vec<_>>(), ["count_dl"]);
-    let read = request
-        .ie::<oxirush_toy::ie::Counts>()
-        .unwrap()
-        .unwrap_err();
-    assert_eq!(read.kind(), ErrorKind::Limit);
-    assert_eq!(Deviation::of(&error), None);
+    let request = build_toy!(SetupRequest, Areas(areas()), Counts(count))?;
+    // The number is at the end of the value: its length, then its octets.
+    let wide = request.protocol_ies()?.0[1].value.to_vec();
+    let before = wide.len() - 10;
+    assert_eq!(wide[before..before + 2], [9, 0]);
+    let too_wide = [&[9, 1][..], &[0xff; 8]].concat();
+    let in_fragments = [&[0xc1][..], &[1; 16384], &[0]].concat();
+    for number in [&too_wide[..], &[1, 0xff], &in_fragments] {
+        for (criticality, cause) in [
+            (Criticality::Ignore, None),
+            (
+                Criticality::Reject,
+                Some((CauseProtocol::abstract_syntax_error_reject, true)),
+            ),
+        ] {
+            let mut request = request.clone();
+            let mut ies = request.protocol_ies()?.into_owned();
+            ies.0[1].value = [&wide[..before], number].concat().into();
+            ies.0[1].criticality = criticality;
+            // An unknown IE after it, which the check still reads.
+            ies.0.push(ProtocolIEField {
+                id: ProtocolIEID(5000),
+                criticality: Criticality::Ignore,
+                value: vec![0].into(),
+            });
+            request.set_protocol_ies(ies)?;
+            let deviations = request.check()?;
+            let found: Vec<_> = deviations
+                .iter()
+                .filter(|deviation| !matches!(deviation, Deviation::IeCriticality { .. }))
+                .collect();
+            let [
+                Deviation::OutsideRoot { id: 28, error, .. },
+                Deviation::UnexpectedIe { id: 5000, .. },
+            ] = found[..]
+            else {
+                panic!("{deviations:?}");
+            };
+            assert_eq!(error.fields().collect::<Vec<_>>(), ["count_dl"]);
+            assert_eq!(aper::check::answer(&deviations), cause);
+            let read = request.ie::<oxirush_toy::ie::Counts>().unwrap();
+            let error = read.unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::UndecodableIe);
+            assert!(error.is_of_later_version());
+        }
+    }
     Ok(())
 }

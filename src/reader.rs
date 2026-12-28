@@ -7,7 +7,9 @@ use core::fmt;
 
 use crate::error::check_bounds;
 use crate::protocol::{__ItemSet, __Lists};
-use crate::{BitString, Bits, Error, Fault, Faults, ObjectIdentifier, Octets, UNBOUNDED};
+use crate::{
+    BitString, Bits, Error, ErrorKind, Fault, Faults, ObjectIdentifier, Octets, UNBOUNDED,
+};
 
 // The items of one fragment unit (X.691 §11.9.3.8).
 const SIXTEEN_K: usize = 16384;
@@ -476,7 +478,7 @@ impl<'a> Reader<'a> {
     ///
     /// - The number is outside its constraint.
     /// - The constraint is extensible, and the number is negative or needs more
-    ///   than 64 bits.
+    ///   than 64 bits. [`Error::is_of_later_version`] is then `true`.
     #[inline(always)]
     pub fn unsigned(&mut self, lower: u64, upper: u64, extensible: bool) -> Result<u64, Error> {
         check_bounds(lower, upper)?;
@@ -579,12 +581,11 @@ impl<'a> Reader<'a> {
     #[cold]
     fn unsigned_extension(&mut self, lower: u64, upper: u64) -> Result<u64, Error> {
         let start = self.extension();
-        let number = self.whole_number(true)?;
+        let number = self.whole_number(true).map_err(later_number)?;
         if number < 0 {
-            return Err(Error::decode(alloc::format!("{number} is negative"))
-                .with_kind(crate::ErrorKind::Limit));
+            return Err(Error::decode(alloc::format!("{number} is negative")).of_later_version());
         }
-        let number = u64::try_from(number).map_err(|_| Error::does_not_fit(64))?;
+        let number = u64::try_from(number).map_err(|_| later_number(Error::does_not_fit(64)))?;
         self.note_root((lower..=upper).contains(&number), start);
         Ok(number)
     }
@@ -592,8 +593,8 @@ impl<'a> Reader<'a> {
     #[cold]
     fn signed_extension(&mut self, lower: i64, upper: i64) -> Result<i64, Error> {
         let start = self.extension();
-        let number = self.whole_number(true)?;
-        let number = i64::try_from(number).map_err(|_| Error::does_not_fit(64))?;
+        let number = self.whole_number(true).map_err(later_number)?;
+        let number = i64::try_from(number).map_err(|_| later_number(Error::does_not_fit(64)))?;
         self.note_root((lower..=upper).contains(&number), start);
         Ok(number)
     }
@@ -825,7 +826,7 @@ impl<'a> Reader<'a> {
     #[cold]
     fn addition_index(&mut self, root: u64, additions: u64) -> Result<u64, Error> {
         self.note_later();
-        let index = self.small()?;
+        let index = self.small().map_err(later_number)?;
         if index < additions {
             return root
                 .checked_add(index)
@@ -1409,6 +1410,16 @@ impl Alphabet {
             Self::Printable => "PrintableString",
             Self::Visible => "VisibleString",
         }
+    }
+}
+
+// The error for an extension of an INTEGER, or an index after the extension marker. Any
+// number is valid there (X.691 §13.1, §14.3, §23.8): one that does not fit in 64 bits is a
+// value of a later version.
+fn later_number(error: Error) -> Error {
+    match error.kind() {
+        ErrorKind::Limit => error.with_kind(ErrorKind::Decode).of_later_version(),
+        _ => error,
     }
 }
 
