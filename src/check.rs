@@ -674,6 +674,40 @@ pub fn answer<P: Diagnostics>(deviations: &[Deviation<P>]) -> Option<(P::Cause, 
     Some((P::cause(cause), cause.rejects()))
 }
 
+/// Adds the `MissingIe` of the IE `id` if the receiver ignores its value.
+///
+/// A receiver ignores a value that it does not understand, unless the criticality is
+/// `reject`, and continues as if the message did not have the IE (TS 38.413 and TS 36.413
+/// §10.3.4.2). Call this for an IE without which it cannot continue, such as the Reset
+/// Type: the IE is then missing, with the criticality of the specification, `assigned`
+/// (§10.3.5).
+pub fn ignored_is_missing<P: Diagnostics>(
+    deviations: &mut Vec<Deviation<P>>,
+    id: u16,
+    assigned: Criticality,
+) {
+    let ignored = deviations.iter().find_map(|deviation| match deviation {
+        Deviation::UnknownChoice {
+            id: of,
+            name,
+            criticality,
+            ..
+        }
+        | Deviation::OutsideRoot {
+            id: of,
+            name,
+            criticality,
+            ..
+        } if *of == id && *criticality != Criticality::Reject => Some(*name),
+        _ => None,
+    });
+    deviations.extend(ignored.map(|name| Deviation::MissingIe {
+        id,
+        name,
+        criticality: assigned,
+    }));
+}
+
 impl ProtocolCause {
     fn rejects(self) -> bool {
         self != Self::AbstractSyntaxErrorIgnoreAndNotify

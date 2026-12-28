@@ -420,7 +420,7 @@ fn the_generated_message_check_distinguishes_nested_extension_headers_from_value
 #[test]
 fn an_unknown_reset_scope_has_its_own_criticality() -> Result<(), Error> {
     use Criticality::{Ignore, Notify, Reject};
-    use oxirush_toy::aper::check::answer;
+    use oxirush_toy::aper::check::{answer, ignored_is_missing};
     let cause = || Cause::misc(CauseMisc::unspecified);
     for criticality in [Ignore, Notify, Reject] {
         let scope = ResetType::choice_Extensions(single(UNKNOWN, criticality));
@@ -464,6 +464,26 @@ fn an_unknown_reset_scope_has_its_own_criticality() -> Result<(), Error> {
             false
         ))
     );
+
+    // Without the ignored value the message has no reset scope, which is mandatory.
+    for pdu in [&ignored, &notified] {
+        let mut deviations = pdu.check()?;
+        ignored_is_missing(&mut deviations, 44, Reject);
+        assert_eq!(
+            answer(&deviations),
+            Some((CauseProtocol::abstract_syntax_error_reject, true))
+        );
+        let missing = deviations.pop().unwrap();
+        assert_eq!(
+            missing.to_string(),
+            "ResetType (IE 44) is mandatory, and the message does not have it"
+        );
+        assert_eq!(deviations, pdu.check()?);
+    }
+    let rejected = build_toy!(ResetRequest, Cause(cause()), ResetType(scope()))?;
+    let mut deviations = rejected.check()?;
+    ignored_is_missing(&mut deviations, 44, Reject);
+    assert_eq!(deviations, rejected.check()?);
 
     // The absence of the entire IE has a different diagnostic.
     let pdu = build_toy!(ResetRequest, Cause(cause()))?;
