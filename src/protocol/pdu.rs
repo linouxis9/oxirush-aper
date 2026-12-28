@@ -158,32 +158,26 @@ pub fn put_ie<'p, X: Pdu<'p>, T: Ie<Protocol = X::Protocol>>(
     let message = pdu.value().as_slice();
     let mut existing = None;
     let mut insert = 3;
-    let (count, _) = super::read::visit(message, |_, id, criticality, old, range| {
+    let (count, _) = super::read::visit(message, |_, id, criticality, _, range| {
         if existing.is_none() {
             if id == T::ID {
-                existing = Some((range, criticality, old));
+                existing = Some((range, criticality));
             } else if before(id) {
                 insert = range.end;
             }
         }
     })
     .map_err(|error| error.of_message(message_name))?;
-    let (span, criticality, old) = match existing {
-        Some((span, criticality, old)) => (span, criticality, Some(old)),
+    let count = count + usize::from(existing.is_none());
+    let (span, criticality) = match existing {
+        Some(existing) => existing,
         None => (
             insert..insert,
             assigned.ok_or_else(|| super::build::unassigned::<T>(name))?,
-            None,
         ),
     };
-    let count = count + usize::from(old.is_none());
     Writer::check_size(count, 0, 65535).map_err(|error| error.of_protocol_ies(count))?;
     let encoded = crate::encode(value)?;
-    if let Some(previous) = old
-        && previous.matches(&encoded)?
-    {
-        return Ok(());
-    }
     let field = <X::Protocol as Protocol>::Field::__new(T::ID, criticality, Octets::owned(encoded));
     // Reserve room for the ID, criticality and lengths, including one per 64 KiB.
     // The writer stores eight octets at a time.

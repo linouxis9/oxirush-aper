@@ -85,30 +85,3 @@ fn checking_headers_only_does_not_collect_fragmented_values() -> Result<(), Erro
     }
     Ok(())
 }
-
-#[test]
-fn writing_the_same_ie_keeps_the_received_envelope() -> Result<(), Error> {
-    use oxirush_toy::aper::protocol::Pdu;
-
-    for size in [127, 128, 16_383, 16_384, 65_535, 65_536] {
-        let data = vec![0x42; size];
-        let known = build_toy!(ReleaseRequest, NAS_PDU(data.clone()))?;
-        let mut body = known.value().to_vec();
-        body[5] |= 1; // Nonzero padding after the IE criticality.
-        for code in [known.procedure_code(), 200] {
-            let mut pdu = TOYPDU::__of(
-                known.direction(),
-                code,
-                known.criticality(),
-                body.as_slice().into(),
-            );
-            let (count, _, result) = allocations(|| pdu.put_ie::<ie::NAS_PDU>(data.as_slice()));
-            result?;
-            assert!(pdu.value().is_borrowed(), "size {size}, procedure {code}");
-            assert_eq!(pdu.value().as_slice(), body);
-            // Only the candidate encoding. No copy of the message or its fragments.
-            assert_eq!(count, 1, "size {size}, procedure {code}");
-        }
-    }
-    Ok(())
-}
