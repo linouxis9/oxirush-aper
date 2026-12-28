@@ -321,11 +321,20 @@ impl<'s, P: Protocol> __Walk<'s, P> {
     // The next IE `id`, or the error, once.
     #[inline]
     fn next_of(&mut self, id: u16) -> Option<Result<__Entry<'s, P>, Error>> {
+        self.next_where(move |found| found == id)
+    }
+
+    /// The next IE whose identifier is `wanted`, or the error, once.
+    #[inline]
+    pub fn next_where(
+        &mut self,
+        wanted: impl Fn(u16) -> bool,
+    ) -> Option<Result<__Entry<'s, P>, Error>> {
         match self {
             Self::Decoded { fields, position } => {
                 let found = fields[*position..]
                     .iter()
-                    .position(|field| field.id() == id);
+                    .position(|field| wanted(field.id()));
                 let Some(found) = found else {
                     *position = fields.len();
                     return None;
@@ -347,7 +356,7 @@ impl<'s, P: Protocol> __Walk<'s, P> {
                     let Ok((found, _, _, next)) = field(octets, here) else {
                         break;
                     };
-                    if found == id {
+                    if wanted(found) {
                         break;
                     }
                     here = next;
