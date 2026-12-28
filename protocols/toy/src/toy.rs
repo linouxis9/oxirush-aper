@@ -12,6 +12,7 @@
 )]
 pub mod toy_common_data_types {
     use super::*;
+    use crate::registry::extensions;
     use alloc::borrow::Cow;
     use alloc::vec::Vec;
     pub use oxirush_aper::Criticality;
@@ -201,6 +202,7 @@ pub mod toy_common_data_types {
 )]
 pub mod toy_constants {
     use super::*;
+    use crate::registry::extensions;
     use alloc::borrow::Cow;
     use alloc::vec::Vec;
     use oxirush_aper::{
@@ -263,6 +265,7 @@ pub mod toy_constants {
 )]
 pub mod toy_containers {
     use super::*;
+    use crate::registry::extensions;
     use alloc::borrow::Cow;
     use alloc::vec::Vec;
     use oxirush_aper::{
@@ -484,6 +487,7 @@ pub mod toy_containers {
 )]
 pub mod toy_ies {
     use super::*;
+    use crate::registry::extensions;
     use alloc::borrow::Cow;
     use alloc::vec::Vec;
     use oxirush_aper::{
@@ -546,7 +550,7 @@ pub mod toy_ies {
                 BroadcastPLMNs::decode(reader).map_err(in_field("broadcast_plmns"))?;
             let ie_extension = if present & 1 != 0 {
                 Some({
-                    reader.extension_container(Self::NAME, &[]);
+                    reader.extension_container(&extensions::AreaItem);
                     (ProtocolExtensionContainer::decode(reader)
                         .map_err(in_field("ie_extension"))?)
                     .into_owned()
@@ -699,10 +703,7 @@ pub mod toy_ies {
                 2 => Self::protocol(CauseProtocol::decode(reader)?),
                 3 => Self::misc(CauseMisc::decode(reader)?),
                 _ => Self::choice_Extensions({
-                    reader.choice_extension(
-                        Self::NAME,
-                        &[(41, "ExtendedCause", oxirush_aper::Criticality::Ignore)],
-                    );
+                    reader.choice_extension(&extensions::Cause);
                     (ProtocolIEField::decode(reader)?).into_owned()
                 }),
             })
@@ -990,7 +991,7 @@ pub mod toy_ies {
             };
             let ie_extensions = if present & 1 != 0 {
                 Some({
-                    reader.extension_container(Self::NAME, &[]);
+                    reader.extension_container(&extensions::ConnectionItem);
                     (ProtocolExtensionContainer::decode(reader)
                         .map_err(in_field("ie_extensions"))?)
                     .into_owned()
@@ -1289,7 +1290,7 @@ pub mod toy_ies {
             };
             let ie_extensions = if present & 1 != 0 {
                 Some({
-                    reader.extension_container(Self::NAME, &[]);
+                    reader.extension_container(&extensions::ContainerBlob);
                     (ProtocolExtensionContainer::decode(reader)
                         .map_err(in_field("ie_extensions"))?)
                     .into_owned()
@@ -1399,7 +1400,7 @@ pub mod toy_ies {
                 .map_err(in_field("count_dl"))?;
             let ie_extensions = if present & 1 != 0 {
                 Some({
-                    reader.extension_container(Self::NAME, &[]);
+                    reader.extension_container(&extensions::Counts);
                     (ProtocolExtensionContainer::decode(reader)
                         .map_err(in_field("ie_extensions"))?)
                     .into_owned()
@@ -1481,7 +1482,7 @@ pub mod toy_ies {
             };
             let ie_extensions = if present & 1 != 0 {
                 Some({
-                    reader.extension_container(Self::NAME, &[]);
+                    reader.extension_container(&extensions::CriticalityDiagnostics);
                     (ProtocolExtensionContainer::decode(reader)
                         .map_err(in_field("ie_extensions"))?)
                     .into_owned()
@@ -1554,7 +1555,7 @@ pub mod toy_ies {
             let type_of_error = TypeOfError::decode(reader).map_err(in_field("type_of_error"))?;
             let ie_extensions = if present & 1 != 0 {
                 Some({
-                    reader.extension_container(Self::NAME, &[]);
+                    reader.extension_container(&extensions::CriticalityDiagnosticsIEItem);
                     (ProtocolExtensionContainer::decode(reader)
                         .map_err(in_field("ie_extensions"))?)
                     .into_owned()
@@ -1673,7 +1674,7 @@ pub mod toy_ies {
             let cause = Cause::decode(reader).map_err(in_field("cause"))?;
             let ie_extensions = if present & 1 != 0 {
                 Some({
-                    reader.extension_container(Self::NAME, &[]);
+                    reader.extension_container(&extensions::FailureTransfer);
                     (ProtocolExtensionContainer::decode(reader)
                         .map_err(in_field("ie_extensions"))?)
                     .into_owned()
@@ -1772,7 +1773,7 @@ pub mod toy_ies {
             let gtp_teid = GTPTEID::decode(reader).map_err(in_field("gtp_teid"))?;
             let ie_extensions = if present & 1 != 0 {
                 Some({
-                    reader.extension_container(Self::NAME, &[]);
+                    reader.extension_container(&extensions::GTPTunnel);
                     (ProtocolExtensionContainer::decode(reader)
                         .map_err(in_field("ie_extensions"))?)
                     .into_owned()
@@ -1935,13 +1936,7 @@ pub mod toy_ies {
             };
             let ie_extensions = if present & 1 != 0 {
                 Some({
-                    reader.extension_container(
-                        Self::NAME,
-                        &[
-                            (40, "ExtensionIndex", oxirush_aper::Criticality::Ignore),
-                            (48, "NodeNameUtf8", oxirush_aper::Criticality::Ignore),
-                        ],
-                    );
+                    reader.extension_container(&extensions::Item);
                     (ProtocolExtensionContainer::decode(reader)
                         .map_err(in_field("ie_extensions"))?)
                     .into_owned()
@@ -2279,7 +2274,7 @@ pub mod toy_ies {
                 1 => Self::home_NodeID(reader.bits_sized(28, 28)?),
                 2 => Self::unassigned(()),
                 _ => Self::choice_extension({
-                    reader.choice_extension(Self::NAME, &[]);
+                    reader.choice_extension(&extensions::NodeID);
                     (ProtocolIEField::decode(reader)?).into_owned()
                 }),
             })
@@ -2580,7 +2575,7 @@ pub mod toy_ies {
                 0 => Self::all(ResetAll::decode(reader)?),
                 1 => Self::partOfInterface(ConnectionListRes::decode(reader)?),
                 _ => Self::choice_Extensions({
-                    reader.choice_extension(Self::NAME, &[]);
+                    reader.choice_extension(&extensions::ResetType);
                     (ProtocolIEField::decode(reader)?).into_owned()
                 }),
             })
@@ -2636,7 +2631,7 @@ pub mod toy_ies {
             let next_hop_nh = SecurityKey::decode(reader).map_err(in_field("next_hop_nh"))?;
             let ie_extensions = if present & 1 != 0 {
                 Some({
-                    reader.extension_container(Self::NAME, &[]);
+                    reader.extension_container(&extensions::SecurityContext);
                     (ProtocolExtensionContainer::decode(reader)
                         .map_err(in_field("ie_extensions"))?)
                     .into_owned()
@@ -2936,19 +2931,13 @@ pub mod toy_ies {
                 _ => reader.addition(
                     |reader| {
                         Ok(Self::target_Extension({
-                            reader.choice_extension(
-                                Self::NAME,
-                                &[(41, "ExtendedCause", oxirush_aper::Criticality::Ignore)],
-                            );
+                            reader.choice_extension(&extensions::Target);
                             (ProtocolIEField::decode(reader)?).into_owned()
                         }))
                     },
                     |reader| {
                         Ok(Self::target_Extension({
-                            reader.choice_extension(
-                                Self::NAME,
-                                &[(41, "ExtendedCause", oxirush_aper::Criticality::Ignore)],
-                            );
+                            reader.choice_extension(&extensions::Target);
                             (ProtocolIEField::decode(reader)?).into_owned()
                         }))
                     },
@@ -3030,10 +3019,7 @@ pub mod toy_ies {
             };
             let ie_extensions = if present & 1 != 0 {
                 Some({
-                    reader.extension_container(
-                        Self::NAME,
-                        &[(40, "ExtensionIndex", oxirush_aper::Criticality::Ignore)],
-                    );
+                    reader.extension_container(&extensions::TransferItem);
                     (ProtocolExtensionContainer::decode(reader)
                         .map_err(in_field("ie_extensions"))?)
                     .into_owned()
@@ -3238,7 +3224,7 @@ pub mod toy_ies {
                 0 => Self::gTPTunnel(GTPTunnel::decode(reader)?),
                 1 => Self::unassigned(()),
                 _ => Self::choice_Extensions({
-                    reader.choice_extension(Self::NAME, &[]);
+                    reader.choice_extension(&extensions::Tunnel);
                     (ProtocolIEField::decode(reader)?).into_owned()
                 }),
             })
@@ -3340,7 +3326,7 @@ pub mod toy_ies {
             let ue_ran_id = UERANID::decode(reader).map_err(in_field("ue_ran_id"))?;
             let ie_extensions = if present & 1 != 0 {
                 Some({
-                    reader.extension_container(Self::NAME, &[]);
+                    reader.extension_container(&extensions::UEIDPair);
                     (ProtocolExtensionContainer::decode(reader)
                         .map_err(in_field("ie_extensions"))?)
                     .into_owned()
@@ -3404,7 +3390,7 @@ pub mod toy_ies {
                 0 => Self::uE_ID_pair(UEIDPair::decode(reader)?),
                 1 => Self::uE_Core_ID(UECoreID::decode(reader)?),
                 _ => Self::choice_Extensions({
-                    reader.choice_extension(Self::NAME, &[]);
+                    reader.choice_extension(&extensions::UEIDs);
                     (ProtocolIEField::decode(reader)?).into_owned()
                 }),
             })
@@ -3471,6 +3457,7 @@ pub mod toy_ies {
 )]
 pub mod toy_pdu_contents {
     use super::*;
+    use crate::registry::extensions;
     use alloc::borrow::Cow;
     use alloc::vec::Vec;
     use oxirush_aper::{
@@ -4001,6 +3988,7 @@ pub mod toy_pdu_contents {
 )]
 pub mod toy_pdu_descriptions {
     use super::*;
+    use crate::registry::extensions;
     use alloc::borrow::Cow;
     use alloc::vec::Vec;
     use oxirush_aper::{

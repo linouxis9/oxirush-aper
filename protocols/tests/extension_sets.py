@@ -6,7 +6,7 @@
 Run it from the directory of the crate, with the name of its protocol and with the ASN.1
 modules where `build/asn1.sha256` lists them. It reads the ASN.1 by itself, and takes
 nothing from the generator. The registry must match each ordered object set and each
-procedure direction. Check the decoder and inspection tables for extension sets too.
+procedure direction, and the decoder of each type must name the extension set of the type.
 """
 import pathlib
 import re
@@ -23,18 +23,14 @@ def definitions(asn):
     return {start[1]: asn[start.end() : end] for start, end in zip(starts, ends)}
 
 
+def identifiers(asn):
+    return dict(re.findall(rf"\b(id-{NAME})\s+Protocol(?:IE-|Extension)ID\s*::=\s*(\d+)", asn))
+
+
 def of_asn1(asn):
     """The extension set of each type of the modules, by the name of the type."""
-    ids = re.findall(rf"\bid-({NAME})\s+Protocol(?:IE-|Extension)ID\s*::=\s*(\d+)", asn)
-    ids = dict(ids)
+    ids = identifiers(asn)
     defined = definitions(asn)
-
-    def objects(name):
-        found = re.findall(rf"\{{\s*ID\s+id-({NAME})\s+CRITICALITY\s+(\w+)", defined[name])
-        if len(found) != defined[name].count("CRITICALITY"):
-            raise ValueError(f"{name}: unreadable extension")
-        return [(int(ids[ie]), ie, criticality) for ie, criticality in found]
-
     single = rf"ProtocolIE-SingleContainer\s*{SET}"
     named = {name: re.match(rf"\s*{single}", text) for name, text in defined.items()}
     named = {name: found[1] for name, found in named.items() if found}
@@ -48,29 +44,29 @@ def of_asn1(asn):
         if len(found) > 1:
             raise ValueError(f"{name} has more than one extension set")
         if found:
-            sets[name] = objects(found[0])
+            sets[name] = assigned(defined[found[0]], ids)
     return sets
 
 
+def names_of(text):
+    """The name in ASN.1 of each type of the bindings."""
+    return dict(re.findall(r"AsnType for (\w+)[^{]*\{\s*const NAME: &'static str =\s*\"([^\"]+)\"", text))
+
+
 def of_bindings(text):
-    """The extension set that the decoder of each type notes, by the name of the type."""
-    names = re.findall(r"AsnType for (\w+)[^{]*\{\s*const NAME: &'static str =\s*\"([^\"]+)\"", text)
-    names = dict(names)
+    """The type whose extension set each decoder names, by the name of the decoder's type."""
     sets = {}
     for of in text.split("impl<'a> Decode<'a> for ")[1:]:
-        name = names[re.match(r"\w+", of)[0]]
-        call = r"\.(?:extension_container|choice_extension)\(\s*Self::NAME,\s*&\[(.*?)\],?\s*\)"
-        for noted in re.findall(call, of, re.S):
-            ie = r"\(\s*(\d+),\s*\"([^\"]+)\",\s*oxirush_aper::Criticality::(\w+),?\s*\)"
-            ies = [(int(id), ie, of.lower()) for id, ie, of in re.findall(ie, noted)]
-            if sets.setdefault(name, ies) != ies:
+        name = re.match(r"\w+", of)[0]
+        for noted in re.findall(r"\.(?:extension_container|choice_extension)\(\s*&extensions::(\w+)", of):
+            if sets.setdefault(name, noted) != noted:
                 raise ValueError(f"{name}: inconsistent extension sets")
-    return sets, names
+    return sets
 
 
 # These counts cover TS 38.413 V19.4.0 and TS 36.413 V19.2.0. Update on a release change.
-# Procedure codes, messages, IE assignments, transfers, extension containers, extensions.
-EXPECTED = {"ngap": (87, 144, 818, 7, 469, 229), "s1ap": (68, 101, 622, 0, 175, 98)}
+# Procedure codes, messages, IE assignments, transfers, types with extensions, extensions.
+EXPECTED = {"ngap": (87, 144, 818, 7, 546, 256), "s1ap": (68, 101, 622, 0, 181, 100)}
 DIRECTIONS = {"INITIATING MESSAGE": "InitiatingMessage", "SUCCESSFUL OUTCOME": "SuccessfulOutcome",
               "UNSUCCESSFUL OUTCOME": "UnsuccessfulOutcome"}
 
@@ -84,16 +80,13 @@ def assigned(text, ids):
 
 def message_tables(asn):
     codes = dict(re.findall(rf"\b(id-{NAME})\s+ProcedureCode\s*::=\s*(\d+)", asn))
-    ids = dict(re.findall(rf"\b(id-{NAME})\s+Protocol(?:IE-|Extension)ID\s*::=\s*(\d+)", asn))
+    ids = identifiers(asn)
     definitions_by_name = definitions(asn)
-    containers, extensions = {}, {}
+    containers, extensions = {}, of_asn1(asn)
     for name, definition in definitions_by_name.items():
         linked = re.search(rf"\bProtocolIE-Container\s*{SET}", definition)
         if linked:
             containers[name] = assigned(definitions_by_name[linked[1]], ids)
-        linked = re.search(rf"\bProtocolExtensionContainer\s*{SET}", definition)
-        if linked:
-            extensions[name] = assigned(definitions_by_name[linked[1]], ids)
     messages = {}
     sent = set()
     for block in re.findall(r"(?m)^\s*[a-z][\w-]*\s+[A-Z0-9]+-ELEMENTARY-PROCEDURE\s*::=\s*\{([^}]*)\}", asn):
@@ -129,7 +122,7 @@ def table(text):
     return entries
 
 
-def generated_tables(registry, inspection, names):
+def generated_tables(registry, names):
     def binding(rust, asn):
         if names.get(rust) != asn:
             raise ValueError(f"{rust} does not name {asn}")
@@ -144,14 +137,12 @@ def generated_tables(registry, inspection, names):
         for row in re.finditer(r'(\w+) (\w+) "([^"]+)"(?: \[([^\]]*)\])?;', body):
             binding(row[2], row[3])
             insert(messages, (int(code), row[1]), (row[3], criticality, table(row[4])))
-    transfers = {}
-    for asn, rust, fields in re.findall(r'(?m)^\s*"([^"]+)" (\w+) \[([^\]]*)\];', registry):
-        binding(rust, asn)
-        insert(transfers, asn, table(fields))
-    block = inspection.split("__extension_sets! {", 1)[1].split("}", 1)[0]
-    extensions = {}
-    for rust, fields in re.findall(r'(?m)^\s*"([^"]+)" \[([^\]]*)\];', block):
-        insert(extensions, names[rust], table(fields))
+    transfers, extensions = {}, {}
+    for macro, sets in (("__transfer_sets", transfers), ("__extension_sets", extensions)):
+        block = registry.split(f"{macro}! {{", 1)[1].split("}", 1)[0]
+        for asn, rust, fields in re.findall(r'(?m)^\s*"([^"]+)" (\w+) \[([^\]]*)\];', block):
+            binding(rust, asn)
+            insert(sets, asn, table(fields))
     return messages, transfers, extensions
 
 
@@ -159,29 +150,30 @@ def main():
     protocol = sys.argv[1]
     files = sorted(pathlib.Path(protocol).glob("*.asn"))
     asn = re.sub(r"--.*", "", "\n".join(file.read_text() for file in files))
-    expected = of_asn1(asn)
     messages, transfers, extensions, counts = message_tables(asn)
-    if not expected or not messages:
+    if not extensions or not messages:
         raise ValueError(f"no messages or extension sets for {protocol}")
     if protocol in EXPECTED and counts != EXPECTED[protocol]:
         raise ValueError(f"{protocol}: expected {EXPECTED[protocol]}, found {counts}")
-    found, names = of_bindings(pathlib.Path(f"src/{protocol}.rs").read_text())
-    actual = generated_tables(pathlib.Path("src/registry.rs").read_text(),
-                              pathlib.Path("src/inspect_registry.rs").read_text(), names)
+    bindings = pathlib.Path(f"src/{protocol}.rs").read_text()
+    registry = pathlib.Path("src/registry.rs").read_text()
+    names, noted = names_of(bindings), of_bindings(bindings)
+    if noted != {rust: rust for rust, asn in names.items() if asn in extensions}:
+        raise ValueError(f"{protocol}: a decoder without its extension set")
+    ids = {(int(id), name.removeprefix("id-")) for name, id in identifiers(asn).items()}
+    known = re.findall(r'(?m)^    (\d+)(?: \w+)? "([^"]+)"', registry)
+    if not known or not {(int(id), name) for id, name in known} <= ids:
+        raise ValueError(f"{protocol}: an IE has another name")
+    actual = generated_tables(registry, names)
     for label, wanted, seen in zip(("message", "transfer", "extension"),
                                    (messages, transfers, extensions), actual):
         if seen != wanted:
             wrong = [key for key in sorted({*wanted, *seen}) if wanted.get(key) != seen.get(key)]
             raise ValueError(f"{protocol}: incorrect {label} sets {wrong}")
-    procedures, messages, objects, transfers, containers, fields = counts
+    procedures, messages, objects, transfers, types, fields = counts
     print(f"{protocol}: {procedures} procedures, {messages} messages, {objects} message IEs, "
-          f"{transfers} transfer sets, {containers} extension containers, {fields} assigned extensions")
-    wrong = [name for name in sorted({*expected, *found}) if expected.get(name) != found.get(name)]
-    for name in wrong:
-        print(f"{name}: the ASN.1 has {expected.get(name)}, the bindings {found.get(name)}")
-    print(f"{protocol}: {len(expected)} types with extensions, {len(wrong)} wrong")
-    return bool(wrong)
+          f"{transfers} transfer sets, {types} types with extensions, {fields} assigned extensions")
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

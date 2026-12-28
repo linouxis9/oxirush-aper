@@ -16,8 +16,6 @@ use std::fmt::Write;
 use anyhow::{Context, Result, bail, ensure};
 use syn::{Attribute, Fields, Item, Type};
 
-use crate::registry::Assigned;
-
 /// A constraint of a size or of a value: its bounds, where it has them, and whether it
 /// has an extension marker.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -160,14 +158,7 @@ pub struct Written {
 /// converts to and from the `Plmn` of oxirush-utils, which the crate of the bindings
 /// then depends on. Every other type that is a fixed number of octets prints them in
 /// hexadecimal.
-///
-/// `extensions` has the extension set of each type, by the name that ASN.1 gives the type.
-pub(crate) fn bindings(
-    description: &str,
-    keys: &[&str],
-    plmns: &[&str],
-    extensions: BTreeMap<String, Vec<Assigned>>,
-) -> Result<Written> {
+pub(crate) fn bindings(description: &str, keys: &[&str], plmns: &[&str]) -> Result<Written> {
     let file = syn::parse_file(description).context("parse the resolved bindings")?;
     let mut modules = Vec::new();
     for item in &file.items {
@@ -183,8 +174,7 @@ pub(crate) fn bindings(
             entries: entries(items).with_context(|| format!("in {}", module.ident))?,
         });
     }
-    let mut bindings = Bindings::new(&modules, keys, plmns)?;
-    bindings.extensions = extensions;
+    let bindings = Bindings::new(&modules, keys, plmns)?;
     let text = bindings.write(&modules)?;
     let schema = bindings.schema(&modules)?;
     let definitions = modules.iter().flat_map(|module| &module.entries);
@@ -409,6 +399,16 @@ const MODULES: [(&str, &str); 6] = [
 const EXTENSIONS_OF_A_SEQUENCE: &str = "ProtocolExtensionContainer";
 /// The type of the alternative of a CHOICE that holds an extension, as an IE.
 const EXTENSION_OF_A_CHOICE: &str = "ProtocolIEField";
+
+/// The expression that reads `member` of the type `name` as a value that owns its octets.
+/// For a reader that checks the extensions of the type, it first says which can follow.
+fn read_extensions(name: &str, member: &Member, value: &str) -> String {
+    let method = match member.kind.is_named(EXTENSIONS_OF_A_SEQUENCE) {
+        true => "extension_container",
+        false => "choice_extension",
+    };
+    format!("{{ reader.{method}(&extensions::{name}); ({value}).into_owned() }}")
+}
 
 fn tokens(node: &impl quote::ToTokens) -> String {
     node.to_token_stream().to_string()
@@ -732,8 +732,6 @@ struct Bindings {
     open_fields: BTreeMap<String, String>,
     /// The names for a list of these types.
     containers: BTreeSet<String>,
-    /// The extension set of each type, by the name that ASN.1 gives the type.
-    extensions: BTreeMap<String, Vec<Assigned>>,
 }
 
 impl Bindings {
@@ -768,7 +766,6 @@ impl Bindings {
             plmns: BTreeMap::new(),
             open_fields: BTreeMap::new(),
             containers: BTreeSet::new(),
-            extensions: BTreeMap::new(),
         };
         // A PLMN identity is three octets, or a name for a type that is.
         for plmn in plmns {
@@ -974,6 +971,7 @@ impl Bindings {
             )?;
             writeln!(out, "pub mod {} {{", module.name)?;
             writeln!(out, "use super::*;")?;
+            writeln!(out, "use crate::registry::extensions;")?;
             writeln!(out, "use alloc::borrow::Cow;")?;
             writeln!(out, "use alloc::vec::Vec;")?;
             writeln!(
@@ -1652,7 +1650,7 @@ impl Bindings {
             let value = self.decode(&member.kind, &in_field)?;
             // What owns its octets is copied out of the octets that are read.
             let value = match member.owned {
-                true => self.read_extensions(&definition.asn, member, &value)?,
+                true => read_extensions(&definition.name, member, &value),
                 false => value,
             };
             match member.optional {
@@ -1726,26 +1724,6 @@ impl Bindings {
         Ok(())
     }
 
-    /// The expression that reads `member` of the type `asn` as a value that owns its octets.
-    /// For a member with the extensions of the type, it first notes them, for a reader that
-    /// checks them against the extension set.
-    fn read_extensions(&self, asn: &str, member: &Member, value: &str) -> Result<String> {
-        let set = self.extensions.get(asn);
-        let set = set.with_context(|| format!("{asn}: no extension set for {}", member.asn))?;
-        let method = match member.kind.is_named(EXTENSIONS_OF_A_SEQUENCE) {
-            true => "extension_container",
-            false => "choice_extension",
-        };
-        let set = set.iter().map(|(id, name, criticality)| {
-            let criticality = &(criticality[..1].to_uppercase() + &criticality[1..]);
-            format!("({id}, {name:?}, oxirush_aper::Criticality::{criticality})")
-        });
-        let set = set.collect::<Vec<_>>().join(", ");
-        Ok(format!(
-            "{{ reader.{method}(Self::NAME, &[{set}]); ({value}).into_owned() }}"
-        ))
-    }
-
     // ── CHOICE ──────────────────────────────────────────────────────────────
 
     fn choice_codec(
@@ -1801,7 +1779,7 @@ impl Bindings {
             let name = &member.name;
             let value = self.decode(&member.kind, &|result| format!("{result}?"))?;
             let value = match member.owned {
-                true => self.read_extensions(&definition.asn, member, &value)?,
+                true => read_extensions(&definition.name, member, &value),
                 false => value,
             };
             if !member.addition {
@@ -2246,7 +2224,7 @@ mod tests {
             .add_asn_literal(module)
             .compile_to_string()
             .map_err(|error| anyhow::anyhow!("{error}"))?;
-        bindings(&resolved.generated, keys, &[], BTreeMap::new())
+        bindings(&resolved.generated, keys, &[])
     }
 
     fn text(asn: &str) -> String {
@@ -2268,7 +2246,7 @@ mod tests {
     /// The bindings of a description written by hand, in a module `toy`.
     fn described(items: &str, keys: &[&str]) -> Result<Written> {
         let description = format!("pub mod toy {{ use rasn::prelude::*; {items} }}");
-        bindings(&description, keys, &[], BTreeMap::new())
+        bindings(&description, keys, &[])
     }
 
     /// An INTEGER has the smallest native type that holds its range, and none past 64
@@ -2392,26 +2370,6 @@ mod tests {
         );
         let text = described(&items, &[]).unwrap().text;
         assert!(!inlined(&text, "Apart"), "{text}");
-    }
-
-    /// `check()` compares each extension container with its set. One without a set stops the
-    /// generator, whatever the name of its member.
-    #[test]
-    fn a_container_without_an_extension_set_stops_it() {
-        let derive = "#[derive(AsnType, Debug, Clone, Decode, Encode, PartialEq, Eq, Hash)]";
-        let items = format!(
-            "{derive} #[rasn(delegate)] \
-             pub struct ProtocolExtensionContainer(pub SequenceOf<bool>); \
-             {derive} #[rasn(automatic_tags)] pub struct Item {{ \
-             #[rasn(identifier = \"iE-Extension\")] \
-             pub i_e_extension: Option<ProtocolExtensionContainer> }}"
-        );
-        let error = described(&items, &[]).err().unwrap();
-        let error = format!("{error:#}");
-        assert!(
-            error.contains("Item: no extension set for iE-Extension"),
-            "{error}"
-        );
     }
 
     /// An attribute that the description has and that the backend does not read stops it.

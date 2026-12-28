@@ -52,3 +52,23 @@ oxirush_aper::__transfer_sets! {
     protocol Toy, bindings toy;
     "SetupTransfer" SetupTransfer [29 reject mandatory, 31 reject optional];
 }
+oxirush_aper::__extension_sets! {
+    "AreaItem" AreaItem [];
+    "Cause" Cause [41 ignore mandatory];
+    "ConnectionItem" ConnectionItem [];
+    "ContainerBlob" ContainerBlob [];
+    "Counts" Counts [];
+    "CriticalityDiagnostics" CriticalityDiagnostics [];
+    "CriticalityDiagnostics-IE-Item" CriticalityDiagnosticsIEItem [];
+    "FailureTransfer" FailureTransfer [];
+    "GTPTunnel" GTPTunnel [];
+    "Item" Item [40 ignore optional, 48 ignore optional];
+    "NodeID" NodeID [];
+    "ResetType" ResetType [];
+    "SecurityContext" SecurityContext [];
+    "Target" Target [41 ignore mandatory];
+    "TransferItem" TransferItem [40 ignore optional];
+    "Tunnel" Tunnel [];
+    "UE-ID-pair" UEIDPair [];
+    "UE-IDs" UEIDs [];
+}

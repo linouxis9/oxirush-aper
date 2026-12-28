@@ -511,11 +511,14 @@ fn held_deviations<P: Protocol>(
     let ie = (id, position);
     // A CHOICE is one single container. A SEQUENCE extension container
     // has a length determinant, even if it contains exactly one IE.
-    let direct = count == Some(1) && matches!(of, Of::Extended(owner, _) if owner == root);
+    let direct = count == Some(1) && matches!(of, Of::Extended(set) if set.name == root);
     let (mut wrong, mut lists) = (Vec::new(), __Lists::default());
-    // The first position of each known extension and the latest object in the set.
-    let mut first: Vec<(usize, usize)> = Vec::new();
-    let mut last = 0;
+    let set = match of {
+        Of::List(_) => &[],
+        Of::Extended(set) => set.ies,
+    };
+    let mut compared = Compared::new(set, &mut wrong);
+    let is_container = count.is_none();
     let (mut at, count) = match (count, octets.get(at..at + 2)) {
         (Some(count), _) => (at, count),
         // The number of the extensions, 1 to 65535.
@@ -526,66 +529,34 @@ fn held_deviations<P: Protocol>(
         // The value was decoded, and each of its IEs was read.
         let (id, criticality, value, next) = field(octets, at)?;
         at = next;
-        let assigned = match of {
-            Of::List(list) if list.id == id => {
-                Some((super::name::<P>(id).unwrap_or_default(), list.criticality))
+        match of {
+            Of::List(list) if list.id != id => {
+                compared.found.push(Deviation::UnexpectedIe {
+                    id,
+                    name: super::name::<P>(id),
+                    position,
+                    criticality,
+                });
+                continue;
             }
-            Of::List(_) => None,
-            Of::Extended(_, set) => {
-                let index = set.iter().position(|(known, ..)| *known == id);
-                index.map(|index| {
-                    let (_, name, criticality) = set[index];
-                    if count > 1 {
-                        if let Some(&(_, first)) = first.iter().find(|(known, _)| *known == index) {
-                            wrong.push(Deviation::RepeatedIe {
-                                id,
-                                name,
-                                position,
-                                first,
-                            });
-                        } else {
-                            first.push((index, position));
-                            if index < last {
-                                let (after, after_name, _) = set[last];
-                                wrong.push(Deviation::OutOfOrder {
-                                    id,
-                                    name,
-                                    position,
-                                    after,
-                                    after_name,
-                                });
-                            } else {
-                                last = index;
-                            }
-                        }
-                    }
-                    (name, criticality)
-                })
+            Of::List(list) if list.criticality != criticality => {
+                compared.found.push(Deviation::IeCriticality {
+                    id,
+                    name: super::name::<P>(id).unwrap_or_default(),
+                    position,
+                    criticality,
+                    assigned: list.criticality,
+                });
             }
-        };
-        let Some((name, assigned)) = assigned else {
-            wrong.push(Deviation::UnexpectedIe {
-                id,
-                name: super::name::<P>(id),
-                position,
-                criticality,
-            });
-            continue;
-        };
-        if criticality != assigned {
-            wrong.push(Deviation::IeCriticality {
-                id,
-                name,
-                position,
-                criticality,
-                assigned,
-            });
+            Of::List(_) => {}
+            Of::Extended(_) if compared.ie(id, criticality) => {}
+            Of::Extended(_) => continue,
         }
         let value = value.octets()?;
         let item = (id, criticality, position);
         let extended = match of {
             Of::List(_) => None,
-            Of::Extended(owner, _) => Some(owner),
+            Of::Extended(set) => Some(set.name),
         };
         value_checked(
             item,
@@ -593,14 +564,18 @@ fn held_deviations<P: Protocol>(
             depth,
             &value,
             &mut lists,
-            &mut wrong,
+            compared.found,
             |error| match of {
                 Of::List(list) => item_error::<P>(list.list, Some(ie), item, Some(error)),
-                Of::Extended(owner, _) => {
-                    __undecodable_ie::<P>(error, owner, id, criticality, position)
+                Of::Extended(set) => {
+                    __undecodable_ie::<P>(error, set.name, id, criticality, position)
                 }
             },
         )?;
+    }
+    // A CHOICE has one of the IEs of its set, so the others are not missing.
+    if is_container {
+        compared.end();
     }
     let ie = (id, super::name::<P>(id).unwrap_or_default(), position);
     if direct && let [Deviation::UnexpectedIe { id: extension, .. }] = wrong.as_slice() {
@@ -618,8 +593,8 @@ fn held_deviations<P: Protocol>(
             ie: Some(ie),
             item: Box::new(wrong),
         },
-        Of::Extended(extended, _) => Deviation::InExtensions {
-            extended,
+        Of::Extended(set) => Deviation::InExtensions {
+            extended: set.name,
             ie,
             extension: Box::new(wrong),
         },

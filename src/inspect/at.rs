@@ -54,14 +54,13 @@ pub struct At {
 }
 
 impl Protocol {
-    /// The IEs that the extension container of the type that the bindings name `rust`
-    /// may hold: its extension set.
+    /// The IEs that can extend the type that the bindings name `rust`.
     pub fn extension_set(&self, rust: &str) -> Option<Ies> {
         let sets = self.extension_sets;
         let at = sets
             .binary_search_by(|(known, _)| (*known).cmp(rust))
             .ok()?;
-        Some(sets[at].1)
+        Some(sets[at].1.ies)
     }
 }
 

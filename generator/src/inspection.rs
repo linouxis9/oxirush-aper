@@ -1,5 +1,4 @@
 //! Generate dynamic open-type dispatch from the same ASN.1 as the codec.
-use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use anyhow::{Result, anyhow};
@@ -58,8 +57,7 @@ pub(crate) fn well_known(asn: &str) -> Option<&'static str> {
     known.map(|(form, _)| *form)
 }
 
-/// Writes the transfers, the open types, the extension sets and the hashes for
-/// `inspect`.
+/// Writes the transfers, the open types and the hashes for `inspect`.
 ///
 /// - `carried`: the IEs whose octets contain a type that only the text of the
 ///   specification names. Each has the name of the IE without `id-` and the name of the
@@ -111,34 +109,6 @@ pub fn generate(
     }
     for (ie, other, name) in foreign {
         writeln!(out, "    of {other:?} {} {name:?};", id_of(ie)?)?;
-    }
-    writeln!(out, "}}")?;
-    // The IEs that the extension container of each type may hold, by the name of the type
-    // in the bindings, in the order of the names: those of its extension set, in its
-    // order, with their criticality and their presence.
-    let ids = crate::registry::identifiers(asn)?;
-    let (extended, extensions) = crate::registry::extensions(protocol, asn)?;
-    let rust = |asn: &str| -> Result<String> {
-        let ty = registry.resolve(asn)?;
-        Ok(ty.rsplit("::").next().expect("a path").to_string())
-    };
-    let mut sets: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for ty in extended {
-        sets.entry(rust(&ty)?).or_default();
-    }
-    for extension in extensions {
-        let extended = rust(&extension.extended)?;
-        let (id, _) = (ids.get(&extension.constant))
-            .ok_or_else(|| anyhow!("{} has no identifier", extension.constant))?;
-        let object = format!("{id} {} {}", extension.criticality, extension.presence);
-        let set = sets.entry(extended).or_default();
-        if !set.contains(&object) {
-            set.push(object);
-        }
-    }
-    writeln!(out, "oxirush_aper::__extension_sets! {{")?;
-    for (extended, objects) in &sets {
-        writeln!(out, "    {extended:?} [{}];", objects.join(", "))?;
     }
     writeln!(out, "}}")?;
     // The IEs by the letters and the digits of their names, in lower case, which is how

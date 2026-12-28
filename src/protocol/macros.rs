@@ -373,6 +373,31 @@ macro_rules! __transfer_sets {
     };
 }
 
+/// Takes the IEs that can extend each type, from the `src/registry.rs` of a protocol: the
+/// name of the type in ASN.1, the type and its extension set.
+///
+/// The decoder of a type names its set `crate::registry::extensions::TYPE`.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __extension_sets {
+    ($($name:literal $type:ident [$($ie:literal $criticality:ident $presence:ident),*];)*) => {
+        #[allow(non_upper_case_globals)]
+        pub(crate) mod extensions {
+            $(pub(crate) static $type: $crate::protocol::__ExtensionSet =
+                $crate::protocol::__ExtensionSet::new($name, &[$((
+                    $ie,
+                    $crate::__criticality!($criticality),
+                    $crate::__presence!($presence),
+                )),*]);)*
+        }
+
+        // The extension sets by the name of the type.
+        #[cfg(feature = "inspect")]
+        pub(crate) const EXTENSION_SETS: $crate::inspect::ExtensionSets =
+            &[$((stringify!($type), &extensions::$type)),*];
+    };
+}
+
 /// Writes an object set, or `None` for a private message.
 #[doc(hidden)]
 #[macro_export]

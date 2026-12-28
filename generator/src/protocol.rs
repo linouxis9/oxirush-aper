@@ -122,9 +122,7 @@ fn post_process(protocol: &Protocol, path: &Path, asn_files: &[PathBuf]) -> Resu
         .map(fs::read_to_string)
         .collect::<std::io::Result<Vec<_>>>()?
         .join("\n");
-    let extensions = crate::registry::extension_sets(name, &asn)?;
-    let bindings =
-        crate::bindings::bindings(&resolved, protocol.keys, &[protocol.plmn], extensions)?;
+    let bindings = crate::bindings::bindings(&resolved, protocol.keys, &[protocol.plmn])?;
 
     // The bindings for rasn: the same types, with the codec of rasn. The registry and the
     // inspection read them too.

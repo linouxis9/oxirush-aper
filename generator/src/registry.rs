@@ -28,8 +28,11 @@ pub(crate) struct Procedure {
 pub(crate) struct Message {
     pub(crate) name: String,
     pub(crate) ty: String,
-    pub(crate) ies: Option<Vec<(u16, String, String)>>,
+    pub(crate) ies: Option<ObjectSet>,
 }
+
+/// The IEs of a set in their order: the identifier, the `CRITICALITY` and the `PRESENCE`.
+pub(crate) type ObjectSet = Vec<(u16, String, String)>;
 
 /// An IE: the name that ASN.1 gives it after `id-`, the types that its object sets give
 /// it and the types that its octets contain, the criticalities that the object sets of
@@ -79,6 +82,8 @@ pub struct Registry {
     /// The transfers of protocol IEs: each SEQUENCE of a container of protocol IEs that
     /// is no message, with its object set, in the order of the names.
     pub(crate) transfers: Vec<Message>,
+    /// The IEs that can extend each type, by the name of the type in ASN.1.
+    extension_sets: BTreeMap<String, ObjectSet>,
 }
 
 /// The one type of what has one.
@@ -122,6 +127,7 @@ impl Registry {
             triggering: triggering(generated)?,
             lists: Vec::new(),
             transfers: Vec::new(),
+            extension_sets: extension_sets(protocol, asn)?,
         };
         registry.procedures = registry.read_procedures(protocol, asn)?;
         registry.ies = registry.read_ies(protocol, asn)?;
@@ -352,9 +358,7 @@ impl Registry {
                     };
                     write!(out, " {direction} {ty} {name:?}")?;
                     if let Some(ies) = ies {
-                        let ies = ies.iter().map(|(id, c, p)| format!("{id} {c} {p}"));
-                        let ies: Vec<_> = ies.collect();
-                        write!(out, " [{}]", ies.join(", "))?;
+                        write!(out, " [{}]", listed(ies))?;
                     }
                     write!(out, ";")?;
                 }
@@ -461,9 +465,22 @@ impl Registry {
                 self.borrowing.contains(ty),
                 "{name} is a transfer that borrows nothing"
             );
-            let ies = ies.iter().flatten();
-            let ies: Vec<_> = ies.map(|(id, c, p)| format!("{id} {c} {p}")).collect();
-            writeln!(out, "    {name:?} {ty} [{}];", ies.join(", "))?;
+            let ies = ies.as_deref().unwrap_or_default();
+            writeln!(out, "    {name:?} {ty} [{}];", listed(ies))?;
+        }
+        writeln!(out, "}}")?;
+        // The IEs that can extend each type: the type in the bindings, its name in ASN.1 and
+        // its extension set.
+        let mut sets = Vec::new();
+        for (name, ies) in &self.extension_sets {
+            let ty = self.resolve(name)?;
+            sets.push((ty.rsplit(':').next().unwrap_or(&ty).to_string(), name, ies));
+        }
+        // `inspect` finds a set by the name of the type.
+        sets.sort();
+        writeln!(out, "oxirush_aper::__extension_sets! {{")?;
+        for (ty, name, ies) in sets {
+            writeln!(out, "    {name:?} {ty} [{}];", listed(ies))?;
         }
         writeln!(out, "}}")?;
         ensure!(
@@ -621,6 +638,15 @@ impl Registry {
     }
 }
 
+/// An object set as the macros take it.
+fn listed(ies: &[(u16, String, String)]) -> String {
+    let ies: Vec<_> = ies
+        .iter()
+        .map(|(id, c, p)| format!("{id} {c} {p}"))
+        .collect();
+    ies.join(", ")
+}
+
 /// The alternatives of the `TriggeringMessage` of the bindings `generated`, in their order.
 fn triggering(generated: &str) -> Result<Vec<String>> {
     let block = Regex::new(r"(?s)pub enum TriggeringMessage \{(.*?)\}")?;
@@ -715,28 +741,25 @@ fn users<'a>(asn: &'a str, container: &str) -> Result<BTreeMap<&'a str, Vec<&'a 
     Ok(users)
 }
 
-/// An IE that an extension set assigns: its identifier, its name in ASN.1 and its
-/// criticality.
-pub(crate) type Assigned = (u16, String, String);
-
 /// The extension set of each type that has one, by the name that ASN.1 gives the type: the
 /// set of the extension container of a SEQUENCE, or of the single container of a CHOICE.
-pub(crate) fn extension_sets(protocol: &str, asn: &str) -> Result<BTreeMap<String, Vec<Assigned>>> {
+fn extension_sets(protocol: &str, asn: &str) -> Result<BTreeMap<String, ObjectSet>> {
     let ids = identifiers(asn)?;
-    let assigned = |constant: &str, criticality: &str| -> Result<Assigned> {
-        let (id, _) = ids
-            .get(constant)
-            .ok_or_else(|| anyhow!("{constant} has no identifier"))?;
-        let name = constant.trim_start_matches("id-").to_string();
-        Ok((*id, name, criticality.to_string()))
+    let id = |constant: &str| -> Result<u16> {
+        let id = ids.get(constant).map(|(id, _)| *id);
+        id.ok_or_else(|| anyhow!("{constant} has no identifier"))
     };
     let (types, extensions) = extensions(protocol, asn)?;
     let mut sets: BTreeMap<_, _> = types.into_iter().map(|ty| (ty, Vec::new())).collect();
     for extension in extensions {
-        let assigned = assigned(&extension.constant, &extension.criticality)?;
-        let set = sets.entry(extension.extended).or_default();
-        if !set.contains(&assigned) {
-            set.push(assigned);
+        let ie = (
+            id(&extension.constant)?,
+            extension.criticality,
+            extension.presence,
+        );
+        let set: &mut ObjectSet = sets.entry(extension.extended).or_default();
+        if !set.contains(&ie) {
+            set.push(ie);
         }
     }
     // The alternative of a CHOICE begins in lower case, and `OF` a list does not. Its type
@@ -750,10 +773,10 @@ pub(crate) fn extension_sets(protocol: &str, asn: &str) -> Result<BTreeMap<Strin
         choices.entry(set).or_default().extend(types);
     }
     for (set, objects) in single_sets(protocol, asn)? {
-        let objects: Vec<Assigned> = objects
-            .iter()
-            .map(|(constant, criticality)| assigned(constant, criticality))
-            .collect::<Result<_>>()?;
+        let objects = objects
+            .into_iter()
+            .map(|(constant, criticality, presence)| Ok((id(&constant)?, criticality, presence)))
+            .collect::<Result<ObjectSet>>()?;
         for ty in choices.remove(set.as_str()).into_iter().flatten() {
             let other = sets.insert(ty.to_string(), objects.clone());
             ensure!(other.is_none(), "{ty}: more than one extension set");
@@ -770,7 +793,7 @@ pub(crate) fn extension_sets(protocol: &str, asn: &str) -> Result<BTreeMap<Strin
 /// `ProtocolIE-SingleContainer`, which a value holds alone or as each entry of a list.
 fn single_containers(protocol: &str, asn: &str) -> Result<BTreeMap<String, BTreeSet<String>>> {
     let mut items: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for (constant, criticality) in single_sets(protocol, asn)?
+    for (constant, criticality, _) in single_sets(protocol, asn)?
         .into_iter()
         .flat_map(|set| set.1)
     {
@@ -779,10 +802,10 @@ fn single_containers(protocol: &str, asn: &str) -> Result<BTreeMap<String, BTree
     Ok(items)
 }
 
-/// The object sets of IEs that no `ProtocolIE-Container` has, each with the constant and the
-/// criticality of its objects.
+/// The object sets of IEs that no `ProtocolIE-Container` has, each with the constant, the
+/// criticality and the presence of its objects.
 #[allow(clippy::type_complexity)]
-fn single_sets(protocol: &str, asn: &str) -> Result<Vec<(String, Vec<(String, String)>)>> {
+fn single_sets(protocol: &str, asn: &str) -> Result<Vec<(String, Vec<(String, String, String)>)>> {
     let container =
         Regex::new(r"ProtocolIE-Container\s*\{\s*\{\s*([A-Za-z][A-Za-z0-9-]*)\s*\}\s*\}")?;
     let containers = container.captures_iter(asn).map(|c| c[1].to_string());
@@ -791,7 +814,7 @@ fn single_sets(protocol: &str, asn: &str) -> Result<Vec<(String, Vec<(String, St
         r"(?ms)^[\t ]*([A-Za-z][A-Za-z0-9-]*)\s+{protocol}-PROTOCOL-IES\s*::=\s*\{{((?:[^{{}}]|\{{[^{{}}]*\}})*)\}}"
     ))?;
     let object = Regex::new(
-        r"\{\s*ID\s+(id-[A-Za-z][A-Za-z0-9-]*)\s+CRITICALITY\s+(reject|ignore|notify)\b",
+        r"\{\s*ID\s+(id-[A-Za-z][A-Za-z0-9-]*)\s+CRITICALITY\s+(reject|ignore|notify)\b[^{}]*?\bPRESENCE\s+(mandatory|optional|conditional)\b",
     )?;
     let mut sets = Vec::new();
     for set in set.captures_iter(asn) {
@@ -800,7 +823,7 @@ fn single_sets(protocol: &str, asn: &str) -> Result<Vec<(String, Vec<(String, St
         }
         let objects = object.captures_iter(&set[2]);
         let objects: Vec<_> = objects
-            .map(|c| (c[1].to_string(), c[2].to_string()))
+            .map(|c| (c[1].to_string(), c[2].to_string(), c[3].to_string()))
             .collect();
         ensure!(
             set[2].matches("PRESENCE").count() == objects.len(),
@@ -814,11 +837,7 @@ fn single_sets(protocol: &str, asn: &str) -> Result<Vec<(String, Vec<(String, St
 
 /// The IEs of the object set that the message `name` has for its `protocolIEs`: `None`
 /// for a message that has no such container, as a private message.
-fn message_ies(
-    protocol: &str,
-    asn: &str,
-    name: &str,
-) -> Result<Option<Vec<(u16, String, String)>>> {
+fn message_ies(protocol: &str, asn: &str, name: &str) -> Result<Option<ObjectSet>> {
     let container = Regex::new(&format!(
         r"(?m)^[\t ]*{name}\s*::=\s*SEQUENCE\s*\{{\s*protocolIEs\s+ProtocolIE-Container\s*\{{\s*\{{\s*([A-Za-z][A-Za-z0-9-]*)\s*\}}\s*\}}(\s*,\s*\.\.\.\s*\}})?"
     ))?;
@@ -877,7 +896,7 @@ pub mod toy {
 }"#;
 
     fn read(asn: &str) -> Result<Registry> {
-        let parsed = crate::bindings::bindings(GENERATED, &[], &[], BTreeMap::new())?;
+        let parsed = crate::bindings::bindings(GENERATED, &[], &[])?;
         Registry::read(
             "TOY",
             GENERATED,

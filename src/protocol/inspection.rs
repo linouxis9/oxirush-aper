@@ -52,20 +52,6 @@ macro_rules! __transfers {
     };
 }
 
-/// Takes the extensions of each type: the identifier, the criticality and the presence
-/// of each IE.
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __extension_sets {
-    ($($extended:literal [$($ie:literal $criticality:ident $presence:ident),*];)*) => {
-        pub(crate) const EXTENSION_SETS: $crate::inspect::ExtensionSets = &[$(($extended, &[$((
-            $ie,
-            $crate::__criticality!($criticality),
-            $crate::__presence!($presence),
-        )),*])),*];
-    };
-}
-
 /// Takes the IEs whose octets contain a type that only the text of the specification
 /// names. After `of`, it takes those that contain a type of another protocol.
 #[doc(hidden)]
@@ -104,12 +90,14 @@ macro_rules! __inspect {
         // The name of the protocol, the first segment of the paths of the IEs of the message of
         // a PDU, and what the ASN.1 says of the messages, the IEs and the types.
         use crate::inspect_registry::{
-            CARRIED, EXTENSION_SETS, FOREIGN, IE_HASH, IE_NAMES, IE_TYPES, ITEM_CRITICALITIES,
-            MESSAGES, PROTOCOL, ROOT, SCHEMA, TRANSFER_FIELDS, TYPE_HASH,
+            CARRIED, FOREIGN, IE_HASH, IE_NAMES, IE_TYPES, ITEM_CRITICALITIES, MESSAGES, PROTOCOL,
+            ROOT, SCHEMA, TRANSFER_FIELDS, TYPE_HASH,
         };
         // The type that an IE of an extension container has where its identifier alone does not
         // say it: the one that the type which the container extends gives it.
         use crate::registry::EXTENSION_TYPES;
+        // The IEs that can extend each type.
+        use crate::registry::EXTENSION_SETS;
         // The lists of single containers and the transfers of protocol IEs, with their object
         // sets.
         use crate::registry::{KEY_IES, LISTS, TRANSFERS};

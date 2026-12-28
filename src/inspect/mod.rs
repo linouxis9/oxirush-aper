@@ -69,12 +69,8 @@ pub struct Typed {
 /// A message: its object set, the functions of its type, and the path of its type.
 pub type Message = (&'static crate::ObjectSet, fn() -> Typed, &'static str);
 
-/// The IEs that can extend each type: the name of the type, then the identifier, the
-/// criticality and the presence of each IE.
-pub type ExtensionSets = &'static [(
-    &'static str,
-    &'static [(u16, crate::Criticality, crate::Presence)],
-)];
+/// The IEs that can extend each type, by the name of the type in the bindings.
+pub type ExtensionSets = &'static [(&'static str, &'static crate::protocol::__ExtensionSet)];
 
 /// A transfer: its name in ASN.1, the name of its type, and its object set.
 pub type Transfer = (
@@ -107,8 +103,7 @@ pub struct Protocol {
     /// extend gives them: the identifier, the name of the type that is extended and the
     /// path of the type that the IE has there.
     pub extension_types: &'static [(u16, &'static str, &'static str)],
-    /// The IEs that the extension container of each type may hold, by the name of the
-    /// type in the bindings, in the order of the names: its extension set.
+    /// The extension set of each type, sorted by the name of the type.
     pub extension_sets: ExtensionSets,
     /// The IEs whose octets may carry a type that the specification names and the
     /// ASN.1 does not: the identifier, the name that ASN.1 gives the type, and its path.

@@ -567,6 +567,22 @@ pub struct __ItemSet {
     pub size: (usize, usize),
 }
 
+/// The IEs that can extend a type.
+#[doc(hidden)]
+#[derive(Debug)]
+pub struct __ExtensionSet {
+    // The name of the type in ASN.1.
+    pub(crate) name: &'static str,
+    pub(crate) ies: &'static [(u16, Criticality, Presence)],
+}
+
+impl __ExtensionSet {
+    pub const fn new(name: &'static str, ies: &'static [(u16, Criticality, Presence)]) -> Self {
+        assert!(ies.len() <= crate::check::LARGEST_SET);
+        Self { name, ies }
+    }
+}
+
 /// `into_owned()` for a type that borrows nothing. A type that borrows has its own
 /// method, which a call prefers.
 #[doc(hidden)]

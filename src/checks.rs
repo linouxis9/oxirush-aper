@@ -61,7 +61,6 @@ pub fn every_ie_of_an_object_set_has_a_name_and_is_there_once<P: Protocol>() {
 #[cfg(feature = "inspect")]
 pub use self::inspect::*;
 
-
 #[cfg(feature = "inspect")]
 pub mod generated;
 
@@ -341,7 +340,7 @@ mod inspect {
         let sets = p.extension_sets;
         assert!(sets.windows(2).all(|pair| pair[0].0 < pair[1].0));
         for (extended, set) in sets {
-            for (id, criticality, _) in *set {
+            for (id, criticality, _) in set.ies {
                 assert!(
                     p.ie_name_of(*id).is_some(),
                     "IE {id} of {extended} has no name"

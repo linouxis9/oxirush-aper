@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use crate::error::check_bounds;
-use crate::protocol::{__ItemSet, __Lists};
+use crate::protocol::{__ExtensionSet, __ItemSet, __Lists};
 use crate::{
     BitString, Bits, Error, ErrorKind, Fault, Faults, ObjectIdentifier, Octets, UNBOUNDED,
 };
@@ -89,13 +89,9 @@ pub(crate) struct Held {
 pub(crate) enum Of {
     // The items of a list of single containers.
     List(&'static __ItemSet),
-    // The extensions of a type, by the name that ASN.1 gives it, and its extension set.
-    Extended(&'static str, &'static ExtensionSet),
+    // The extensions of a type.
+    Extended(&'static __ExtensionSet),
 }
-
-/// The IEs that a type may have as its extensions: the identifier, the name and the
-/// criticality of each.
-pub(crate) type ExtensionSet = [(u16, &'static str, crate::Criticality)];
 
 // The octets may hold a key, so `Debug` shows how many there are.
 impl fmt::Debug for Reader<'_> {
@@ -190,23 +186,21 @@ impl<'a> Reader<'a> {
         }
     }
 
-    // For the bindings: the extension container of the type `extended`, whose extension set
-    // is `set`, is next.
+    // For the bindings: the extension container of a SEQUENCE is next.
     #[doc(hidden)]
     #[inline]
-    pub fn extension_container(&mut self, extended: &'static str, set: &'static ExtensionSet) {
+    pub fn extension_container(&mut self, set: &'static __ExtensionSet) {
         if self.notes.is_some() {
-            self.note_ies(Of::Extended(extended, set), None);
+            self.note_ies(Of::Extended(set), None);
         }
     }
 
-    // For the bindings: the one extension of the CHOICE `extended`, whose extension set is
-    // `set`, is next.
+    // For the bindings: the one extension of a CHOICE is next.
     #[doc(hidden)]
     #[inline]
-    pub fn choice_extension(&mut self, extended: &'static str, set: &'static ExtensionSet) {
+    pub fn choice_extension(&mut self, set: &'static __ExtensionSet) {
         if self.notes.is_some() {
-            self.note_ies(Of::Extended(extended, set), Some(1));
+            self.note_ies(Of::Extended(set), Some(1));
         }
     }
 
