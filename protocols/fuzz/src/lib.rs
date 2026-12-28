@@ -197,6 +197,7 @@ fn checked(pdu: &Borrowed<'_>) {
             deviation,
             Deviation::UndecodableIe { .. }
                 | Deviation::OutsideRoot { .. }
+                | Deviation::UnknownChoice { .. }
                 | Deviation::NotCanonical { .. }
                 | Deviation::InList { .. }
                 | Deviation::InExtensions { .. }
