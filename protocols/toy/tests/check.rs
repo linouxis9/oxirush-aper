@@ -27,7 +27,7 @@
 //! (10.3.6). These tests are for a tool that sends such a message to see what its peer
 //! does.
 
-use oxirush_toy::aper::{decode_strict, decode_with_faults};
+use oxirush_toy::aper::decode_strict;
 use oxirush_toy::toy::*;
 use oxirush_toy::{Deviation, Direction, Error, ErrorKind, Fault, Faults, Octets};
 use oxirush_toy::{Ie, build_toy, ie};
@@ -284,7 +284,7 @@ fn an_encoding_that_is_not_the_canonical_one_is_read_and_reported() -> Result<()
     )?;
     assert_eq!(canonical.check()?, []);
     let octets = canonical.encode()?;
-    let whole = decode_with_faults::<TOYPDU>(&octets)?;
+    let whole = TOYPDU::decode_with_faults(&octets)?;
     assert_eq!(whole, (canonical.clone(), Faults::default()));
 
     // The same message from an encoder that is not canonical. The value of its first
@@ -343,7 +343,7 @@ fn an_encoding_that_is_not_the_canonical_one_is_read_and_reported() -> Result<()
     let mut octets = canonical.encode()?;
     octets.insert(3, 0x80);
     assert_eq!(TOYPDU::decode(&octets)?, canonical);
-    let (pdu, faults) = decode_with_faults::<TOYPDU>(&octets)?;
+    let (pdu, faults) = TOYPDU::decode_with_faults(&octets)?;
     assert_eq!(pdu, canonical);
     assert_eq!(
         (faults.len(), faults[0].fault, faults[0].bit),

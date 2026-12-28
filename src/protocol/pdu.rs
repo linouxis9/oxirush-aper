@@ -671,7 +671,7 @@ macro_rules! __pdu {
             /// Call `into_owned()` before reusing the input buffer.
             ///
             /// Trailing bytes are ignored. Use
-            /// `oxirush_aper::decode_with_faults` to detect them.
+            /// [`decode_with_faults`](Self::decode_with_faults) to detect them.
             /// Bound the input size before decoding.
             ///
             /// ```
@@ -696,8 +696,7 @@ macro_rules! __pdu {
             ///
             /// # Errors
             ///
-            /// - `Decode` if `bytes` cannot be decoded as a PDU.
-            /// - `Limit` if an index exceeds the decoder's range.
+            /// `Decode` if `bytes` cannot be decoded as a PDU.
             pub fn decode(bytes: &'a [u8]) -> Result<Self, $crate::Error> {
                 match $crate::protocol::__usual_pdu(bytes) {
                     Some((direction, code, criticality, value)) => {
@@ -706,6 +705,33 @@ macro_rules! __pdu {
                     }
                     None => $crate::decode(bytes),
                 }
+            }
+
+            /// Decodes the outer PDU like [`decode`](Self::decode), and reports what is wrong
+            /// in its encoding, such as bytes after the PDU.
+            ///
+            /// The faults are those of the PDU itself. [`check`](Self::check) finds those of
+            /// the message and its IEs.
+            ///
+            /// ```
+            #[doc = concat!("use ", stringify!($name), "::{Fault, ", stringify!($bindings), "::*};")]
+            ///
+            /// // A UE CONTEXT RELEASE REQUEST and one byte after it
+            #[doc = concat!("let mut octets = hex::decode(\"", $release, "\").unwrap();")]
+            /// octets.push(0);
+            #[doc = concat!("let (pdu, faults) = ", stringify!($pdu), "::decode_with_faults(&octets)?;")]
+            /// assert!(pdu.to_string().starts_with("UEContextReleaseRequest"));
+            /// assert_eq!(faults[0].fault, Fault::TrailingOctets);
+            #[doc = concat!("# Ok::<(), ", stringify!($name), "::Error>(())")]
+            /// ```
+            ///
+            /// # Errors
+            ///
+            /// `Decode` if `bytes` cannot be decoded as a PDU.
+            pub fn decode_with_faults(
+                bytes: &'a [u8],
+            ) -> Result<(Self, $crate::Faults), $crate::Error> {
+                $crate::decode_with_faults(bytes)
             }
 
             /// Encodes this PDU.

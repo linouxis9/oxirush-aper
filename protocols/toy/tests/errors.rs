@@ -136,7 +136,7 @@ fn octets_that_are_no_pdu_are_a_decode_error() {
         TOYPDU::decode(&long).unwrap(),
         TOYPDU::decode(&octets).unwrap()
     );
-    let (_, faults) = oxirush_toy::aper::decode_with_faults::<TOYPDU>(&long).unwrap();
+    let (_, faults) = TOYPDU::decode_with_faults(&long).unwrap();
     let noted: Vec<_> = faults
         .iter()
         .map(|noted| (noted.fault, noted.bit))
