@@ -193,19 +193,21 @@ impl<'a> Reader<'a> {
     // For the bindings: the extension container of the type `extended`, whose extension set
     // is `set`, is next.
     #[doc(hidden)]
-    #[cold]
-    #[inline(never)]
+    #[inline]
     pub fn extension_container(&mut self, extended: &'static str, set: &'static ExtensionSet) {
-        self.note_ies(Of::Extended(extended, set), None);
+        if self.notes.is_some() {
+            self.note_ies(Of::Extended(extended, set), None);
+        }
     }
 
     // For the bindings: the one extension of the CHOICE `extended`, whose extension set is
     // `set`, is next.
     #[doc(hidden)]
-    #[cold]
-    #[inline(never)]
+    #[inline]
     pub fn choice_extension(&mut self, extended: &'static str, set: &'static ExtensionSet) {
-        self.note_ies(Of::Extended(extended, set), Some(1));
+        if self.notes.is_some() {
+            self.note_ies(Of::Extended(extended, set), Some(1));
+        }
     }
 
     /// Creates a reader that also records encoding faults. See [`Fault`].
