@@ -39,7 +39,7 @@ oxirush_aper::__pdu! {
     specification "the ASN.1 of TOY", construction "TOY-PDU-Descriptions", diagnostics "CriticalityDiagnostics",
     release "00024014000003000a0002002a000b00020007000f400104",
     display "ReleaseRequest (procedure 2, initiating message), UE-Core-ID 42, UE-RAN-ID 7",
-    ue UE_Core_ID UE_RAN_ID,
+    ue UE_Core_ID, UE_RAN_ID,
     pair UE_IDs UEIDs uE_ID_pair(ue_core_id, ue_ran_id) uE_Core_ID,
     contained "It does not look into the octets of a transfer."
 }

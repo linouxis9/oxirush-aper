@@ -659,7 +659,7 @@ macro_rules! __pdu {
         specification $specification:literal, construction $construction:literal,
         diagnostics $diagnostics:literal,
         release $release:literal, display $display:literal,
-        ue $first:ident $second:ident,
+        ue $first:ident $(or $source:ident)?, $second:ident,
         pair $pair:ident $choice:ident $both:ident($first_member:ident, $second_member:ident) $alone:ident,
         contained $contained:literal
     ) => {
@@ -1248,6 +1248,9 @@ macro_rules! __pdu {
                 if let Ok(Some(id)) = self.opt_ie::<crate::ie::$first>() {
                     write!(formatter, ", {first} {}", id.0)?;
                 }
+                $(if let Ok(Some(id)) = self.opt_ie::<crate::ie::$source>() {
+                    write!(formatter, ", {} {}", crate::ie::$source::NAME, id.0)?;
+                })?
                 if let Ok(Some(id)) = self.opt_ie::<crate::ie::$second>() {
                     write!(formatter, ", {second} {}", id.0)?;
                 }
