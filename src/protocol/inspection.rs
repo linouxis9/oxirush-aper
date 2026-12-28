@@ -16,7 +16,7 @@ macro_rules! __typed {
             crate::inspect::__decode_typed::<$type>(raw, row)
         }
         #[allow(clippy::needless_lifetimes)]
-        fn encode<'a>(value: &'a $crate::json::Value) -> Result<Vec<u8>, $crate::Error> {
+        fn encode<'a>(value: &'a $crate::json::Value) -> Result<Vec<u8>, $crate::inspect::Error> {
             let row = *ROW.get_or_init(crate::inspect::row::<$type>);
             crate::inspect::__encode_typed(row, value)
         }
@@ -40,10 +40,12 @@ macro_rules! __transfers {
     ($($field:literal $($transfer:path)?;)*) => {
         pub(crate) const TRANSFER_FIELDS: &[&str] = &[$($field,)*];
         #[allow(clippy::match_single_binding)]
-        pub(crate) fn transfer(field: &str) -> Result<$crate::inspect::Typed, $crate::Error> {
+        pub(crate) fn transfer(
+            field: &str,
+        ) -> Result<$crate::inspect::Typed, $crate::inspect::Error> {
             match field {
                 $($($field => Ok($crate::__typed!($transfer)),)?)*
-                _ => Err($crate::Error::new($crate::ErrorKind::Value, format!(
+                _ => Err($crate::inspect::Error::new($crate::inspect::ErrorKind::OctetsOnly, "", format!(
                     "{PROTOCOL} has several types for {field}, or none: it is read and \
                      written as its octets"
                 ))),
@@ -86,7 +88,7 @@ macro_rules! __inspect {
         pub(crate) use $crate::inspect::{Kind, Shape, same_name};
         use $crate::{AsnType, Decode, Encode};
 
-        use crate::Error;
+        use $crate::inspect::Error;
         // The name of the protocol, the first segment of the paths of the IEs of the message of
         // a PDU, and what the ASN.1 says of the messages, the IEs and the types.
         use crate::inspect_registry::{
@@ -117,18 +119,8 @@ macro_rules! __inspect {
                 value: &Value,
                 reading: &mut $crate::json::Reading,
             ) -> Result<Self, $crate::json::Refused> {
-                crate::$bindings::$pdu::from_tree(value).map_err(|error| {
-                    use oxirush_utils::tree::ErrorKind;
-                    let kind = match error.kind() {
-                        $crate::ErrorKind::UnknownMessage | $crate::ErrorKind::UnknownIe => {
-                            ErrorKind::NoSuchMember
-                        }
-                        $crate::ErrorKind::Limit => ErrorKind::Limit,
-                        $crate::ErrorKind::Path => ErrorKind::Path,
-                        _ => ErrorKind::Value,
-                    };
-                    reading.refuse(kind, error.to_string())
-                })
+                crate::$bindings::$pdu::from_tree(value)
+                    .map_err(|error| reading.refuse(error.kind(), error.to_string()))
             }
         }
 
@@ -232,8 +224,9 @@ macro_rules! __inspect {
         ///
         /// # Errors
         ///
-        /// `path` has a name that the type cannot have. The error lists the names that
-        /// it can have.
+        /// - `NoSuchMember`: the type cannot have the name. The error lists the names that
+        ///   it can have.
+        /// - `Path`: the path is malformed, or does not start with the root.
         pub fn select<'a>(
             tree: &'a Value,
             path: &(impl oxirush_utils::tree::AsPath + ?Sized),
@@ -289,24 +282,25 @@ macro_rules! __inspect {
         /// - `null` removes an optional member.
         /// - An alternative of a CHOICE replaces the present one.
         /// - An IE may also be written as octets: `{"octets": "…"}`.
-        ///
-        /// [`insert`] adds an IE that the message does not have.
+        /// - `-` and the index after the last item add the value at the end of a list, as
+        ///   [`insert`] does. An IE is then written as there.
         ///
         /// The value is not checked. `from_tree` reports a wrong one.
         ///
         /// # Errors
         ///
-        /// - `path` selects nothing.
-        /// - The type cannot have the name, or always has the member that `null`
-        ///   removes.
+        /// - `NothingSelected`: `path` selects nothing. [`insert`] adds an IE that the
+        ///   message does not have.
+        /// - `NoSuchMember`: the type cannot have the name.
+        /// - `Refused`: the type always has the member that `null` removes.
         ///
         /// After an error, the tree is unchanged.
         pub fn set(
             tree: &mut Value,
             path: &(impl oxirush_utils::tree::AsPath + ?Sized),
-            value: Value,
+            value: impl Into<Value>,
         ) -> Result<(), Error> {
-            shared::set(&TABLES, tree, path, value)
+            shared::set(&TABLES, tree, path, value.into())
         }
 
         /// Removes the values at `path` from the tree of a PDU: IEs, members or items of
@@ -314,8 +308,8 @@ macro_rules! __inspect {
         ///
         /// # Errors
         ///
-        /// - `path` selects nothing.
-        /// - The type always has the member.
+        /// - `NothingSelected`: `path` selects nothing.
+        /// - `Refused`: the type always has the member.
         pub fn remove(
             tree: &mut Value,
             path: &(impl oxirush_utils::tree::AsPath + ?Sized),
@@ -326,7 +320,7 @@ macro_rules! __inspect {
         /// Adds a value to a list in the tree of a PDU.
         ///
         /// The value goes before each item that `path` selects, or to the end if `path`
-        /// ends with `-`. An IE is written `{"NAME": value}`, with a `"criticality"` if
+        /// ends with `-` or with the index after the last item. An IE is written `{"NAME": value}`, with a `"criticality"` if
         /// it is not that of the specification.
         ///
         /// # Errors
@@ -335,9 +329,9 @@ macro_rules! __inspect {
         pub fn insert(
             tree: &mut Value,
             path: &(impl oxirush_utils::tree::AsPath + ?Sized),
-            value: Value,
+            value: impl Into<Value>,
         ) -> Result<(), Error> {
-            shared::insert(&TABLES, tree, path, value)
+            shared::insert(&TABLES, tree, path, value.into())
         }
 
         // What the tree of a type takes, by row.
@@ -393,11 +387,11 @@ macro_rules! __inspect {
         pub(crate) fn __decode_typed<'a, T>(
             raw: &'a [u8],
             row: usize,
-        ) -> Result<$crate::inspect::Decoded, Error>
+        ) -> Result<$crate::inspect::Decoded, $crate::Error>
         where
             T: Decode<'a> + Encode + AsnType,
         {
-            let read: Result<T, Error> = $crate::decode(raw);
+            let read: Result<T, $crate::Error> = $crate::decode(raw);
             let walked = |read: bool| {
                 let walked =
                     $crate::inspect::schema::tree(crate::inspect_registry::SCHEMA, row, raw);
@@ -441,7 +435,11 @@ macro_rules! __inspect {
         /// The value is outside a constraint of its type.
         pub fn value_tree<T: Encode + AsnType>(value: &T) -> Result<Value, Error> {
             let octets = $crate::encode(value)?;
-            $crate::inspect::schema::tree(crate::inspect_registry::SCHEMA, row::<T>(), &octets)
+            Ok($crate::inspect::schema::tree(
+                crate::inspect_registry::SCHEMA,
+                row::<T>(),
+                &octets,
+            )?)
         }
 
         /// Reads a value from its tree. [`value_tree`] returns such a tree.
@@ -451,10 +449,10 @@ macro_rules! __inspect {
         ///
         /// # Errors
         ///
-        /// The tree is not a value of the type. The error has the path in the tree.
+        /// The tree is not a value of the type. [`Error::at`] is the path in the tree.
         pub fn value_from_tree<T: for<'a> Decode<'a> + AsnType>(tree: &Value) -> Result<T, Error> {
             let octets = __encode_typed(row::<T>(), tree)?;
-            $crate::decode(&octets)
+            Ok($crate::decode(&octets)?)
         }
 
         pub(crate) use $crate::inspect::Form;

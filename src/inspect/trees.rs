@@ -35,14 +35,26 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::Cell;
 
-use oxirush_utils::tree::{self, Edit, Family, Key, Listed, Map, Next, Place, Root, Step, Value};
+use oxirush_utils::tree::{
+    self, Edit, Error, ErrorKind, Family, Key, Listed, Map, Next, Place, Root, Step, Value,
+};
 
 use super::paths::{
-    Owner, code, element, element_of, error, extended, fault, held_id, member, no_position,
-    not_an_id, position, refusal, refuse, segment_id,
+    Owner, again, element, element_of, extended, fault, held_id, member, no_position, not_an_id,
+    position, refusal, refuse, segment_id, told,
 };
 use super::{Kind, Member, Protocol, Sent, Shape, foreign, same_name};
-use crate::{Error, ErrorKind};
+
+/// Why `part` selects no entry of a list whose entries are no IEs.
+fn not_a_position(protocol: &Protocol, part: &str) -> Error {
+    match (protocol.ie_id)(part).is_some() || part.starts_with("@id=") {
+        true => fault(
+            ErrorKind::NotAList,
+            format!("{part:?} selects an IE, and the entries of this list go by position"),
+        ),
+        false => no_position(part),
+    }
+}
 
 /// The member of a tree that holds the IEs of its message.
 const IES: &str = "ies";
@@ -112,12 +124,12 @@ impl At {
 
     /// The place itself, read by the tables of another protocol where the octets carry
     /// a type of it, or why that protocol cannot read it.
-    fn owned(self) -> Result<Self, tree::Error> {
+    fn owned(self) -> Result<Self, Error> {
         let Shape::Foreign(name, protocol) = self.shape else {
             return Ok(self);
         };
         let other =
-            foreign(name, protocol).map_err(|error| refusal(error.kind(), error.reason()))?;
+            foreign(name, protocol).map_err(|error| refusal(ErrorKind::Refused, error.reason()))?;
         Ok(Self {
             shape: other.carried_shape(name),
             owner: Owner::of(other),
@@ -211,7 +223,7 @@ impl Family for Trees<'_> {
         place: &Place<'v, At>,
         part: &str,
         next: &mut Next<'v, At>,
-    ) -> Result<Step<At>, tree::Error> {
+    ) -> Result<Step<At>, Error> {
         let taken = self
             .take(place, part, next)
             .map_err(|reason| self.another_ie(place, part, reason));
@@ -219,15 +231,11 @@ impl Family for Trees<'_> {
         // cannot take it refuses the edit, where a selection takes what the others have.
         match (taken, next.edit()) {
             (Err(reason), Some(edit))
-                if edit != Edit::Open && reason.kind() != tree::ErrorKind::Refused =>
+                if edit != Edit::Open && reason.kind() != ErrorKind::Refused =>
             {
-                let again = refusal(ErrorKind::Path, reason.reason());
-                Err(match reason.code() {
-                    Some(code) => again.with_code(code),
-                    None => again,
-                })
+                Err(again(&reason, ErrorKind::Refused, reason.reason()))
             }
-            (taken, _) => taken.map(|()| Step::Taken),
+            (taken, _) => taken,
         }
     }
 
@@ -368,14 +376,14 @@ impl Trees<'_> {
     /// Why a segment that names another IE than the one whose value the place is selects
     /// nothing there: which IE that one is, then `reason`, why its value has no such
     /// member either.
-    fn another_ie(&self, place: &Place<'_, At>, part: &str, reason: tree::Error) -> tree::Error {
+    fn another_ie(&self, place: &Place<'_, At>, part: &str, reason: Error) -> Error {
         let at = place.shape();
         let protocol = at.owner.or(self.protocol);
         let (Some((this, _)), Some(other)) = (at.ie, (protocol.ie_id)(part)) else {
             return reason;
         };
         // A refusal is of a value that has the member.
-        if reason.kind() == tree::ErrorKind::Refused {
+        if reason.kind() == ErrorKind::Refused {
             return reason;
         }
         let name = |id| protocol.ie_name_of(id).unwrap_or("?");
@@ -388,11 +396,7 @@ impl Trees<'_> {
             name(other),
             reason.reason()
         );
-        let again = tree::Error::new(reason.kind(), "", text);
-        match reason.code() {
-            Some(code) => again.with_code(code),
-            None => again,
-        }
+        again(&reason, reason.kind(), text)
     }
 
     /// Whether the value at `place`, of `shape`, has a member `value`: a bit string whose
@@ -408,12 +412,7 @@ impl Trees<'_> {
 
     // Returns `done`, or a better error if the path has `value` after the name of an IE:
     // that error gives the path without it.
-    fn joined<T>(
-        &self,
-        done: Result<T, tree::Error>,
-        tree: &Value,
-        path: &str,
-    ) -> Result<T, Error> {
+    fn joined<T>(&self, done: Result<T, Error>, tree: &Value, path: &str) -> Result<T, Error> {
         let walked = |path: &str| {
             let again = Trees {
                 opens: None,
@@ -428,9 +427,9 @@ impl Trees<'_> {
             index => index,
         };
         let Some(mut index) = index else {
-            return done.map_err(error);
+            return done.map_err(told);
         };
-        let mut parts = tree::segments(path).map_err(error)?;
+        let mut parts = tree::segments(path)?;
         let written = loop {
             parts.remove(index);
             let written: String = parts
@@ -443,8 +442,7 @@ impl Trees<'_> {
             }
         };
         let reason = format!("a path is the tree's names joined: write `{written}`");
-        let refused = tree::Error::new(tree::ErrorKind::Refused, path, reason);
-        Err(error(refused.with_code(code(ErrorKind::Path))))
+        Err(Error::new(ErrorKind::Path, path, reason))
     }
 
     /// The shape of a value of `shape` as a tree writes it: a transfer as its decoded
@@ -462,7 +460,7 @@ impl Trees<'_> {
         place: &Place<'v, At>,
         part: &str,
         next: &mut Next<'v, At>,
-    ) -> Result<(), tree::Error> {
+    ) -> Result<Step<At>, Error> {
         let at = place.shape().owned()?;
         let protocol = at.owner.or(self.protocol);
         // An identifier that is no number is no path, wherever it is.
@@ -495,19 +493,25 @@ impl Trees<'_> {
                     None => next.absent_once(part, at.of(Shape::Plain)),
                     Some(_) => next.beside(place, CRITICALITY, at.of(Shape::Plain)),
                 }
-                return Ok(());
+                return Ok(Step::Taken);
             }
         }
         match place.value() {
-            Some(Value::Object(entry)) => self.object(place, entry, at, shape, part, next),
-            Some(Value::Array(entries)) => self.list(place, entries, at, shape, part, next),
+            Some(Value::Object(entry)) => {
+                return self.object(place, entry, at, shape, part, next);
+            }
+            Some(Value::Array(entries)) => {
+                return self.list(place, entries, at, shape, part, next);
+            }
             // A value that is not there, by what its type says.
-            Some(Value::Null) | None => match next.edit() {
-                None => self.typed(at, shape, part, next),
-                Some(_) => Ok(()),
-            },
-            Some(value) => self.scalar(place, value, at, shape, part, next),
+            Some(Value::Null) | None => {
+                if next.edit().is_none() {
+                    self.typed(at, shape, part, next)?;
+                }
+            }
+            Some(value) => self.scalar(place, value, at, shape, part, next)?,
         }
+        Ok(Step::Taken)
     }
 
     /// What `part` selects in an object of a tree: a member of the value, an IE of the
@@ -520,7 +524,7 @@ impl Trees<'_> {
         shape: Shape,
         part: &str,
         next: &mut Next<'v, At>,
-    ) -> Result<(), tree::Error> {
+    ) -> Result<Step<At>, Error> {
         let protocol = at.owner.or(self.protocol);
         let (edit, last) = (next.edit(), next.is_last());
         // A value that is its octets: one that did not decode, or that a tree writes as
@@ -530,23 +534,23 @@ impl Trees<'_> {
         {
             if same_name(part, OCTETS) {
                 next.member(OCTETS, &entry[OCTETS], at.of(Shape::Plain));
-                return Ok(());
+                return Ok(Step::Taken);
             }
             if at.names_the_ie(protocol, part) {
                 next.stay(place, At { named: true, ..at });
-                return Ok(());
+                return Ok(Step::Taken);
             }
             // Octets that were opened and are not of the type have nothing more to open.
             if edit == Some(Edit::Open) {
-                return Ok(());
+                return Ok(Step::Taken);
             }
             return Err(refusal(
-                ErrorKind::UndecodableIe,
+                ErrorKind::OctetsOnly,
                 format!("{part:?} cannot be selected: the value is shown as octets"),
             ));
         }
         if let Shape::Ie(_) | Shape::Extension(..) = shape {
-            return self.held_alone(entry, at, shape, part, next);
+            return (self.held_alone(entry, at, shape, part, next)).map(|()| Step::Taken);
         }
         let shape = self.as_written(protocol, shape);
         let members = match shape {
@@ -560,14 +564,14 @@ impl Trees<'_> {
             return match name {
                 Some(name) => {
                     next.member(name, &entry[name], at.of(Shape::Unknown));
-                    Ok(())
+                    Ok(Step::Taken)
                 }
                 None if edit == Some(Edit::Set) && last => {
                     next.absent(part, at.of(Shape::Unknown));
-                    Ok(())
+                    Ok(Step::Taken)
                 }
                 None => Err(fault(
-                    ErrorKind::Path,
+                    ErrorKind::NoSuchMember,
                     format!("{part:?} is not a member of this value"),
                 )),
             };
@@ -577,21 +581,19 @@ impl Trees<'_> {
         // of that name as it is written is that member.
         if own.is_none_or(|(name, ..)| *name != part) && at.names_the_ie(protocol, part) {
             next.stay(place, At { named: true, ..at });
-            return Ok(());
+            return Ok(Step::Taken);
         }
         // The IEs of a container are selected in its place: a segment that names no
         // member of it is one of its IEs.
         if own.is_none()
             && let Some((name, ies, _)) = member(&members, PROTOCOL_IES).copied()
         {
-            return next.through(place, name, at.of(ies), |inside, next| {
-                self.take(inside, part, next)
-            });
+            return Ok(Step::Through(name.into(), at.of(ies)));
         }
         if part == "*" {
             if edit.is_some_and(|edit| edit != Edit::Open) {
                 return Err(refusal(
-                    ErrorKind::Path,
+                    ErrorKind::NotAList,
                     format!("{part:?} selects among the entries of a list, and this is no list"),
                 ));
             }
@@ -600,7 +602,7 @@ impl Trees<'_> {
                 let of = known.map_or(Shape::Unknown, |(_, shape, _)| *shape);
                 next.member(name, value, at.of(of));
             }
-            return Ok(());
+            return Ok(Step::Taken);
         }
         let Some((name, of, optional)) = own.copied() else {
             return Err(protocol.no_member(shape, &members, part));
@@ -621,7 +623,7 @@ impl Trees<'_> {
             // goes into it.
             None => next.absent_once(name, child),
         }
-        Ok(())
+        Ok(Step::Taken)
     }
 
     /// What `part` selects in the entry of an IE that a value holds alone, `{NAME: VALUE}`
@@ -634,7 +636,7 @@ impl Trees<'_> {
         shape: Shape,
         part: &str,
         next: &mut Next<'v, At>,
-    ) -> Result<(), tree::Error> {
+    ) -> Result<(), Error> {
         let protocol = at.owner.or(self.protocol);
         let held = held_in(protocol, entry).map(|(name, _, id)| (name, id));
         if part == "*" {
@@ -659,14 +661,7 @@ impl Trees<'_> {
             return Ok(());
         }
         let Some(id) = held_id(protocol, part)? else {
-            return Err(fault(
-                ErrorKind::UnknownIe,
-                format!(
-                    "{part:?} is not an IE of {}{}",
-                    protocol.name,
-                    protocol.nearest_ie(part)
-                ),
-            ));
+            return Err(protocol.no_ie(part));
         };
         match held {
             Some((name, Some(known))) if known == id => {
@@ -675,7 +670,7 @@ impl Trees<'_> {
             }
             Some((name, _)) => {
                 return Err(fault(
-                    ErrorKind::Path,
+                    ErrorKind::NoSuchMember,
                     format!("{part:?} is not the IE here, which is {name}"),
                 ));
             }
@@ -699,37 +694,23 @@ impl Trees<'_> {
         shape: Shape,
         part: &str,
         next: &mut Next<'v, At>,
-    ) -> Result<(), tree::Error> {
+    ) -> Result<Step<At>, Error> {
         let protocol = at.owner.or(self.protocol);
         let of = element(shape);
-        if part == "-" && next.edit() == Some(Edit::Insert) && next.is_last() {
-            next.end(at.of(of));
-            return Ok(());
+        // The end of the list, which the engine adds an entry at.
+        let end = part == "-" || position(part) == Some(entries.len());
+        if end && next.is_last() && matches!(next.edit(), Some(Edit::Set | Edit::Insert)) {
+            return Ok(Step::Plain);
         }
         if at.names_the_ie(protocol, part) {
             next.stay(place, At { named: true, ..at });
-            return Ok(());
+            return Ok(Step::Taken);
         }
         if !matches!(of, Shape::Ie(_) | Shape::Extension(..)) {
-            if part == "*" {
-                for (position, entry) in entries.iter().enumerate() {
-                    next.entry(position, entry, at.of(of));
-                }
-                return Ok(());
+            if part == "*" || position(part).is_some() {
+                return Ok(Step::Plain);
             }
-            if (protocol.ie_id)(part).is_some() || part.starts_with("@id=") {
-                return Err(fault(
-                    ErrorKind::Path,
-                    format!("{part:?} selects an IE, and the entries of this list go by position"),
-                ));
-            }
-            let Some(position) = position(part) else {
-                return Err(no_position(part));
-            };
-            if let Some(entry) = entries.get(position) {
-                next.entry(position, entry, at.of(of));
-            }
-            return Ok(());
+            return Err(not_a_position(protocol, part));
         }
         // A removal or an insertion is of the entry of an IE; anything else of its value.
         let whole = matches!(next.edit(), Some(Edit::Remove | Edit::Insert)) && next.is_last();
@@ -753,23 +734,16 @@ impl Trees<'_> {
             for (position, entry) in entries.iter().enumerate() {
                 take(position, entry, next);
             }
-            return Ok(());
+            return Ok(Step::Taken);
         }
         if let Some(position) = position(part) {
             if let Some(entry) = entries.get(position) {
                 take(position, entry, next);
             }
-            return Ok(());
+            return Ok(Step::Taken);
         }
         let Some(id) = segment_id(protocol, part, true)? else {
-            return Err(fault(
-                ErrorKind::UnknownIe,
-                format!(
-                    "{part:?} is not an IE of {}{}",
-                    protocol.name,
-                    protocol.nearest_ie(part)
-                ),
-            ));
+            return Err(protocol.no_ie(part));
         };
         let mut found = false;
         for (position, entry) in entries.iter().enumerate() {
@@ -785,7 +759,7 @@ impl Trees<'_> {
                 Some(Edit::Set) if next.is_last() => {
                     let root = self.protocol.root;
                     return Err(refusal(
-                        ErrorKind::Path,
+                        ErrorKind::NothingSelected,
                         format!(
                             "the message has no {part}: to add it, insert {{\"{part}\": …}} at \
                              /{root}/-"
@@ -795,7 +769,7 @@ impl Trees<'_> {
                 Some(_) => {}
             }
         }
-        Ok(())
+        Ok(Step::Taken)
     }
 
     /// Whether the IE `id` is one of the object set of a list of IEs of `shape`, where the
@@ -806,7 +780,7 @@ impl Trees<'_> {
         shape: Shape,
         id: u16,
         part: &str,
-    ) -> Result<(), tree::Error> {
+    ) -> Result<(), Error> {
         let Shape::Ies(Some(message)) = shape else {
             return Ok(());
         };
@@ -815,7 +789,7 @@ impl Trees<'_> {
         }
         if message.ies.is_empty() {
             return Err(fault(
-                ErrorKind::Path,
+                ErrorKind::NoSuchMember,
                 format!(
                     "a message {} has no IEs: its tree has its octets",
                     message.name
@@ -826,7 +800,7 @@ impl Trees<'_> {
             .map(|(id, ..)| protocol.ie_name_of(*id).unwrap_or("?"))
             .collect();
         Err(fault(
-            ErrorKind::Path,
+            ErrorKind::NoSuchMember,
             format!(
                 "{part:?} is not an IE of {}, which has {}",
                 message.name,
@@ -843,7 +817,7 @@ impl Trees<'_> {
         shape: Shape,
         part: &str,
         next: &mut Next<'_, At>,
-    ) -> Result<(), tree::Error> {
+    ) -> Result<(), Error> {
         let protocol = at.owner.or(self.protocol);
         let of = element(shape);
         // An IE at a position, which the name after it says.
@@ -876,14 +850,7 @@ impl Trees<'_> {
                     // meets none whose identifier a place gives.
                     next.absent_once(part, at.value(protocol, Some(id), extended(shape)));
                 } else {
-                    return Err(fault(
-                        ErrorKind::UnknownIe,
-                        format!(
-                            "{part:?} is not an IE of {}{}",
-                            protocol.name,
-                            protocol.nearest_ie(part)
-                        ),
-                    ));
+                    return Err(protocol.no_ie(part));
                 }
             }
             Shape::List(_) | Shape::Ies(_) | Shape::Extensions(_)
@@ -914,23 +881,9 @@ impl Trees<'_> {
                         _ => next.absent_once(part, at.of(of)),
                     }
                 } else if ies {
-                    return Err(fault(
-                        ErrorKind::UnknownIe,
-                        format!(
-                            "{part:?} is not an IE of {}{}",
-                            protocol.name,
-                            protocol.nearest_ie(part)
-                        ),
-                    ));
-                } else if (protocol.ie_id)(part).is_some() || part.starts_with("@id=") {
-                    return Err(fault(
-                        ErrorKind::Path,
-                        format!(
-                            "{part:?} selects an IE, and the entries of this list go by position"
-                        ),
-                    ));
+                    return Err(protocol.no_ie(part));
                 } else {
-                    return Err(no_position(part));
+                    return Err(not_a_position(protocol, part));
                 }
             }
             shape => {
@@ -972,7 +925,7 @@ impl Trees<'_> {
         shape: Shape,
         part: &str,
         next: &mut Next<'v, At>,
-    ) -> Result<(), tree::Error> {
+    ) -> Result<(), Error> {
         let protocol = at.owner.or(self.protocol);
         if at.names_the_ie(protocol, part) {
             next.stay(place, At { named: true, ..at });
@@ -991,7 +944,7 @@ impl Trees<'_> {
                             Ok(())
                         }
                         _ => Err(refusal(
-                            ErrorKind::Path,
+                            ErrorKind::OctetsOnly,
                             format!("the octets are not shown as a {name}: open decodes them"),
                         )),
                     },
@@ -1009,7 +962,7 @@ impl Trees<'_> {
                 }
             }
             _ => Err(fault(
-                ErrorKind::Path,
+                ErrorKind::Scalar,
                 format!("this value has no members, found {part:?}"),
             )),
         }
@@ -1029,7 +982,7 @@ pub fn select<'v, P: tree::AsPath + ?Sized>(
     tree: &'v Value,
     path: &P,
 ) -> Result<Vec<&'v Value>, Error> {
-    let path = path.as_path().map_err(error)?;
+    let path = path.as_path()?;
     let trees = Trees::new(protocol);
     let selected = tree::select_in(&trees, tree, &*path);
     trees.joined(selected, tree, path.as_str())
@@ -1054,22 +1007,20 @@ pub fn check_path(protocol: &'static Protocol, message: &str, path: &str) -> Res
     }
     // The first segment after which nothing is selected: a value before it has no
     // members.
-    let parts = tree::segments(path).map_err(error)?;
+    let parts = tree::segments(path)?;
     for end in 1..=parts.len() {
         let prefix: String = parts[..end]
             .iter()
             .map(|part| format!("/{}", tree::escape(part)))
             .collect();
-        let selected = tree::places_in(&trees, &Value::Null, &prefix).map_err(error)?;
+        let selected = tree::places_in(&trees, &Value::Null, &prefix)?;
         if selected.is_empty() {
-            return Err(Error::new(
-                ErrorKind::Path,
-                format!(
-                    "{path} selects nothing in a message {}: a value before {:?} has no members",
-                    message.name,
-                    parts[end - 1]
-                ),
-            ));
+            let reason = format!(
+                "nothing is selected in a message {}: a value before {:?} has no members",
+                message.name,
+                parts[end - 1]
+            );
+            return Err(Error::new(ErrorKind::Scalar, path, reason));
         }
     }
     Ok(())
@@ -1140,7 +1091,7 @@ pub fn set<P: tree::AsPath + ?Sized>(
     path: &P,
     value: Value,
 ) -> Result<(), Error> {
-    let path = path.as_path().map_err(error)?;
+    let path = path.as_path()?;
     let trees = Trees::new(protocol);
     let done = tree::set_in(&trees, tree, &*path, value);
     trees.joined(done, tree, path.as_str())
@@ -1157,7 +1108,7 @@ pub fn remove<P: tree::AsPath + ?Sized>(
     tree: &mut Value,
     path: &P,
 ) -> Result<(), Error> {
-    let path = path.as_path().map_err(error)?;
+    let path = path.as_path()?;
     let trees = Trees::new(protocol);
     let done = tree::remove_in(&trees, tree, &*path);
     trees.joined(done, tree, path.as_str())
@@ -1175,7 +1126,7 @@ pub fn insert<P: tree::AsPath + ?Sized>(
     path: &P,
     value: Value,
 ) -> Result<(), Error> {
-    let path = path.as_path().map_err(error)?;
+    let path = path.as_path()?;
     let trees = Trees::new(protocol);
     let done = tree::insert_in(&trees, tree, &*path, value);
     trees.joined(done, tree, path.as_str())
@@ -1191,7 +1142,7 @@ pub fn open<P: tree::AsPath + ?Sized>(
     tree: &mut Value,
     path: &P,
 ) -> Result<(), Error> {
-    let path = path.as_path().map_err(error)?;
+    let path = path.as_path()?;
     let opened = |raw: Value, name: &str, shape: Shape| {
         let opened = protocol.opened(raw.clone(), name);
         protocol.by_name(opened, shape).unwrap_or(raw)

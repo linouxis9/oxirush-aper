@@ -25,13 +25,13 @@ use alloc::format;
 use alloc::string::ToString;
 use alloc::vec::Vec;
 
-use oxirush_utils::tree::{Map, Reading, Refused, Value};
+use oxirush_utils::tree::{Error, ErrorKind, Map, Reading, Refused, Value};
 
-use super::paths::{extended, member_name, member_shape, of_a_transfer, written_ie};
+use super::paths::{extended, member_name, member_shape, of_a_transfer, remade, written_ie};
 use super::schema::{self, Field, Walk};
 use super::{Message, Protocol, Sent, Shape, Typed, foreign, octets_of, same_name};
 use crate::json::{self, hex};
-use crate::{Criticality, Decode, Direction, Encode, Error, ErrorKind, Presence, Reader, Writer};
+use crate::{Criticality, Decode, Direction, Encode, Presence, Reader, Writer};
 
 /// How deep in a view an IE or a transfer is still decoded.
 const NESTING: usize = 64;
@@ -51,6 +51,7 @@ fn unhex(value: &Value) -> Result<Vec<u8>, Error> {
         };
         Error::new(
             ErrorKind::Value,
+            "",
             format!("octets are written in hexadecimal, two digits for each, and not as {written}"),
         )
     })
@@ -58,12 +59,7 @@ fn unhex(value: &Value) -> Result<Vec<u8>, Error> {
 
 /// The value that the octets `raw` contain, beside them, or why they did not decode.
 fn contained(raw: Value, typed: Result<Typed, Error>) -> Value {
-    // Octets in another form than the one of X.691 are refused, as by the tree.
-    let decoded = typed.and_then(|typed| (typed.decode)(&unhex(&raw)?));
-    let decoded = decoded.and_then(|(decoded, exact, refused)| match refused {
-        Some(refused) => Err(refused),
-        None => Ok((decoded, exact)),
-    });
+    let decoded = typed.and_then(|typed| exactly(typed, &raw));
     let mut transfer = Map::new();
     transfer.insert("_raw_transfer", raw);
     match decoded {
@@ -80,10 +76,20 @@ fn contained(raw: Value, typed: Result<Typed, Error>) -> Value {
     Value::Object(transfer)
 }
 
+/// The value that the octets `raw` are of the type `typed`, and whether the value writes
+/// them back. Octets in another form than the one of X.691 are refused, as by the tree.
+fn exactly(typed: Typed, raw: &Value) -> Result<(Value, bool), Error> {
+    match (typed.decode)(&unhex(raw)?)? {
+        (_, _, Some(refused)) => Err(refused.into()),
+        (decoded, exact, None) => Ok((decoded, exact)),
+    }
+}
+
 /// Why what is deeper than the inspection goes keeps its octets.
 fn too_deep<T>() -> Result<T, Error> {
     Err(Error::new(
         ErrorKind::Value,
+        "",
         format!("inspection nesting exceeds {NESTING}"),
     ))
 }
@@ -92,6 +98,7 @@ fn too_deep<T>() -> Result<T, Error> {
 fn no_direction() -> Error {
     Error::new(
         ErrorKind::Value,
+        "",
         "the direction of a view is InitiatingMessage, SuccessfulOutcome or UnsuccessfulOutcome",
     )
 }
@@ -109,7 +116,13 @@ impl Protocol {
             };
         }
         let typed = (self.carried_typed)(name);
-        let carries_none = || Error::new(ErrorKind::Path, format!("octets carry no {name}"));
+        let carries_none = || {
+            Error::new(
+                ErrorKind::NoSuchMember,
+                "",
+                format!("octets carry no {name}"),
+            )
+        };
         let mut transfer = contained(raw, typed.ok_or_else(carries_none));
         self.expand(&mut transfer, 0, self.carried_shape(name));
         transfer
@@ -137,6 +150,7 @@ impl Protocol {
             }
             _ => Err(Error::new(
                 ErrorKind::Value,
+                "",
                 format!(
                     "IE {id} is written as its octets, or as {{NAME: VALUE}} for a type that they \
                  carry: {}",
@@ -191,16 +205,8 @@ impl Protocol {
                 let raw = core::mem::take(raw);
                 let decoded = match deep {
                     true => too_deep(),
-                    false => {
-                        unhex(&raw).and_then(|bytes| (self.ie_type(id, shape)?.decode)(&bytes))
-                    }
+                    false => (self.ie_type(id, shape)).and_then(|typed| exactly(typed, &raw)),
                 };
-                // A value in another form than the one of X.691 is refused, as the tree
-                // refuses it: the IE is its octets, with why.
-                let decoded = decoded.and_then(|(decoded, exact, refused)| match refused {
-                    Some(refused) => Err(refused),
-                    None => Ok((decoded, exact)),
-                });
                 match decoded {
                     Ok((decoded, exact)) => {
                         if !exact {
@@ -255,6 +261,7 @@ impl Protocol {
         if depth > 4 * NESTING {
             return Err(Error::new(
                 ErrorKind::Value,
+                "",
                 format!("inspection nesting exceeds {}", 4 * NESTING),
             ));
         }
@@ -302,6 +309,7 @@ impl Protocol {
                         } else {
                             return Err(Error::new(
                                 ErrorKind::Value,
+                                "",
                                 format!(
                                     "{key} is written as its decoded value, or as its octets alone"
                                 ),
@@ -343,7 +351,15 @@ impl Protocol {
             // What writes the message shows the start of what is not octets.
             if self.keys.contains(&id) {
                 let name = self.ie_name_of(id).unwrap_or_default();
-                unhex(&raw).map_err(|error| error.reworded(|why| format!("{name}: {why}")))?;
+                let named = |error: Error| {
+                    remade(
+                        &error,
+                        error.kind(),
+                        "",
+                        format!("{name}: {}", error.reason()),
+                    )
+                };
+                unhex(&raw).map_err(named)?;
             }
             return Ok(raw);
         }
@@ -360,7 +376,14 @@ impl Protocol {
         }
         let octets = "write its value as its octets, {\"octets\": \"…\"}";
         let typed = self.ie_type(id, shape);
-        let typed = typed.map_err(|error| error.reworded(|what| format!("{what}: {octets}")))?;
+        let typed = typed.map_err(|error| {
+            remade(
+                &error,
+                error.kind(),
+                "",
+                format!("{}: {octets}", error.reason()),
+            )
+        })?;
         let value = object.get(field).unwrap_or(&Value::Null);
         Ok(Value::String(hex(&(typed.encode)(value)?).into()))
     }
@@ -522,7 +545,7 @@ fn message_octets(
 pub fn tree_parts(protocol: &'static Protocol, tree: &Value) -> Result<Parts, Error> {
     const FORM: &str = "a tree is {\"message\": NAME, \"ies\": [{NAME: VALUE}, …]}, or \
                         \"octets\" instead of \"ies\"";
-    let form = || Error::new(ErrorKind::Value, FORM);
+    let form = || Error::new(ErrorKind::Value, "", FORM);
     let written = tree.as_object().ok_or_else(form)?;
     const MEMBERS: [&str; 6] = [
         "message",
@@ -538,10 +561,8 @@ pub fn tree_parts(protocol: &'static Protocol, tree: &Value) -> Result<Parts, Er
         let exact = MEMBERS.iter().position(|known| *known == key);
         let found = exact.or_else(|| MEMBERS.iter().position(|known| same_name(known, key)));
         let Some(at) = found else {
-            return Err(Error::new(
-                ErrorKind::Value,
-                format!("{key:?} is no member of a tree: {FORM}"),
-            ));
+            let reason = format!("{key:?} is no member of a tree: {FORM}");
+            return Err(Error::new(ErrorKind::NoSuchMember, "", reason).with_member(key));
         };
         twice |= members[at].replace(value).is_some();
     }
@@ -550,6 +571,7 @@ pub fn tree_parts(protocol: &'static Protocol, tree: &Value) -> Result<Parts, Er
         if let (Some(first), Some(second)) = (spellings.next(), spellings.next()) {
             return Err(Error::new(
                 ErrorKind::Value,
+                "",
                 format!(
                     "the member {known:?} of a tree is written twice, as {first:?} and as {second:?}"
                 ),
@@ -561,16 +583,11 @@ pub fn tree_parts(protocol: &'static Protocol, tree: &Value) -> Result<Parts, Er
         Some(name) => {
             let name = name.as_str().ok_or_else(form)?;
             let message = protocol.message_named(name);
-            let message = message.ok_or_else(|| {
-                let nearest = protocol.nearest_message(name);
-                Error::new(
-                    ErrorKind::UnknownMessage,
-                    format!("{name:?} is not a message of {}{nearest}", protocol.name),
-                )
-            })?;
+            let message = message.ok_or_else(|| protocol.no_message(name))?;
             if code.or(direction).is_some() {
                 return Err(Error::new(
                     ErrorKind::Value,
+                    "",
                     format!(
                         "{name} is named by its message alone: its procedure_code and its \
                      direction are those of its name"
@@ -588,13 +605,18 @@ pub fn tree_parts(protocol: &'static Protocol, tree: &Value) -> Result<Parts, Er
             let code = code.and_then(|code| u8::try_from(code).ok());
             let direction = direction.and_then(Value::as_str);
             let (Some(code), Some(direction)) = (code, direction) else {
-                return Err(Error::new(ErrorKind::Value, format!("{FORM}; {UNKNOWN}")));
+                return Err(Error::new(
+                    ErrorKind::Value,
+                    "",
+                    format!("{FORM}; {UNKNOWN}"),
+                ));
             };
             let direction = direction_of(direction)?;
             if let Some((set, ..)) = protocol.message(direction, code) {
                 let name = set.name;
                 return Err(Error::new(
                     ErrorKind::Value,
+                    "",
                     format!(
                         "the {direction} of procedure {code} is {name}: it is written as \
                      {{\"message\": \"{name}\"}}"
@@ -611,6 +633,7 @@ pub fn tree_parts(protocol: &'static Protocol, tree: &Value) -> Result<Parts, Er
         (None, None) => {
             return Err(Error::new(
                 ErrorKind::Value,
+                "",
                 format!(
                     "write the \"criticality\" of the {direction} of procedure {code}: the \
                      specification has none for it"
@@ -678,6 +701,7 @@ pub fn tree_of_jer(protocol: &'static Protocol, view: &Value) -> Result<Value, E
         .ok_or_else(|| {
             Error::new(
                 ErrorKind::Value,
+                "",
                 "the procedure_code of a view is a number from 0 to 255",
             )
         })?;
@@ -735,7 +759,7 @@ pub(super) fn field_tree(
     field: &Field,
     within: Within,
     reader: &mut Reader<'_>,
-) -> Result<Value, Error> {
+) -> Result<Value, crate::Error> {
     let named = Named {
         protocol,
         rows: protocol.containers,
@@ -804,8 +828,7 @@ impl Named<'_> {
         let row = (typed.row)();
         let exact = (reader.faults().is_empty() && !reader.later())
             || schema::tree(types, row, octets)
-                .and_then(|tree| schema::write(types, row, &tree))
-                .is_ok_and(|written| written == octets);
+                .is_ok_and(|tree| schema::write(types, row, &tree).is_ok_and(|to| to == octets));
         // As the typed decoder and the typed encoder have it.
         debug_assert_eq!(
             (typed.decode)(octets).is_ok_and(|(_, exact, _)| exact),
@@ -823,7 +846,7 @@ impl Named<'_> {
         depth: usize,
         sent: Option<Sent>,
         within: Within,
-    ) -> Result<Value, Error> {
+    ) -> Result<Value, crate::Error> {
         let types = self.protocol.schema;
         let ty = &types[row];
         match &ty.kind {
@@ -899,7 +922,7 @@ impl Named<'_> {
         reader: &mut Reader<'_>,
         depth: usize,
         sent: Option<Sent>,
-    ) -> Result<Value, Error> {
+    ) -> Result<Value, crate::Error> {
         let rows = &self.rows;
         let within = match field {
             Field::Named(row) if Some(usize::from(*row)) == rows.ies => {
@@ -938,7 +961,7 @@ impl Named<'_> {
         reader: &mut Reader<'_>,
         depth: usize,
         within: Within,
-    ) -> Result<Value, Error> {
+    ) -> Result<Value, crate::Error> {
         let rows = &self.rows;
         match *field {
             Field::Named(row)
@@ -993,7 +1016,7 @@ impl Named<'_> {
         reader: &mut Reader<'_>,
         depth: usize,
         within: Within,
-    ) -> Result<Value, Error> {
+    ) -> Result<Value, crate::Error> {
         let types = self.protocol.schema;
         let schema::Kind::Sequence {
             members,
@@ -1001,29 +1024,20 @@ impl Named<'_> {
             ..
         } = &types[row].kind
         else {
-            return Err(Error::new(ErrorKind::Value, "a field of IEs is a SEQUENCE"));
+            return Err(crate::Error::decode("a field of IEs is a SEQUENCE"));
         };
         if *extensible && reader.bit()? {
-            return Err(Error::new(
-                ErrorKind::Value,
-                "a field of IEs has no additions",
-            ));
+            return Err(crate::Error::decode("a field of IEs has no additions"));
         }
         // The identifier and the criticality of each protocol of the family are of the
         // same types.
         let [_, _, value] = members else {
-            return Err(Error::new(
-                ErrorKind::Value,
-                "a field of IEs has three members",
-            ));
+            return Err(crate::Error::decode("a field of IEs has three members"));
         };
         let id = reader.unsigned(0, IDS, false)? as u16;
         let criticality = Criticality::decode(reader)?;
         let Field::Open = value.ty else {
-            return Err(Error::new(
-                ErrorKind::Value,
-                "the value of an IE is an open type",
-            ));
+            return Err(crate::Error::decode("the value of an IE is an open type"));
         };
         let octets = reader.open_type()?;
         let protocol = self.protocol;

@@ -29,8 +29,8 @@ use oxirush_utils::tree;
 use oxirush_utils::tree::Value;
 
 use super::generated::{MARK, tree_of_ie};
-use crate::Error;
 use crate::inspect::Protocol;
+use oxirush_utils::tree::Error;
 
 // Returns whether `text` has four octets of a key, in hexadecimal or as numbers.
 fn shows_a_key(text: &str) -> bool {

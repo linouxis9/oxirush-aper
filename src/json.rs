@@ -29,34 +29,15 @@ use alloc::vec::Vec;
 
 use oxirush_utils::tree::{self as utils, ErrorKind as Fault};
 pub use oxirush_utils::tree::{
-    Map, Members, Read, Reading, Refused, Tree, Value, alternative, hex, octets, same_name, signed,
-    text, unhex, unsigned,
+    Map, Members, Read, Reading, Refused, Tree, Value, alternative, from_value, hex, octets,
+    same_name, signed, text, unhex, unsigned,
 };
 
 use core::net::{IpAddr, Ipv4Addr};
 use oxirush_utils::identity::Plmn;
 
 use crate::reader::Alphabet;
-use crate::{BitString, Bits, Error, ErrorKind, ObjectIdentifier, Octets};
-
-/// Reads a value from its tree.
-///
-/// # Errors
-///
-/// - `NoSuchMember`: the type has no member with this name.
-/// - `Value`: the tree does not have the form of the type.
-pub fn from_value<T: Tree>(value: &Value) -> Result<T, Error> {
-    utils::from_value(value).map_err(refused)
-}
-
-/// Converts an error of the tree into an error of this crate.
-pub fn refused(error: utils::Error) -> Error {
-    let kind = match error.kind() {
-        Fault::NoSuchMember => ErrorKind::Path,
-        _ => ErrorKind::Value,
-    };
-    Error::new(kind, error.to_string())
-}
+use crate::{BitString, Bits, ObjectIdentifier, Octets};
 
 /// Returns the tree of a BIT STRING of up to 64 bits.
 pub fn bits(value: Bits, lower: usize, upper: usize) -> Value {

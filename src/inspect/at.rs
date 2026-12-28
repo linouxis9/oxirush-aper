@@ -22,15 +22,16 @@
 //! transfer or of an extension container.
 
 use alloc::format;
-use alloc::string::{String, ToString};
+use alloc::string::String;
 use alloc::vec::Vec;
 
-use oxirush_utils::tree::{self, Takes, Value, same_name};
+use oxirush_utils::tree::{self, Error, ErrorKind, Takes, Value, same_name};
 
+use super::paths::{no_position, remade, told};
 use super::schema::{Field, Kind};
 use super::views::Within;
 use super::{Protocol, Sent};
-use crate::{Criticality, Error, ErrorKind, Presence, Reader};
+use crate::{Criticality, Presence, Reader};
 
 /// The identifier, the criticality and the presence of each IE of an object set.
 pub type Ies = &'static [(u16, Criticality, Presence)];
@@ -70,20 +71,24 @@ impl Protocol {
 ///
 /// `path` does not start at an IE, or has a name that the type cannot have.
 pub fn at(protocol: &'static Protocol, rows: &[&'static Takes], path: &str) -> Result<At, Error> {
-    let refused = |why: String| Error::new(ErrorKind::Path, why);
-    let segments = tree::segments(path).map_err(|error| refused(format!("{error}")))?;
-    let root = protocol.root;
+    let segments = tree::segments(path)?;
     let [first, ie, rest @ ..] = &segments[..] else {
-        return Err(refused(format!("{path} is no path of an IE: /{root}/NAME")));
+        return Err(no_ie_path(protocol, path));
     };
-    if !same_name(first, root) {
-        return Err(refused(format!("{path} is no path of an IE: /{root}/NAME")));
+    if !same_name(first, protocol.root) {
+        return Err(no_ie_path(protocol, path));
     }
-    let mut place = ie_place(protocol, ie, None, Within::Ie)?;
+    let of_path = |error: Error| remade(&error, error.kind(), path, error.reason());
+    let mut place = ie_place(protocol, ie, None, Within::Ie).map_err(of_path)?;
     for segment in rest {
-        place = next(protocol, place, segment).map_err(|why| refused(format!("{path}: {why}")))?;
+        place = next(protocol, place, segment).map_err(of_path)?;
     }
     Ok(described(protocol, rows, place))
+}
+
+fn no_ie_path(protocol: &Protocol, path: &str) -> Error {
+    let reason = format!("expected the path of an IE, /{}/NAME", protocol.root);
+    Error::new(ErrorKind::Path, path, reason)
 }
 
 /// Returns the tree of `octets`, the encoding of the value at `at`.
@@ -92,7 +97,10 @@ pub fn at(protocol: &'static Protocol, rows: &[&'static Takes], path: &str) -> R
 ///
 /// `octets` are not a value of the type.
 pub fn tree_at(protocol: &'static Protocol, at: &At, octets: &[u8]) -> Result<Value, Error> {
-    super::views::field_tree(protocol, &at.field, at.within, &mut Reader::new(octets))
+    let reader = &mut Reader::new(octets);
+    Ok(super::views::field_tree(
+        protocol, &at.field, at.within, reader,
+    )?)
 }
 
 /// A place of a path: the field of its value, what holds it, and the IE whose value it
@@ -113,9 +121,7 @@ fn ie_place(
     set: Option<Ies>,
     within: Within,
 ) -> Result<Place, Error> {
-    let refused = |why: String| Error::new(ErrorKind::Path, why);
-    let id = (protocol.ie_id)(name)
-        .ok_or_else(|| refused(format!("{name:?} is no IE of {}", protocol.name)))?;
+    let id = (protocol.ie_id)(name).ok_or_else(|| told(protocol.no_ie(name)))?;
     if let Some(set) = set
         && !set.iter().any(|(known, ..)| *known == id)
     {
@@ -123,10 +129,13 @@ fn ie_place(
             .iter()
             .filter_map(|(id, ..)| protocol.ie_name_of(*id))
             .collect();
-        return Err(refused(format!(
-            "{name} is no IE that it holds, which are {}",
-            listed(&names)
-        )));
+        return Err(no_member(
+            name,
+            format!(
+                "{name} is no IE that it holds, which are {}",
+                listed(&names)
+            ),
+        ));
     }
     let extended = match within {
         Within::Extensions(extended) => (protocol.extension_typed)(id, extended),
@@ -146,15 +155,22 @@ fn ie_place(
     })
 }
 
+fn no_member(name: &str, reason: String) -> Error {
+    Error::new(ErrorKind::NoSuchMember, "", reason).with_member(name)
+}
+
 /// The place after `segment`, at `place`.
-fn next(protocol: &'static Protocol, place: Place, segment: &str) -> Result<Place, String> {
+fn next(protocol: &'static Protocol, place: Place, segment: &str) -> Result<Place, Error> {
     let containers = protocol.containers;
     let row = |field: &Field| match *field {
         Field::Named(row) => Some(usize::from(row)),
         _ => None,
     };
     let position = segment == "*" || segment.parse::<usize>().is_ok();
-    let error = |error: Error| error.to_string();
+    let without_members = |name: &str| {
+        let reason = format!("{segment}: a value of {name} has no members");
+        Error::new(ErrorKind::Scalar, "", reason)
+    };
     match row(&place.field) {
         // The IEs of a container, after the position of one of them or by name.
         Some(at) if Some(at) == containers.ies || Some(at) == containers.extensions => {
@@ -166,12 +182,10 @@ fn next(protocol: &'static Protocol, place: Place, segment: &str) -> Result<Plac
                 Within::Extensions(extended) => protocol.extension_set(extended),
                 Within::Ie => None,
             };
-            ie_place(protocol, segment, set, place.within).map_err(error)
+            ie_place(protocol, segment, set, place.within)
         }
         // An IE that a value holds alone, by its name.
-        Some(at) if Some(at) == containers.field => {
-            ie_place(protocol, segment, None, Within::Ie).map_err(error)
-        }
+        Some(at) if Some(at) == containers.field => ie_place(protocol, segment, None, Within::Ie),
         Some(at) => {
             let ty = &protocol.schema[at];
             match &ty.kind {
@@ -188,13 +202,12 @@ fn next(protocol: &'static Protocol, place: Place, segment: &str) -> Result<Plac
                             segment,
                             Some(sent.ies),
                             Within::Ies(Some(sent)),
-                        )
-                        .map_err(error);
+                        );
                     }
-                    Err(format!(
-                        "{segment} is no member of {}, which has {}",
-                        ty.name,
-                        listed(names)
+                    let names = listed(names);
+                    Err(no_member(
+                        segment,
+                        format!("{segment} is no member of {}, which has {names}", ty.name),
                     ))
                 }
                 Kind::Choice {
@@ -205,10 +218,13 @@ fn next(protocol: &'static Protocol, place: Place, segment: &str) -> Result<Plac
                     let found = (names.iter().zip(*alternatives))
                         .find(|(name, _)| same_name(name, segment));
                     let (_, field) = found.ok_or_else(|| {
-                        format!(
-                            "{segment} is no alternative of {}, which has {}",
-                            ty.name,
-                            listed(names)
+                        let names = listed(names);
+                        no_member(
+                            segment,
+                            format!(
+                                "{segment} is no alternative of {}, which has {names}",
+                                ty.name
+                            ),
                         )
                     })?;
                     Ok(Place {
@@ -227,7 +243,7 @@ fn next(protocol: &'static Protocol, place: Place, segment: &str) -> Result<Plac
                     },
                     segment,
                 ),
-                _ => Err(format!("{segment}: a value of {} has no members", ty.name)),
+                _ => Err(without_members(ty.name)),
             }
         }
         None => match place.field {
@@ -236,13 +252,8 @@ fn next(protocol: &'static Protocol, place: Place, segment: &str) -> Result<Plac
                 within: Within::Ie,
                 ie: None,
             }),
-            Field::List(..) => Err(format!(
-                "{segment} is no position of an entry of a list: 0, 1, … or *"
-            )),
-            _ => Err(format!(
-                "{segment}: a value of {} has no members",
-                named(&place.field)
-            )),
+            Field::List(..) => Err(told(no_position(segment))),
+            _ => Err(without_members(named(&place.field))),
         },
     }
 }

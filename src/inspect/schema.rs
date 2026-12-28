@@ -443,7 +443,7 @@ pub(crate) fn read_field(
 /// # Errors
 ///
 /// A tree that is not a value of the type, and a value that does not encode.
-pub fn write(types: &'static [Type], ty: usize, value: &Value) -> Result<Vec<u8>, Error> {
+pub fn write(types: &'static [Type], ty: usize, value: &Value) -> Result<Vec<u8>, utils::Error> {
     let name = types[ty].name;
     let mut octets = Vec::new();
     let mut failed = None;
@@ -470,9 +470,9 @@ pub fn write(types: &'static [Type], ty: usize, value: &Value) -> Result<Vec<u8>
         true => written(true),
         false => read,
     };
-    read.map_err(json::refused)?;
+    read?;
     if let Some(error) = failed {
-        return Err(error.encoding(name).outside_its_type(name));
+        return Err(error.encoding(name).outside_its_type(name).into());
     }
     if octets.is_empty() {
         octets.push(0);

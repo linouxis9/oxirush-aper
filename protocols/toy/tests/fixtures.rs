@@ -381,9 +381,11 @@ fn select_at_and_set_at_read_and_write_what_the_tree_of_the_pdu_does() {
             let mut edited = tree.clone();
             let by_tree = inspect::set(&mut edited, &text, value.clone())
                 .and_then(|()| TOYPDU::from_tree(&edited))
-                .and_then(|pdu| pdu.encode());
+                .and_then(|pdu| Ok(pdu.encode()?));
             let mut by_path = pdu.clone();
-            let by_set_at = by_path.set_at(&path, value).and_then(|()| by_path.encode());
+            let by_set_at = by_path
+                .set_at(&path, value)
+                .and_then(|()| Ok(by_path.encode()?));
             assert_eq!(by_set_at.is_ok(), by_tree.is_ok(), "{name} {text}");
             if let (Ok(by_set_at), Ok(by_tree)) = (by_set_at, by_tree) {
                 assert_eq!(by_set_at, by_tree, "{name} {text}");

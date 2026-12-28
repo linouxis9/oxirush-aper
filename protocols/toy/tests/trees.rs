@@ -21,7 +21,7 @@
 #![cfg(feature = "inspect")]
 
 use oxirush_toy::inspect::{check_path, enumerated_at, insert, remove, select, set};
-use oxirush_toy::{ErrorKind, Toy, tree};
+use oxirush_toy::{Toy, tree, tree::ErrorKind};
 
 #[test]
 fn an_enumerated_value_has_the_names_of_its_type_wherever_a_path_finds_it() {
@@ -59,7 +59,8 @@ fn the_name_of_an_ie_selects_its_value() {
     // A name that the value cannot have is refused with its members, with a tree and
     // without one.
     let refused = select(&tree, &path("misspelled")).unwrap_err();
-    assert_eq!(refused.kind(), ErrorKind::Path);
+    assert_eq!(refused.kind(), ErrorKind::NoSuchMember);
+    assert_eq!(refused.member(), Some("misspelled"));
     let text = refused.to_string();
     assert!(
         text.contains("is not a member of Cause, which has radioNetwork"),
@@ -77,7 +78,7 @@ fn the_name_of_an_ie_selects_its_value() {
     let before = tree.clone();
     assert_eq!(set(&mut tree, &path("misspelled"), tree!(1)), Err(refused));
     let kept = remove(&mut tree, &path("nas")).unwrap_err();
-    assert_eq!(kept.kind(), ErrorKind::Value);
+    assert_eq!(kept.kind(), ErrorKind::Refused);
     assert!(
         kept.to_string()
             .contains("cannot be removed: set another alternative"),
@@ -89,6 +90,26 @@ fn the_name_of_an_ie_selects_its_value() {
     assert_eq!(tree["ies"], tree!([]));
     insert(&mut tree, "/toy/-", entry.clone()).unwrap();
     assert_eq!(tree["ies"], tree!([&entry]));
+}
+
+#[test]
+fn the_end_of_a_list_takes_an_entry() {
+    let first = tree!({"tAC": 1, "broadcastPLMNs": ["208-93"]});
+    let second = tree!({"tAC": 2, "broadcastPLMNs": ["208-93"]});
+    let cause = tree!({"Cause": {"radioNetwork": "unspecified"}});
+    let setup = tree!({"message": "SetupRequest", "ies": [{"Areas": [&first]}]});
+    // `-` and the index after the last entry, in a list and in the list of the IEs.
+    for (areas, ies) in [("/toy/Areas/-", "/toy/-"), ("/toy/Areas/1", "/toy/1")] {
+        for edit in [set, insert] {
+            let mut tree = setup.clone();
+            edit(&mut tree, areas, second.clone()).unwrap();
+            edit(&mut tree, ies, cause.clone()).unwrap();
+            assert_eq!(tree["ies"], tree!([{"Areas": [&first, &second]}, &cause]));
+        }
+    }
+    // An index after it is no place.
+    let nothing = insert(&mut setup.clone(), "/toy/Areas/2", second).unwrap_err();
+    assert_eq!(nothing.kind(), ErrorKind::NothingSelected);
 }
 
 #[test]

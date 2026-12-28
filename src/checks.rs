@@ -290,7 +290,7 @@ mod inspect {
         let listed = listed_ies(p, "no message", &shown).unwrap();
         assert_eq!(listed, tree!([entry(false)]));
         let refused = listed_ies(p, "no message", &tree!([{"Cause": &value}])).unwrap_err();
-        assert_eq!(refused.kind(), crate::ErrorKind::Value);
+        assert_eq!(refused.kind(), crate::inspect::ErrorKind::Value);
         let text = refused.to_string();
         assert!(text.contains("write the \"criticality\" of"), "{refused}");
         // One that did not decode has its octets, which are sent as they are.
@@ -310,7 +310,7 @@ mod inspect {
         }
         let deep = tree!([{"Cause": deep, "criticality": "ignore"}]);
         let refused = listed_ies(p, "no message", &deep).unwrap_err();
-        assert_eq!(refused.kind(), crate::ErrorKind::Value);
+        assert_eq!(refused.kind(), crate::inspect::ErrorKind::Value);
         assert!(refused.to_string().contains("nests deeper"), "{refused}");
     }
 

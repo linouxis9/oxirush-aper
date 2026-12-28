@@ -25,7 +25,7 @@ use oxirush_toy::inspect;
 use oxirush_toy::toy::*;
 use oxirush_toy::tree;
 use oxirush_toy::tree::Value;
-use oxirush_toy::{Criticality, Direction, Error, ErrorKind, Octets, Toy, build_toy};
+use oxirush_toy::{Criticality, Direction, Octets, Toy, build_toy};
 
 /// The name that ASN.1 gives the message of a PDU.
 fn name_of(pdu: &TOYPDU<'_>) -> Option<&'static str> {
@@ -33,12 +33,12 @@ fn name_of(pdu: &TOYPDU<'_>) -> Option<&'static str> {
 }
 
 /// The tree of the PDU that `tree` writes, which is written and decoded again.
-fn sent(tree: &Value) -> Result<Value, Error> {
+fn sent(tree: &Value) -> Result<Value, tree::Error> {
     Ok(TOYPDU::from_tree(tree)?.to_tree())
 }
 
 /// The tree of a RELEASE REQUEST of the IEs `ies`, written and decoded again.
-fn released(ies: Value) -> Result<Value, Error> {
+fn released(ies: Value) -> Result<Value, tree::Error> {
     sent(&tree!({"message": "ReleaseRequest", "ies": ies}))
 }
 
@@ -196,7 +196,7 @@ fn an_ie_whose_value_has_no_place_for_its_octets_is_its_octets() {
     assert_eq!(TOYPDU::from_tree(&tree).unwrap().encode().unwrap(), wire);
     // A typed edit cannot drop the addition: there is no value to edit.
     let error = inspect::set(&mut tree, "/toy/Areas/0/tAC", tree!(3)).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::UndecodableIe);
+    assert_eq!(error.kind(), tree::ErrorKind::OctetsOnly);
     assert_eq!(
         select(&tree, "/toy/Areas/octets"),
         [tree!(hex::encode(&raw))]
@@ -1308,7 +1308,7 @@ fn a_procedure_that_the_specification_does_not_have_has_a_tree_of_its_ies() {
     let mut unsaid = tree.clone();
     unsaid.as_object_mut().unwrap().shift_remove("criticality");
     let error = TOYPDU::from_tree(&unsaid).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::Value);
+    assert_eq!(error.kind(), tree::ErrorKind::Value);
     // A message that is no container of protocol IEs does not decode: one IE is
     // claimed, and none is there. Its tree has its octets.
     let pdu = TOYPDU::decode(&[0x00, 200, 0x00, 0x03, 0x00, 0x00, 0x01]).unwrap();
@@ -1479,7 +1479,7 @@ fn a_path_is_checked_against_a_message_without_a_tree() {
         (
             "ReleaseRequest",
             "/toy/UE-RAN-ID/*/deeper",
-            "selects nothing in a message ReleaseRequest",
+            "nothing is selected in a message ReleaseRequest",
         ),
         (
             "ReleaseRequest",
@@ -1532,7 +1532,7 @@ fn a_path_is_the_names_of_the_tree_and_value_after_an_ie_is_refused() {
         ("/toy/@id=60000/value", "/toy/@id=60000"),
     ] {
         let error = inspect::select(&tree, path).unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::Path, "{path}");
+        assert_eq!(error.kind(), tree::ErrorKind::Path, "{path}");
         assert_eq!(error.to_string(), joined(written, path));
         assert!(inspect::select(&tree, written).is_ok(), "{written}");
         for refused in [
@@ -1691,7 +1691,7 @@ fn an_integer_of_two_to_the_63_or_more_is_a_number() {
     };
     for digits in ["18446744073709551616", "18446744073709551615"] {
         let error = TOYPDU::from_tree(&written(tree!(digits))).unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::Value);
+        assert_eq!(error.kind(), tree::ErrorKind::Value);
         assert_eq!(
             error.to_string(),
             format!(
@@ -1771,7 +1771,7 @@ fn a_bit_string_of_another_size_than_its_type_gives_has_its_length() {
     };
     assert!(written(tree!("c000")).is_ok());
     let error = written(tree!("c00000")).unwrap_err();
-    assert_eq!(error.kind(), ErrorKind::Value);
+    assert_eq!(error.kind(), tree::ErrorKind::Value);
     assert_eq!(
         error.to_string(),
         "invalid Algorithms: expected 2 octets for 16 bits, found 3"
@@ -2493,7 +2493,7 @@ fn a_path_through_lists_transfers_and_containers_names_its_type() {
     let refused = inspect::at("/toy/TransferList/first")
         .unwrap_err()
         .to_string();
-    assert!(refused.contains("no position"), "{refused}");
+    assert!(refused.contains("is not a position"), "{refused}");
     assert!(inspect::at("/toy/TransferKind/ipv4").is_err());
     // The octets of a transfer give its tree, its IEs by name.
     let pdu = TOYPDU::from_tree(&setup_request()).unwrap();

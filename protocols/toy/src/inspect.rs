@@ -63,9 +63,13 @@ impl TOYPDU<'_> {
 
     /// Applies [`set`] at `path` and rebuilds the PDU.
     /// A path naming one IE preserves the bytes of other IE values.
-    pub fn set_at(&mut self, path: &crate::tree::Path, value: Value) -> Result<(), Error> {
+    pub fn set_at(
+        &mut self,
+        path: &crate::tree::Path,
+        value: impl Into<Value>,
+    ) -> Result<(), Error> {
         let mut tree = self.tree_for(path);
-        shared::set(&TABLES, &mut tree, path, value)?;
+        shared::set(&TABLES, &mut tree, path, value.into())?;
         *self = TOYPDU::from_tree(&tree)?;
         Ok(())
     }

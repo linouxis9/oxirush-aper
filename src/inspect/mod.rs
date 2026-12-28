@@ -36,12 +36,11 @@ mod views;
 use alloc::vec::Vec;
 use oxirush_utils::tree::Value;
 
-use crate::{Error, ErrorKind};
-
 pub use crate::json::Form;
 pub use at::{At, Ies, at, tree_at};
 pub use hashed::Hashed;
 pub use kinds::kinds;
+pub use oxirush_utils::tree::{Error, ErrorKind};
 pub use paths::{listed_ies, named_ies};
 pub use takes::takes;
 pub use trees::{check_path, enumerated_at, insert, open, paths, remove, select, set};
@@ -53,13 +52,13 @@ pub use views::{
 /// octets, and if not, why.
 ///
 /// The octets differ if they have additions of a later version, or are not canonical.
-pub type Decoded = (Value, bool, Option<Error>);
+pub type Decoded = (Value, bool, Option<crate::Error>);
 
 /// The functions that read and write the tree of a type.
 #[derive(Clone, Copy)]
 pub struct Typed {
     /// Decodes octets to a tree.
-    pub decode: fn(&[u8]) -> Result<Decoded, Error>,
+    pub decode: fn(&[u8]) -> Result<Decoded, crate::Error>,
     /// Encodes a tree.
     pub encode: fn(&Value) -> Result<Vec<u8>, Error>,
     /// Returns the row of the type in the table of the types.
@@ -261,7 +260,8 @@ pub(crate) fn foreign(name: &str, protocol: &str) -> Result<&'static Protocol, E
         return Ok(found);
     }
     Err(Error::new(
-        ErrorKind::Value,
+        ErrorKind::Refused,
+        "",
         alloc::format!(
             "{name} is a type of {protocol}: call oxirush_{}::inspect::register() once, and its \
          tables read and write it",

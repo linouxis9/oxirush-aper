@@ -34,15 +34,6 @@ pub enum ErrorKind {
     UnexpectedIe,
     /// An argument is invalid, such as an MCC of two digits.
     Argument,
-    /// The protocol has no such message.
-    UnknownMessage,
-    /// The protocol has no such IE, or not in this place.
-    UnknownIe,
-    /// A path is malformed, too long, or selects nothing to edit.
-    Path,
-    /// A JSON value does not have the form of its ASN.1 type, or an edit is
-    /// refused.
-    Value,
 }
 
 /// The IE that an error is about. See [`Error::ie`].
@@ -232,16 +223,6 @@ impl Error {
         self
     }
 
-    /// Changes the text.
-    #[must_use]
-    #[doc(hidden)]
-    pub fn reworded(self, reword: impl FnOnce(&str) -> String) -> Self {
-        let mut reworded = Self::new(self.0.kind, reword(&self.to_string()));
-        reworded.0.ie = self.0.ie;
-        reworded.0.of_later_version = self.0.of_later_version;
-        reworded
-    }
-
     /// Returns the reason, or the whole text if there is no separate reason.
     pub fn reason(&self) -> String {
         let mut reason = self.0.why.clone().unwrap_or_else(|| self.0.what.clone());
@@ -408,17 +389,6 @@ impl Error {
         Self::new(ErrorKind::WrongMessage, what)
     }
 
-    /// Creates the error for a direction and procedure code that the protocol
-    /// lacks.
-    #[doc(hidden)]
-    pub fn no_message_of(direction: crate::Direction, code: u8) -> Self {
-        let what = format!(
-            "the specification has no {direction} of procedure {code}, and so no object set \
-             for its IEs"
-        );
-        Self::new(ErrorKind::UnknownMessage, what)
-    }
-
     /// Says that a message does not decode. `name` is `None` if it is unknown.
     #[must_use]
     #[doc(hidden)]
@@ -497,7 +467,15 @@ impl Error {
     #[doc(hidden)]
     pub fn outside_its_type(self, name: &str) -> Self {
         self.of(format!("expected a value of {name}"))
-            .with_kind(ErrorKind::Value)
+    }
+}
+
+/// The error of a tree whose value does not encode, or whose octets do not decode: of the
+/// kind `Value`, with the text of this error.
+#[cfg(feature = "inspect")]
+impl From<Error> for oxirush_utils::tree::Error {
+    fn from(error: Error) -> Self {
+        Self::new(oxirush_utils::tree::ErrorKind::Value, "", error.to_string())
     }
 }
 
@@ -583,7 +561,7 @@ mod tests {
         assert_eq!(error, error.clone());
         assert_ne!(
             error,
-            Error::new(ErrorKind::Value, "an MCC has three digits")
+            Error::new(ErrorKind::Encode, "an MCC has three digits")
         );
         assert_ne!(error, Error::new(ErrorKind::Argument, "an MNC has two"));
         let shown = format!("{error:?}");

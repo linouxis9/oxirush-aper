@@ -548,7 +548,7 @@ macro_rules! __ies {
         }
 
         #[cfg(feature = "inspect")]
-        pub(crate) fn ie(id: u16) -> Result<$crate::inspect::Typed, $crate::Error> {
+        pub(crate) fn ie(id: u16) -> Result<$crate::inspect::Typed, $crate::inspect::Error> {
             match id {
                 $($($id => Ok($crate::__typed!($ie)),)?)*
                 _ => {
@@ -556,14 +556,15 @@ macro_rules! __ies {
                     // elsewhere.
                     let extensions = EXTENSION_TYPES.iter().filter(|(known, ..)| *known == id);
                     let extended: Vec<_> = extensions.map(|(_, extended, _)| *extended).collect();
-                    Err($crate::Error::new($crate::ErrorKind::UnknownIe, match extended.is_empty() {
+                    let reason = match extended.is_empty() {
                         true => format!("{} IE {id} is unknown", $protocol_name),
                         false => format!(
                             "{} IE {id} has a type where it extends {}, and none here",
                             $protocol_name,
                             extended.join(", ")
                         ),
-                    }))
+                    };
+                    Err($crate::inspect::Error::new($crate::inspect::ErrorKind::OctetsOnly, "", reason))
                 }
             }
         }

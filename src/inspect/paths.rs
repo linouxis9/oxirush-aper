@@ -25,15 +25,14 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 
-use oxirush_utils::tree::{self, Edit};
-use oxirush_utils::tree::{Map, Value};
+use oxirush_utils::tree::{self, Edit, Error, ErrorKind, Map, Value};
 
 use super::views::LOSSY;
 use super::{
     Kind, Member, Message, Protocol, Sent, Shape, foreign, octets_of, registered, same_name,
     type_name,
 };
-use crate::{Criticality, Direction, Error, ErrorKind};
+use crate::{Criticality, Direction};
 
 /// The member of a message that holds its IEs.
 const IES: &str = "protocolIEs";
@@ -42,51 +41,66 @@ const WRITTEN: usize = 256;
 
 // ── The errors ──────────────────────────────────────────────────────────────
 
-/// The kinds of the errors of the crate, by the code that the engine carries for them.
-const KINDS: [ErrorKind; 11] = [
-    ErrorKind::Decode,
-    ErrorKind::Encode,
-    ErrorKind::WrongMessage,
-    ErrorKind::MissingIe,
-    ErrorKind::UndecodableIe,
-    ErrorKind::Argument,
-    ErrorKind::UnknownMessage,
-    ErrorKind::UnknownIe,
+/// The kinds that the code of an error of the engine carries. The engine takes a
+/// `NoSuchMember` for a place that another one makes up for, and a `Refused` for the end
+/// of the walk, whatever the kind is that the caller gets.
+const KINDS: [ErrorKind; 7] = [
+    ErrorKind::NoSuchMember,
     ErrorKind::Path,
-    ErrorKind::Value,
-    ErrorKind::Limit,
+    ErrorKind::NotAList,
+    ErrorKind::Scalar,
+    ErrorKind::OctetsOnly,
+    ErrorKind::NothingSelected,
+    ErrorKind::Refused,
 ];
 
 /// The code that the engine carries for an error of this kind.
-pub(super) fn code(kind: ErrorKind) -> u16 {
+fn code(kind: ErrorKind) -> u16 {
     let at = KINDS.iter().position(|known| *known == kind);
     at.map_or(u16::MAX, |at| at as u16)
 }
 
 /// Why a segment selects nothing at a place, which another place may make up for: the
 /// path is refused when no place has what it selects.
-pub(super) fn fault(kind: ErrorKind, reason: impl Into<String>) -> tree::Error {
-    tree::Error::new(tree::ErrorKind::NoSuchMember, "", reason).with_code(code(kind))
+pub(super) fn fault(kind: ErrorKind, reason: impl Into<String>) -> Error {
+    Error::new(ErrorKind::NoSuchMember, "", reason).with_code(code(kind))
 }
 
 /// Why a path is refused at a place, whatever the others have: the value there cannot
 /// be read, or the edit cannot be done.
-pub(super) fn refusal(kind: ErrorKind, reason: impl Into<String>) -> tree::Error {
-    tree::Error::new(tree::ErrorKind::Refused, "", reason).with_code(code(kind))
+pub(super) fn refusal(kind: ErrorKind, reason: impl Into<String>) -> Error {
+    Error::new(ErrorKind::Refused, "", reason).with_code(code(kind))
 }
 
-/// The error of the crate that an error of the engine is: of the kind that the family
-/// gave it, and otherwise of the kind that says the same.
-pub(super) fn error(error: tree::Error) -> Error {
-    let kind = match error.code() {
-        Some(code) => KINDS.get(usize::from(code)).copied(),
-        None => None,
-    };
-    let kind = kind.unwrap_or(match error.kind() {
-        tree::ErrorKind::Value | tree::ErrorKind::Refused => ErrorKind::Value,
-        _ => ErrorKind::Path,
-    });
-    Error::new(kind, error.to_string())
+/// `error` as another kind, at `at` and with another reason.
+pub(super) fn remade(error: &Error, kind: ErrorKind, at: &str, reason: impl Into<String>) -> Error {
+    let mut remade = Error::new(kind, at, reason);
+    if let Some(name) = error.type_name() {
+        remade = remade.with_type_name(name);
+    }
+    match error.member() {
+        Some(name) => remade.with_member(name),
+        None => remade,
+    }
+}
+
+/// `error` as another kind of the engine or with another reason, with its code.
+pub(super) fn again(error: &Error, kind: ErrorKind, reason: impl Into<String>) -> Error {
+    let again = remade(error, kind, error.at(), reason);
+    match error.code() {
+        Some(code) => again.with_code(code),
+        None => again,
+    }
+}
+
+/// The error that a caller gets for an error of the engine: of the kind that its code
+/// carries.
+pub(super) fn told(error: Error) -> Error {
+    let kind = error.code().and_then(|code| KINDS.get(usize::from(code)));
+    match kind {
+        Some(kind) => remade(&error, *kind, error.at(), error.reason()),
+        None => error,
+    }
 }
 
 // ── What the tables say ─────────────────────────────────────────────────────
@@ -260,7 +274,7 @@ impl Protocol {
     }
 
     /// Why a segment selects nothing in a value of `shape`: the type has no such member.
-    pub(super) fn no_member(&self, shape: Shape, members: &[Member], part: &str) -> tree::Error {
+    pub(super) fn no_member(&self, shape: Shape, members: &[Member], part: &str) -> Error {
         // The root stands for the IEs of a message, which a private message has none of.
         if let (Shape::Message(message), IES) = (shape, part) {
             let has: Vec<_> = members.iter().map(|(name, ..)| *name).collect();
@@ -289,16 +303,14 @@ impl Protocol {
             _ => "this value".to_string(),
         };
         let names = names(shape, members);
-        fault(
-            ErrorKind::Path,
-            match names.is_empty() {
-                true => format!("{of} has no members, found {part:?}"),
-                false => format!(
-                    "{part:?} is not a member of {of}, which has {}",
-                    names.join(", ")
-                ),
-            },
-        )
+        let reason = match names.is_empty() {
+            true => format!("{of} has no members, found {part:?}"),
+            false => format!(
+                "{part:?} is not a member of {of}, which has {}",
+                names.join(", ")
+            ),
+        };
+        fault(ErrorKind::NoSuchMember, reason).with_member(part)
     }
 
     /// The transfer of protocol IEs whose type the bindings name `name`, as a message
@@ -333,44 +345,26 @@ impl Protocol {
 
     /// The message that ASN.1 names `name`, taken as a path takes a name.
     pub(super) fn message_of(&self, name: &str) -> Result<Sent, Error> {
-        self.message_named(name).map(Sent::of).ok_or_else(|| {
-            Error::new(
-                ErrorKind::UnknownMessage,
-                format!(
-                    "{name:?} is not a message of {}{}",
-                    self.name,
-                    self.nearest_message(name)
-                ),
-            )
-        })
+        let message = self.message_named(name).map(Sent::of);
+        message.ok_or_else(|| self.no_message(name))
     }
 
-    /// The identifier of the IE that `name` names, as ASN.1 names it after `id-`.
-    fn ie_named(&self, name: &str) -> Result<u16, Error> {
-        (self.ie_id)(name).ok_or_else(|| {
-            Error::new(
-                ErrorKind::UnknownIe,
-                format!(
-                    "{name:?} is not an IE of {}{}",
-                    self.name,
-                    self.nearest_ie(name)
-                ),
-            )
-        })
-    }
-
-    /// What an error says of `name`, which no IE of the protocol has: the names of the
-    /// IEs that are nearest to it, if some are near.
-    pub(crate) fn nearest_ie(&self, name: &str) -> String {
-        let names: Vec<&str> = self.ie_names.iter().map(|(_, name)| *name).collect();
-        nearest_names(&names, name)
-    }
-
-    /// What an error says of `name`, which no message of the protocol has: the names of
-    /// the messages that are nearest to it, if some are near.
-    pub(crate) fn nearest_message(&self, name: &str) -> String {
+    /// Why `name` is no message of the protocol, with the names of the messages that are
+    /// nearest to it, if some are near.
+    pub(super) fn no_message(&self, name: &str) -> Error {
         let names: Vec<&str> = self.messages.iter().map(|(set, ..)| set.name).collect();
-        nearest_names(&names, name)
+        let nearest = nearest_names(&names, name);
+        let reason = format!("{name:?} is not a message of {}{nearest}", self.name);
+        Error::new(ErrorKind::NoSuchMember, "", reason).with_member(name)
+    }
+
+    /// Why a segment or a member of a tree that `name` names is no IE of the protocol,
+    /// with the names of the IEs that are nearest to it, if some are near.
+    pub(super) fn no_ie(&self, name: &str) -> Error {
+        let names: Vec<&str> = self.ie_names.iter().map(|(_, name)| *name).collect();
+        let nearest = nearest_names(&names, name);
+        let reason = format!("{name:?} is not an IE of {}{nearest}", self.name);
+        fault(ErrorKind::NoSuchMember, reason).with_member(name)
     }
 }
 
@@ -436,9 +430,9 @@ fn names(shape: Shape, members: &[Member]) -> Vec<&'static str> {
 }
 
 /// Why a segment that is no position selects no entry of a list.
-pub(super) fn no_position(part: &str) -> tree::Error {
+pub(super) fn no_position(part: &str) -> Error {
     fault(
-        ErrorKind::Path,
+        ErrorKind::NotAList,
         format!(
             "{part:?} is not a position in a list: an entry goes by its number, and \"*\" is \
              each of them"
@@ -447,7 +441,7 @@ pub(super) fn no_position(part: &str) -> tree::Error {
 }
 
 /// Why a segment that starts with `@id=` selects no IE.
-pub(super) fn not_an_id(part: &str) -> tree::Error {
+pub(super) fn not_an_id(part: &str) -> Error {
     refusal(
         ErrorKind::Path,
         format!(
@@ -463,7 +457,7 @@ pub(super) fn segment_id(
     protocol: &Protocol,
     part: &str,
     named: bool,
-) -> Result<Option<u16>, tree::Error> {
+) -> Result<Option<u16>, Error> {
     match part.strip_prefix("@id=") {
         Some(id) => id.parse::<u16>().map(Some).map_err(|_| not_an_id(part)),
         None => Ok((protocol.ie_id)(part).filter(|_| named)),
@@ -473,7 +467,7 @@ pub(super) fn segment_id(
 /// The identifier that a segment gives in the entry of an IE that a value holds alone,
 /// where no segment is a position: `@id=N`, the name of the IE, or its identifier in
 /// digits, as a tree writes an IE that has no name and `from_tree` reads it.
-pub(super) fn held_id(protocol: &Protocol, part: &str) -> Result<Option<u16>, tree::Error> {
+pub(super) fn held_id(protocol: &Protocol, part: &str) -> Result<Option<u16>, Error> {
     match part.parse::<u16>() {
         Ok(id) => Ok(Some(id)),
         Err(_) => segment_id(protocol, part, true),
@@ -543,8 +537,8 @@ pub(super) fn refuse(
     name: &str,
     alternative: bool,
     optional: bool,
-) -> Result<(), tree::Error> {
-    let refused = |reason: String| Err(refusal(ErrorKind::Value, reason));
+) -> Result<(), Error> {
+    let refused = |reason: String| Err(refusal(ErrorKind::Refused, reason));
     match edit {
         Edit::Remove => {
             if alternative {
@@ -741,6 +735,7 @@ impl Protocol {
         if depth > WRITTEN {
             return Err(Error::new(
                 ErrorKind::Value,
+                "",
                 format!("a written tree nests deeper than {WRITTEN}"),
             ));
         }
@@ -801,14 +796,14 @@ impl Protocol {
         let field = value_member(shape).unwrap_or("value");
         let entry = ie
             .as_object()
-            .ok_or_else(|| Error::new(ErrorKind::Value, IE))?;
+            .ok_or_else(|| Error::new(ErrorKind::Value, "", IE))?;
         let mut members = entry.iter().filter(|(member, _)| *member != "criticality");
         let (Some((name, value)), None) = (members.next(), members.next()) else {
-            return Err(Error::new(ErrorKind::Value, IE));
+            return Err(Error::new(ErrorKind::Value, "", IE));
         };
         let id = match name.parse::<u16>() {
             Ok(id) => id,
-            Err(_) => self.ie_named(name)?,
+            Err(_) => (self.ie_id)(name).ok_or_else(|| told(self.no_ie(name)))?,
         };
         let criticality = match (
             entry.get("criticality"),
@@ -820,6 +815,7 @@ impl Protocol {
             (None, None, Shape::Ies(Some(message))) => {
                 return Err(Error::new(
                     ErrorKind::Value,
+                    "",
                     format!(
                         "{} has no IE {name}: write its \"criticality\" to send it",
                         message.name
@@ -833,6 +829,7 @@ impl Protocol {
                 let extended = ty.map_or(extended, |ty| ty.name);
                 return Err(Error::new(
                     ErrorKind::Value,
+                    "",
                     format!(
                         "{extended} has no extension {name}: write its \"criticality\" to send it"
                     ),
@@ -841,6 +838,7 @@ impl Protocol {
             (None, None, _) => {
                 return Err(Error::new(
                     ErrorKind::Value,
+                    "",
                     format!(
                         "write the \"criticality\" of {name}: the specification has none, or \
                          more than one"
@@ -954,7 +952,7 @@ fn octets_alone(octets: Value) -> Value {
 
 /// An entry of a container that has no identifier.
 fn no_identifier() -> Error {
-    Error::new(ErrorKind::Value, "an IE has its identifier")
+    Error::new(ErrorKind::Value, "", "an IE has its identifier")
 }
 
 /// The IEs of the message of `protocol` that ASN.1 names `message`, which a view has as

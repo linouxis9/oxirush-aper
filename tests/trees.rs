@@ -55,9 +55,9 @@
 use oxirush_aper::Criticality::{self, Ignore, Reject};
 use oxirush_aper::Presence::{self, Mandatory, Optional};
 use oxirush_aper::inspect::{self, Form, Kind, Member, Message, Protocol, Shape, Typed};
-use oxirush_aper::{Direction, Error, ErrorKind, ObjectSet};
+use oxirush_aper::{Direction, ObjectSet};
 use oxirush_utils::tree;
-use oxirush_utils::tree::{Map, Value};
+use oxirush_utils::tree::{Error, ErrorKind, Map, Value};
 
 // ── The tables ──────────────────────────────────────────────────────────────
 
@@ -274,7 +274,7 @@ static TOY: Protocol = Protocol {
         "transfer" => Ok(cause_typed()),
         "setup" => Ok(ies_typed()),
         "inner" => Ok(holder_typed()),
-        _ => Err(Error::new(ErrorKind::Path, "no codec of a Node")),
+        _ => Err(Error::new(ErrorKind::OctetsOnly, "", "no codec of a Node")),
     },
     carried_typed: |name| (name == "LteBlob").then(holder_typed),
     any_message: ies_typed,
@@ -305,7 +305,8 @@ fn ie_typed(id: u16) -> Result<Typed, Error> {
             row: no_row,
         }),
         _ => Err(Error::new(
-            ErrorKind::UnknownIe,
+            ErrorKind::OctetsOnly,
+            "",
             format!("no type for IE {id}"),
         )),
     }
@@ -324,7 +325,7 @@ fn hex(octets: &[u8]) -> String {
 }
 
 fn unhex(text: &str) -> Result<Vec<u8>, Error> {
-    let wrong = || Error::new(ErrorKind::Encode, format!("{text} is no octets"));
+    let wrong = || encoding(&format!("{text} is no octets"));
     if !text.len().is_multiple_of(2) {
         return Err(wrong());
     }
@@ -334,18 +335,18 @@ fn unhex(text: &str) -> Result<Vec<u8>, Error> {
         .collect()
 }
 
-fn decoding(why: &str) -> Error {
-    Error::new(ErrorKind::Decode, why.to_string())
+fn decoding(why: &str) -> oxirush_aper::Error {
+    oxirush_aper::Error::new(oxirush_aper::ErrorKind::Decode, why.to_string())
 }
 
 fn encoding(why: &str) -> Error {
-    Error::new(ErrorKind::Encode, why.to_string())
+    Error::new(ErrorKind::Value, "", why)
 }
 
 const CRITICALITIES: [&str; 3] = ["reject", "ignore", "notify"];
 
 /// The entries of a list of IEs, each with its value as its octets in `field`.
-fn entries(mut octets: &[u8], field: &str) -> Result<Vec<Value>, Error> {
+fn entries(mut octets: &[u8], field: &str) -> Result<Vec<Value>, oxirush_aper::Error> {
     let mut entries = Vec::new();
     while !octets.is_empty() {
         let [high, low, criticality, length, rest @ ..] = octets else {
@@ -392,7 +393,7 @@ fn entries_octets(entries: &Value, field: &str) -> Result<Vec<u8>, Error> {
     Ok(octets)
 }
 
-fn ies_decode(octets: &[u8]) -> Result<inspect::Decoded, Error> {
+fn ies_decode(octets: &[u8]) -> Result<inspect::Decoded, oxirush_aper::Error> {
     // What a later version adds, which the value has no place for
     let (octets, exact) = match octets.split_first() {
         Some((0x80, rest)) => (rest, false),
@@ -416,7 +417,7 @@ fn ies_typed() -> Typed {
 }
 
 /// A RELEASE is its list of IEs after an `R`, which no other message has.
-fn release_decode(octets: &[u8]) -> Result<inspect::Decoded, Error> {
+fn release_decode(octets: &[u8]) -> Result<inspect::Decoded, oxirush_aper::Error> {
     match octets.split_first() {
         Some((b'R', rest)) => ies_decode(rest),
         _ => Err(decoding("no Release")),
@@ -443,7 +444,7 @@ const NAMES: [&[&str]; 2] = [
 ];
 const ALTERNATIVES: [&str; 2] = ["radioNetwork", "nas"];
 
-fn cause_decode(octets: &[u8]) -> Result<inspect::Decoded, Error> {
+fn cause_decode(octets: &[u8]) -> Result<inspect::Decoded, oxirush_aper::Error> {
     let mut cause = Map::new();
     let refused = octets.first() == Some(&0xfe);
     let (value, used) = match octets {
@@ -516,7 +517,7 @@ const HOLDER_TAGS: [&str; 8] = [
     "inner",
 ];
 
-fn holder_decode(mut octets: &[u8]) -> Result<inspect::Decoded, Error> {
+fn holder_decode(mut octets: &[u8]) -> Result<inspect::Decoded, oxirush_aper::Error> {
     let mut holder = Map::new();
     let mut exact = true;
     while let [tag, length, rest @ ..] = octets {
@@ -585,7 +586,7 @@ fn holder_typed() -> Typed {
 }
 
 /// An OCTET STRING (CONTAINING Cause): its length, then its octets.
-fn payload_decode(octets: &[u8]) -> Result<inspect::Decoded, Error> {
+fn payload_decode(octets: &[u8]) -> Result<inspect::Decoded, oxirush_aper::Error> {
     match octets.split_first() {
         Some((length, contents)) if usize::from(*length) == contents.len() => {
             Ok((hex(contents).into(), true, None))
@@ -600,7 +601,7 @@ fn payload_encode(value: &Value) -> Result<Vec<u8>, Error> {
 }
 
 /// A PRIVATE MESSAGE is its TAC.
-fn private_decode(octets: &[u8]) -> Result<inspect::Decoded, Error> {
+fn private_decode(octets: &[u8]) -> Result<inspect::Decoded, oxirush_aper::Error> {
     let tac = octets
         .iter()
         .fold(0_u64, |n, octet| n << 8 | u64::from(*octet));
@@ -620,7 +621,7 @@ fn private_typed() -> Typed {
     }
 }
 
-fn octets_decode(octets: &[u8]) -> Result<inspect::Decoded, Error> {
+fn octets_decode(octets: &[u8]) -> Result<inspect::Decoded, oxirush_aper::Error> {
     Ok((hex(octets).into(), true, None))
 }
 
@@ -628,7 +629,7 @@ fn octets_encode(value: &Value) -> Result<Vec<u8>, Error> {
     unhex(value.as_str().ok_or_else(|| encoding("no octets"))?)
 }
 
-fn items_decode(octets: &[u8]) -> Result<inspect::Decoded, Error> {
+fn items_decode(octets: &[u8]) -> Result<inspect::Decoded, oxirush_aper::Error> {
     Ok((Value::Array(entries(octets, "value")?), true, None))
 }
 
@@ -636,7 +637,7 @@ fn items_encode(value: &Value) -> Result<Vec<u8>, Error> {
     entries_octets(value, "value")
 }
 
-fn item_decode(octets: &[u8]) -> Result<inspect::Decoded, Error> {
+fn item_decode(octets: &[u8]) -> Result<inspect::Decoded, oxirush_aper::Error> {
     match octets {
         [item] => Ok(((*item).into(), true, None)),
         _ => Err(decoding("no Item")),
@@ -863,7 +864,8 @@ mod another_protocol {
                 row: no_row,
             }),
             _ => Err(Error::new(
-                ErrorKind::UnknownIe,
+                ErrorKind::OctetsOnly,
+                "",
                 format!("no type for IE {id}"),
             )),
         },
@@ -871,7 +873,7 @@ mod another_protocol {
         ie_contents: |_| None,
         type_form: |_| None,
         transfer_fields: &[],
-        transfer_typed: |_| Err(Error::new(ErrorKind::Path, "no transfer")),
+        transfer_typed: |_| Err(Error::new(ErrorKind::OctetsOnly, "", "no transfer")),
         carried_typed: |name| inspect::same_name(name, "Wrapper").then(ies_typed),
         any_message: ies_typed,
     };
@@ -891,7 +893,7 @@ mod another_protocol {
 
     const MODES: [&str; 2] = ["slow", "fast"];
 
-    fn mode_decode(octets: &[u8]) -> Result<inspect::Decoded, Error> {
+    fn mode_decode(octets: &[u8]) -> Result<inspect::Decoded, oxirush_aper::Error> {
         match octets {
             [mode] => MODES
                 .get(usize::from(*mode))
@@ -938,7 +940,7 @@ mod another_protocol {
         ]});
         assert_eq!(
             inspect::tree_parts(&TOY, &cause).err().unwrap().kind(),
-            ErrorKind::UnknownIe
+            ErrorKind::NoSuchMember
         );
 
         // The paths go through the name of the type into the IEs of OTHER
@@ -952,7 +954,7 @@ mod another_protocol {
         let speed = "/toy/Container/Wrapper/Speed";
         assert_eq!(
             inspect::select(&TOY, &tree, speed).unwrap_err().kind(),
-            ErrorKind::Path
+            ErrorKind::OctetsOnly
         );
         inspect::open(&TOY, &mut tree, speed).unwrap();
         assert_eq!(inspect::select(&TOY, &tree, speed).unwrap(), [&tree!(7)]);
