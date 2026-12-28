@@ -77,7 +77,6 @@ Regenerate the protocol bindings when updating the generator.
 - Trees omit assigned extension criticalities and preserve explicit overrides.
 - `BitString::from([u8; N])` stores up to eight octets inline.
 - IE readers and `check_structure` skip unselected fragments without copying their contents.
-- Tree errors identify the value and path. Use `Error::kind`, `ie` and `fields` for programmatic checks.
 
 ### Fixed
 
