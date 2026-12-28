@@ -28,7 +28,7 @@ members = ["protocols/toy"]
 [features]
 # The JSON forms of a value, as the trees of `oxirush-utils`, and the paths into the trees
 # of the application protocols on them.
-tree = ["dep:oxirush-utils"]
+tree = ["oxirush-utils/tree"]
 # With `tree`, the protocols that a program registers, whose types the octets of an IE
 # of another protocol carry: the handover containers of S1AP in NGAP, and the reverse.
 # The register is a lock of the standard library: without it, none is registered.
@@ -45,7 +45,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 [dependencies]
 # oxirush-utils 0.6.0 is not on crates.io yet. The revision is here and not in a [patch],
 # which Cargo reads only in the workspace that it builds.
-oxirush-utils = { version = "0.6", git = "https://github.com/linouxis9/oxirush-utils", rev = "fd9186bebf7611f2bd81d3b2073fab7081b23457", optional = true, features = ["tree"] }
+oxirush-utils = { version = "0.6", git = "https://github.com/linouxis9/oxirush-utils", rev = "fd9186bebf7611f2bd81d3b2073fab7081b23457" }
 
 [[test]]
 name = "json"

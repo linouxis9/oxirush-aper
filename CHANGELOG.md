@@ -37,6 +37,8 @@ Regenerate the protocol bindings when updating the generator.
   On PDUs it preserves the bytes of other IEs and extension additions.
 - `OPT Name(option)` in a PDU builder writes an IE for `Some(value)`.
 - The macro that builds a PDU builds a transfer that is a list of IEs, as a `Containing` for its field.
+- The errors of `oxirush_utils::identity` convert to `Error`, of the kind `Argument`: `Plmn::new(mcc, mnc)?`
+  works in a function that returns this `Error`. The crate depends on oxirush-utils, without features.
 - `TransportLayerAddress` accepts IPv4, IPv6 or an address pair. `ip_addresses()` returns the addresses.
 - `initiating()` on a PDU kind identifies the initiating message for a response.
 - `check()` reports list items as `Deviation::InList` and extension fields as `Deviation::InExtensions`.

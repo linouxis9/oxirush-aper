@@ -468,6 +468,25 @@ impl Error {
     }
 }
 
+/// The error of an identity that is not valid, such as a PLMN with an MCC of two digits: of
+/// the kind `Argument`, with the text of that error.
+///
+/// ```
+/// use oxirush_aper::{Error, ErrorKind};
+/// use oxirush_utils::identity::Plmn;
+///
+/// fn network(mcc: &str, mnc: &str) -> Result<Plmn, Error> {
+///     Ok(Plmn::new(mcc, mnc)?)
+/// }
+///
+/// assert_eq!(network("20", "93").unwrap_err().kind(), ErrorKind::Argument);
+/// ```
+impl From<oxirush_utils::identity::Error> for Error {
+    fn from(error: oxirush_utils::identity::Error) -> Self {
+        Self::new(ErrorKind::Argument, error.to_string())
+    }
+}
+
 /// The error of a tree whose value does not encode, or whose octets do not decode: of the
 /// kind `Value`, with the text of this error.
 #[cfg(feature = "tree")]
