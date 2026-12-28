@@ -130,7 +130,7 @@ jobs:
       - run: cargo test --all-features
       - run: cargo test
       - run: cargo clippy --all-targets --all-features -- -D warnings
-      - run: cargo test --doc -- macros::
+      - run: 'cargo test --doc -- macros::'
       - run: cargo doc --all-features --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
