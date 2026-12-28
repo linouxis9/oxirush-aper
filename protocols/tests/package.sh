@@ -9,35 +9,20 @@
 # Run it from the directory of the crate, oxirush-ngap or oxirush-s1ap.
 # DIRECTORY, which the script makes, has the package as cargo writes it, unpacked, and
 # what cargo builds of it. The files of the package are those of the working directory,
-# committed or not. oxirush-aper and oxirush-utils come from the directories that APER
-# and UTILS name. Without, each comes from the revision that the manifest names, as the
-# other protocol crate, which the tests take, does: cargo leaves the revisions and the
-# patches out of the package. A crate without a revision comes from crates.io.
+# committed or not. The other crates of the family come from the revisions that the
+# manifest names, which cargo leaves out of the package. A crate without a revision comes
+# from crates.io.
 set -eu
 directory=$1
 here=$(pwd)
 [ -f "$here/build/revisions" ] || { echo "run it from the directory of a protocol crate" >&2; exit 2; }
 mkdir "$directory"
 directory=$(cd "$directory" && pwd)
-# The options of cargo that say where a crate is, when a directory is given for it.
+# The options of cargo that name the revision of each crate
 set --
-for crate in oxirush-aper oxirush-utils; do
-    case "$crate" in
-        oxirush-aper) directory_of=${APER:-} ;;
-        *) directory_of=${UTILS:-} ;;
-    esac
-    if [ -n "$directory_of" ]; then
-        set -- "$@" --config "patch.crates-io.$crate.path=\"$(cd "$directory_of" && pwd)\""
-    fi
-done
 . "$(dirname "$0")/git_patches.sh"
 while read -r crate url revision; do
-    case "$crate" in
-        oxirush-aper) directory_of=${APER:-} ;;
-        oxirush-utils) directory_of=${UTILS:-} ;;
-        *) directory_of= ;;
-    esac
-    if [ -n "$crate" ] && [ -z "$directory_of" ]; then
+    if [ -n "$crate" ]; then
         set -- "$@" --config "patch.crates-io.$crate.git=\"$url\"" \
             --config "patch.crates-io.$crate.rev=\"$revision\""
     fi
