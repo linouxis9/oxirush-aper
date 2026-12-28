@@ -45,6 +45,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # Without SCTP in the kernel, the tests of the feature `sctp` skip.
+      - run: sudo modprobe sctp
       - run: cargo test --all-features
       - run: cargo test --features tree
       - run: cargo test
@@ -218,9 +220,8 @@ jobs:
       - run: cargo install cargo-fuzz --locked
       # Each corpus starts from the PDUs of tests/fixtures, and from each under a procedure
       # code that the specification does not have. A minute for each target is then enough
-      # for what a corpus of the PDUs shows: the fault that the review of the release
-      # candidate found under an unknown procedure (tests/fixtures/null_paths.tsv), which
-      # 30 minutes from the PDUs alone did not show, shows in 9 seconds from them.
+      # for a fault under an unknown procedure (tests/fixtures/null_paths.tsv): it shows in 9
+      # seconds from this corpus, and did not show in 30 minutes from the PDUs alone.
       - run: ../oxirush-aper/protocols/fuzz/seed.sh
       - run: cargo fuzz run decode -- -max_total_time=60 -max_len=4096 -dict=fuzz/octets.dict
       - run: cargo fuzz run json -- -max_total_time=60 -max_len=4096 -dict=fuzz/octets.dict

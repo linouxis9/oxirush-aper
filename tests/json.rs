@@ -613,9 +613,9 @@ fn the_other_values_are_refused_as_what_they_are_not() {
 }
 
 /// A string of decimal digits of a PLMN identity or of a number is never read as octets:
-/// the review of the release candidate found `"310410"` read as the octets 31 04 10, the
-/// PLMN identity 134-001, and a TAC `"123456"` as 1193046. Such a string is refused with
-/// its two readings, and octets whose hexadecimal has no letter are written after `0x`.
+/// `"310410"` would be the octets 31 04 10, the PLMN identity 134-001, and a TAC `"123456"`
+/// would be 1193046. Such a string is refused with its two readings, and octets whose
+/// hexadecimal has no letter are written after `0x`.
 #[test]
 fn a_string_of_digits_is_never_read_as_octets() {
     use json::Form;
