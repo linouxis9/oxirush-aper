@@ -678,7 +678,7 @@ macro_rules! __pdu {
             #[doc = concat!("use ", stringify!($name), "::{Direction, ErrorKind, ", stringify!($bindings), "::*};")]
             ///
             /// // A UE CONTEXT RELEASE REQUEST
-            #[doc = concat!("let octets = hex::decode(\"", $release, "\").unwrap();")]
+            #[doc = concat!("let octets = hex::decode(\"", $release, "\")?;")]
             #[doc = concat!("let pdu = ", stringify!($pdu), "::decode(&octets)?;")]
             /// assert_eq!(pdu.direction(), Direction::Initiating);
             /// assert!(pdu.to_string().starts_with("UEContextReleaseRequest"));
@@ -691,7 +691,7 @@ macro_rules! __pdu {
             #[doc = concat!("let kept: ", stringify!($pdu), "<'static> = pdu.into_owned();")]
             /// drop(octets);
             /// assert!(kept.to_string().starts_with("UEContextReleaseRequest"));
-            #[doc = concat!("# Ok::<(), ", stringify!($name), "::Error>(())")]
+            /// # Ok::<(), Box<dyn std::error::Error>>(())
             /// ```
             ///
             /// # Errors
@@ -717,12 +717,12 @@ macro_rules! __pdu {
             #[doc = concat!("use ", stringify!($name), "::{Fault, ", stringify!($bindings), "::*};")]
             ///
             /// // A UE CONTEXT RELEASE REQUEST and one byte after it
-            #[doc = concat!("let mut octets = hex::decode(\"", $release, "\").unwrap();")]
+            #[doc = concat!("let mut octets = hex::decode(\"", $release, "\")?;")]
             /// octets.push(0);
             #[doc = concat!("let (pdu, faults) = ", stringify!($pdu), "::decode_with_faults(&octets)?;")]
             /// assert!(pdu.to_string().starts_with("UEContextReleaseRequest"));
             /// assert_eq!(faults[0].fault, Fault::TrailingOctets);
-            #[doc = concat!("# Ok::<(), ", stringify!($name), "::Error>(())")]
+            /// # Ok::<(), Box<dyn std::error::Error>>(())
             /// ```
             ///
             /// # Errors
@@ -769,14 +769,14 @@ macro_rules! __pdu {
             #[doc = concat!("use ", stringify!($name), "::{ErrorKind, ", stringify!($bindings), "::*};")]
             ///
             /// // A UE CONTEXT RELEASE REQUEST
-            #[doc = concat!("let octets = hex::decode(\"", $release, "\").unwrap();")]
+            #[doc = concat!("let octets = hex::decode(\"", $release, "\")?;")]
             #[doc = concat!("let pdu = ", stringify!($pdu), "::decode(&octets)?;")]
             /// let request: UEContextReleaseRequest = pdu.decode_value()?;
             /// assert_eq!(request.protocol_ies.0.len(), 3);
             ///
             /// let other = pdu.decode_value::<ErrorIndication>().unwrap_err();
             /// assert_eq!(other.kind(), ErrorKind::WrongMessage);
-            #[doc = concat!("# Ok::<(), ", stringify!($name), "::Error>(())")]
+            /// # Ok::<(), Box<dyn std::error::Error>>(())
             /// ```
             ///
             /// `T` must be a message. The type of an IE or a transfer does not compile:
@@ -852,10 +852,10 @@ macro_rules! __pdu {
             /// }
             ///
             /// // A UE CONTEXT RELEASE REQUEST, which has one
-            #[doc = concat!("let octets = hex::decode(\"", $release, "\").unwrap();")]
+            #[doc = concat!("let octets = hex::decode(\"", $release, "\")?;")]
             #[doc = concat!("let pdu = ", stringify!($pdu), "::decode(&octets)?;")]
             /// assert!(matches!(cause(&pdu)?, Some(Cause::radioNetwork(_))));
-            #[doc = concat!("# Ok::<(), ", stringify!($name), "::Error>(())")]
+            /// # Ok::<(), Box<dyn std::error::Error>>(())
             /// ```
             ///
             /// # Errors
@@ -876,7 +876,7 @@ macro_rules! __pdu {
             #[doc = concat!("use ", stringify!($name), "::{Ie, ie, ", stringify!($bindings), "::*};")]
             ///
             /// // A UE CONTEXT RELEASE REQUEST
-            #[doc = concat!("let octets = hex::decode(\"", $release, "\").unwrap();")]
+            #[doc = concat!("let octets = hex::decode(\"", $release, "\")?;")]
             #[doc = concat!("let mut pdu = ", stringify!($pdu), "::decode(&octets)?;")]
             ///
             /// // Deliberately add an IE outside this message's object set.
@@ -887,7 +887,7 @@ macro_rules! __pdu {
             ///
             /// let request: UEContextReleaseRequest = pdu.decode_value()?;
             /// assert_eq!(request.protocol_ies.0.len(), 4);
-            #[doc = concat!("# Ok::<(), ", stringify!($name), "::Error>(())")]
+            /// # Ok::<(), Box<dyn std::error::Error>>(())
             /// ```
             ///
             /// Rewrites the IE headers and preserves readable extension additions.
@@ -937,7 +937,7 @@ macro_rules! __pdu {
             #[doc = concat!("use ", stringify!($name), "::{ie, ", stringify!($bindings), "::*};")]
             ///
             /// // A UE CONTEXT RELEASE REQUEST, with its Cause twice
-            #[doc = concat!("let octets = hex::decode(\"", $release, "\").unwrap();")]
+            #[doc = concat!("let octets = hex::decode(\"", $release, "\")?;")]
             #[doc = concat!("let mut pdu = ", stringify!($pdu), "::decode(&octets)?.into_owned();")]
             /// let mut ies = pdu.protocol_ies()?.into_owned();
             /// ies.0.push(ies.0[2].clone());
@@ -945,7 +945,7 @@ macro_rules! __pdu {
             ///
             /// let causes: Vec<_> = pdu.ies::<ie::Cause>().collect::<Result<_, _>>()?;
             /// assert_eq!(causes.len(), 2);
-            #[doc = concat!("# Ok::<(), ", stringify!($name), "::Error>(())")]
+            /// # Ok::<(), Box<dyn std::error::Error>>(())
             /// ```
             ///
             /// # Errors
@@ -971,7 +971,7 @@ macro_rules! __pdu {
             #[doc = concat!("use ", stringify!($name), "::{ErrorKind, ie, ", stringify!($bindings), "::*};")]
             ///
             /// // The Cause of a UE CONTEXT RELEASE REQUEST
-            #[doc = concat!("let octets = hex::decode(\"", $release, "\").unwrap();")]
+            #[doc = concat!("let octets = hex::decode(\"", $release, "\")?;")]
             #[doc = concat!("let pdu = ", stringify!($pdu), "::decode(&octets)?;")]
             /// let cause = pdu.ie::<ie::Cause>()?;
             /// assert!(matches!(cause, Cause::radioNetwork(_)));
@@ -980,7 +980,7 @@ macro_rules! __pdu {
             /// let missing = pdu.ie::<ie::TimeToWait>().unwrap_err();
             /// assert_eq!(missing.kind(), ErrorKind::MissingIe);
             /// assert_eq!(missing.to_string(), "this UEContextReleaseRequest has no TimeToWait");
-            #[doc = concat!("# Ok::<(), ", stringify!($name), "::Error>(())")]
+            /// # Ok::<(), Box<dyn std::error::Error>>(())
             /// ```
             ///
             /// `Deviation::of` converts the error into the deviation that
@@ -1010,10 +1010,10 @@ macro_rules! __pdu {
             /// ```
             #[doc = concat!("use ", stringify!($name), "::{ie, ", stringify!($bindings), "::*};")]
             ///
-            #[doc = concat!("let octets = hex::decode(\"", $release, "\").unwrap();")]
+            #[doc = concat!("let octets = hex::decode(\"", $release, "\")?;")]
             #[doc = concat!("let pdu = ", stringify!($pdu), "::decode(&octets)?;")]
             /// assert_eq!(pdu.opt_ie::<ie::TimeToWait>()?, None);
-            #[doc = concat!("# Ok::<(), ", stringify!($name), "::Error>(())")]
+            /// # Ok::<(), Box<dyn std::error::Error>>(())
             /// ```
             ///
             /// # Errors
@@ -1049,14 +1049,14 @@ macro_rules! __pdu {
             #[doc = concat!("use ", stringify!($name), "::", stringify!($bindings), "::*;")]
             ///
             /// // Change a message, and make a PDU of it
-            #[doc = concat!("let octets = hex::decode(\"", $release, "\").unwrap();")]
+            #[doc = concat!("let octets = hex::decode(\"", $release, "\")?;")]
             #[doc = concat!("let pdu = ", stringify!($pdu), "::decode(&octets)?;")]
             /// let mut message: UEContextReleaseRequest = pdu.decode_value()?;
             /// message.protocol_ies.0.swap(0, 1);
             ///
             #[doc = concat!("let again = ", stringify!($pdu), "::of_message(&message, Criticality::Ignore)?;")]
             /// assert_eq!(again.decode_value::<UEContextReleaseRequest>()?, message);
-            #[doc = concat!("# Ok::<(), ", stringify!($name), "::Error>(())")]
+            /// # Ok::<(), Box<dyn std::error::Error>>(())
             /// ```
             ///
             /// # Errors
@@ -1083,7 +1083,7 @@ macro_rules! __pdu {
             ///
             /// // A UE CONTEXT RELEASE REQUEST without its Cause, and with its two identifiers
             /// // in the other order
-            #[doc = concat!("let octets = hex::decode(\"", $release, "\").unwrap();")]
+            #[doc = concat!("let octets = hex::decode(\"", $release, "\")?;")]
             #[doc = concat!("let mut pdu = ", stringify!($pdu), "::decode(&octets)?.into_owned();")]
             /// let mut ies = pdu.protocol_ies()?.into_owned();
             /// ies.0.pop();
@@ -1098,7 +1098,7 @@ macro_rules! __pdu {
             ///     deviations[1].to_string(),
             ///     format!("Cause (IE {}) is mandatory, and the message does not have it", ID_CAUSE.0)
             /// );
-            #[doc = concat!("# Ok::<(), ", stringify!($name), "::Error>(())")]
+            /// # Ok::<(), Box<dyn std::error::Error>>(())
             /// ```
             ///
             /// # Errors
@@ -1118,7 +1118,7 @@ macro_rules! __pdu {
             #[doc = concat!("use ", stringify!($name), "::", stringify!($bindings), "::*;")]
             ///
             /// // A UE CONTEXT RELEASE REQUEST without its Cause
-            #[doc = concat!("let octets = hex::decode(\"", $release, "\").unwrap();")]
+            #[doc = concat!("let octets = hex::decode(\"", $release, "\")?;")]
             #[doc = concat!("let mut pdu = ", stringify!($pdu), "::decode(&octets)?.into_owned();")]
             /// let mut ies = pdu.protocol_ies()?.into_owned();
             /// ies.0.pop();
@@ -1127,7 +1127,7 @@ macro_rules! __pdu {
             /// let deviations = pdu.check_structure()?;
             /// let missing = format!("Cause (IE {}) is mandatory", ID_CAUSE.0);
             /// assert!(deviations[0].to_string().starts_with(&missing));
-            #[doc = concat!("# Ok::<(), ", stringify!($name), "::Error>(())")]
+            /// # Ok::<(), Box<dyn std::error::Error>>(())
             /// ```
             ///
             /// # Errors
@@ -1150,7 +1150,7 @@ macro_rules! __pdu {
             ///
             /// // A UE CONTEXT RELEASE REQUEST without its second identifier, which is
             /// // mandatory and of the criticality reject
-            #[doc = concat!("let octets = hex::decode(\"", $release, "\").unwrap();")]
+            #[doc = concat!("let octets = hex::decode(\"", $release, "\")?;")]
             #[doc = concat!("let mut pdu = ", stringify!($pdu), "::decode(&octets)?.into_owned();")]
             /// let mut ies = pdu.protocol_ies()?.into_owned();
             /// let second = ies.0.remove(1);
@@ -1161,10 +1161,10 @@ macro_rules! __pdu {
             /// assert_eq!(diagnostics.procedure_code, Some(ProcedureCode(pdu.procedure_code())));
             /// assert_eq!(diagnostics.triggering_message, Some(TriggeringMessage::initiating_message));
             /// assert_eq!(diagnostics.procedure_criticality, Some(pdu.criticality()));
-            /// let items = diagnostics.ies_criticality_diagnostics.unwrap();
+            /// let items = diagnostics.ies_criticality_diagnostics.ok_or("no IE")?;
             /// assert_eq!(items.0[0].ie_id, second.id);
             /// assert_eq!(items.0[0].type_of_error, TypeOfError::missing);
-            #[doc = concat!("# Ok::<(), ", stringify!($name), "::Error>(())")]
+            /// # Ok::<(), Box<dyn std::error::Error>>(())
             /// ```
             ///
             /// In a response or a failure message, use
@@ -1190,7 +1190,7 @@ macro_rules! __pdu {
             #[doc = concat!("use ", stringify!($name), "::", stringify!($bindings), "::*;")]
             ///
             /// // A UE CONTEXT RELEASE REQUEST without its second identifier
-            #[doc = concat!("let octets = hex::decode(\"", $release, "\").unwrap();")]
+            #[doc = concat!("let octets = hex::decode(\"", $release, "\")?;")]
             #[doc = concat!("let mut pdu = ", stringify!($pdu), "::decode(&octets)?.into_owned();")]
             /// let mut ies = pdu.protocol_ies()?.into_owned();
             /// let second = ies.0.remove(1);
@@ -1201,9 +1201,9 @@ macro_rules! __pdu {
             /// assert_eq!(diagnostics.procedure_code, None);
             /// assert_eq!(diagnostics.triggering_message, None);
             /// assert_eq!(diagnostics.procedure_criticality, Some(pdu.criticality()));
-            /// let items = diagnostics.ies_criticality_diagnostics.unwrap();
+            /// let items = diagnostics.ies_criticality_diagnostics.ok_or("no IE")?;
             /// assert_eq!(items.0[0].ie_id, second.id);
-            #[doc = concat!("# Ok::<(), ", stringify!($name), "::Error>(())")]
+            /// # Ok::<(), Box<dyn std::error::Error>>(())
             /// ```
             pub fn criticality_diagnostics_for_response(
                 &self,
@@ -1219,10 +1219,10 @@ macro_rules! __pdu {
         /// ```
         #[doc = concat!("use ", stringify!($name), "::", stringify!($bindings), "::", stringify!($pdu), ";")]
         ///
-        #[doc = concat!("let octets = hex::decode(\"", $release, "\").unwrap();")]
+        #[doc = concat!("let octets = hex::decode(\"", $release, "\")?;")]
         #[doc = concat!("let pdu = ", stringify!($pdu), "::decode(&octets)?;")]
         #[doc = concat!("assert_eq!(pdu.to_string(), \"", $display, "\");")]
-        #[doc = concat!("# Ok::<(), ", stringify!($name), "::Error>(())")]
+        /// # Ok::<(), Box<dyn std::error::Error>>(())
         /// ```
         ///
         /// An unknown procedure is shown by its code.
