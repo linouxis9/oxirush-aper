@@ -642,11 +642,7 @@ mod tree_errors {
         // No `/` before the first segment, `~` before what is no 0 and no 1, and
         // `@id=` before what is no identifier of an IE.
         for path in ["toy/Cause", "/toy/Cause/~2", "/toy/@id=x", "/toy/@id=70000"] {
-            assert_eq!(
-                kind(paths::select(&tree, path)),
-                ErrorKind::Path,
-                "{path}"
-            );
+            assert_eq!(kind(paths::select(&tree, path)), ErrorKind::Path, "{path}");
             let checked = paths::check_path("ReleaseRequest", path);
             assert_eq!(kind(checked), ErrorKind::Path, "{path}");
         }

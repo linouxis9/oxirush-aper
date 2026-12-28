@@ -24,13 +24,13 @@
 
 extern crate alloc;
 
+pub mod macros;
 #[cfg(feature = "tree")]
 pub mod paths;
-#[cfg(feature = "tree")]
-mod tree_registry;
-pub mod macros;
 #[doc(hidden)]
 pub mod registry;
+#[cfg(feature = "tree")]
+mod tree_registry;
 #[rustfmt::skip]
 pub mod toy;
 

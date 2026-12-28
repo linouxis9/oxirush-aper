@@ -1604,9 +1604,7 @@ fn a_private_message_has_no_ies_under_the_root() {
     assert_eq!(tree, tree!({"message": "PrivateMessage", "octets": octets}));
     assert_eq!(TOYPDU::from_tree(&tree).unwrap(), pdu);
     let reason = "a message PrivateMessage has no IEs: its tree has its octets";
-    let error = paths::select(&tree, "/toy/Cause")
-        .unwrap_err()
-        .to_string();
+    let error = paths::select(&tree, "/toy/Cause").unwrap_err().to_string();
     assert!(error.contains(reason), "{error}");
     let error = paths::check_path("PrivateMessage", "/toy/Cause")
         .unwrap_err()

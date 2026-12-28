@@ -1906,7 +1906,10 @@ impl Bindings {
             out,
             "fn encode(&self, writer: &mut Writer<'_>) -> Result<(), Error> {{"
         )?;
-        writeln!(out, "writer.index(self.index(), {root}, {extensible});\nOk(())")?;
+        writeln!(
+            out,
+            "writer.index(self.index(), {root}, {extensible});\nOk(())"
+        )?;
         writeln!(out, "}} }}")?;
         Ok(())
     }

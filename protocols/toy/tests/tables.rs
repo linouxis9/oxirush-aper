@@ -23,8 +23,5 @@ oxirush_aper::__registry_tests!(oxirush_toy::Toy);
 #[cfg(feature = "tree")]
 mod trees {
     oxirush_aper::__paths_tests!(oxirush_toy::paths::__tables());
-    oxirush_aper::__generated_tests!(
-        oxirush_toy::toy::TOYPDU<'_>,
-        oxirush_toy::paths::__tables()
-    );
+    oxirush_aper::__generated_tests!(oxirush_toy::toy::TOYPDU<'_>, oxirush_toy::paths::__tables());
 }
