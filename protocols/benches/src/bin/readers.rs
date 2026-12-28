@@ -139,7 +139,7 @@ macro_rules! readers {
             /// The first IE of the message of a PDU, by `ie::<T>()`.
             #[cfg(feature = "readers")]
             fn ie_one(pdu: &Pdu) {
-                black_box(pdu.ie::<codec::ie::$first>().unwrap().unwrap());
+                black_box(pdu.ie::<codec::ie::$first>().unwrap());
             }
 
             /// That the readers read what the macro on the message reads.
@@ -147,7 +147,7 @@ macro_rules! readers {
             pub fn same(pdu: &Pdu) {
                 let message: types::$message = pdu.decode_value().unwrap();
                 let read = all(&message).unwrap();
-                assert_eq!(pdu.ie::<codec::ie::$first>().unwrap().unwrap(), read.0);
+                assert_eq!(pdu.ie::<codec::ie::$first>().unwrap(), read.0);
                 #[allow(clippy::needless_lifetimes)]
                 fn on_pdu<'a>(pdu: &'a Pdu) -> Result<(
                     types::$first_type $(<$first_borrows>)?, $(types::$type $(<$borrows>)?,)*

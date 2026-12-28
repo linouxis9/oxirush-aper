@@ -59,7 +59,9 @@ Regenerate the protocol bindings when updating the generator.
   the index after the last item, as `insert` does.
 - **Breaking** The builder macros and `Ie::field_of` require an IE assigned to the message.
   To insert a deliberate exception in a builder, supply its criticality, for example `IGNORE Name(value)`.
-- **Breaking** Extraction macros check IE membership at compile time. Use `ie::<T>()` to read an unexpected IE.
+- **Breaking** `ie::<T>()` returns the value, or an error of the kind `MissingIe` that names the message
+  and the IE. `opt_ie::<T>()` returns an `Option`. The error of a missing `req` field has the same text.
+- **Breaking** Extraction macros check IE membership at compile time. Use `opt_ie::<T>()` to read an unexpected IE.
 - **Breaking** A reader and a writer panic for a constraint that no type has, such as a lower
   bound above the upper one. A release build wrote or read a wrong value before.
 - **Breaking** Both `utf8_string` methods take character bounds and an extension flag.

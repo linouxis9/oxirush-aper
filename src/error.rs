@@ -416,16 +416,13 @@ impl Error {
     /// ```
     /// use oxirush_aper::{Error, ErrorKind};
     ///
-    /// let error = Error::missing_ie("NGSetupRequest", "SupportedTAList", "areas");
+    /// let error = Error::missing_ie("NGSetupRequest", "SupportedTAList");
     /// assert_eq!(error.kind(), ErrorKind::MissingIe);
-    /// assert_eq!(
-    ///     error.to_string(),
-    ///     "this NGSetupRequest has no SupportedTAList, which the field `areas` requires"
-    /// );
+    /// assert_eq!(error.to_string(), "this NGSetupRequest has no SupportedTAList");
     /// ```
     #[doc(hidden)]
-    pub fn missing_ie(message: &str, ie: &str, field: &str) -> Self {
-        let what = format!("this {message} has no {ie}, which the field `{field}` requires");
+    pub fn missing_ie(message: &str, ie: &str) -> Self {
+        let what = format!("this {message} has no {ie}");
         Self::new(ErrorKind::MissingIe, what)
     }
 

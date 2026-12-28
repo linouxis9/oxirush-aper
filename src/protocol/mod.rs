@@ -42,9 +42,9 @@
 //!
 //! # Reading IEs
 //!
-//! `ie::<T>()` and `ies::<T>()` of a PDU or a message decode only the IE `T`.
-//! `items::<L>()` decodes the items of a list one by one. The iterators are [`Ies`] and
-//! [`Items`].
+//! `ie::<T>()`, `opt_ie::<T>()` and `ies::<T>()` of a PDU or a message decode only the
+//! IE `T`. `items::<L>()` decodes the items of a list one by one. The iterators are
+//! [`Ies`] and [`Items`].
 //!
 //! # Checking a PDU
 //!
@@ -64,7 +64,7 @@ mod read;
 
 pub use address::__ip_addresses;
 pub use build::{__Message, __assigned, __items_of, __message_of_protocol_ies, __put_ie, __set_ie};
-pub use errors::{__missing_ie, __undecodable_ie, __wrong_message};
+pub use errors::{__missing_ie, __missing_ie_of_pdu, __undecodable_ie, __wrong_message};
 pub use pdu::{
     __Lists, __deviating, check, check_structure, check_transfer, check_transfer_structure,
     holds_key, message_octets, of_message, protocol_ies, put_ie, set_protocol_ies,
@@ -476,7 +476,7 @@ pub trait Transfer<'a>: Container<'a> {}
 
 /// A marker type for an IE, such as `oxirush_ngap::ie::AMF_UE_NGAP_ID`.
 ///
-/// `ie::<T>()` and `ies::<T>()` of a PDU or a message take it.
+/// `ie::<T>()`, `opt_ie::<T>()` and `ies::<T>()` of a PDU or a message take it.
 pub trait Ie: Copy + core::fmt::Debug + 'static {
     /// The protocol of the IE.
     type Protocol: Protocol;

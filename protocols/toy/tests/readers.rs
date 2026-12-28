@@ -15,11 +15,11 @@
    limitations under the License.
 */
 
-//! The readers of the IEs of a PDU and of a message: `ie::<T>()`, `ies::<T>()` and
-//! `items::<T>()`, and the macro that extracts IEs from a PDU without `decode_value`.
+//! The readers of the IEs of a PDU and of a message: `ie::<T>()`, `opt_ie::<T>()`,
+//! `ies::<T>()` and `items::<T>()`, and the macro that extracts IEs from a PDU without `decode_value`.
 //! They walk the octets of the message, and read what the codec of the message reads.
 
-use oxirush_toy::aper::protocol::{Pdu, Source};
+use oxirush_toy::aper::protocol::Pdu;
 use oxirush_toy::toy::*;
 use oxirush_toy::{Deviation, Error, ErrorKind, Octets, build_toy};
 use oxirush_toy::{Ie, extract_toy_ies, ie};
@@ -85,13 +85,16 @@ fn read(pdu: &TOYPDU<'_>) -> Result<(u32, Option<Vec<u8>>), Error> {
 fn an_ie_is_read_from_the_pdu_as_from_its_message() -> Result<(), Error> {
     let octets = release(7, b"nas").encode()?;
     let pdu = TOYPDU::decode(&octets)?;
-    assert_eq!(pdu.ie::<ie::UE_RAN_ID>().unwrap()?, UERANID(7));
-    assert_eq!(pdu.ie::<ie::UE_Core_ID>().unwrap()?, UECoreID(42));
-    assert!(pdu.ie::<ie::UE_IDs>().is_none());
+    assert_eq!(pdu.ie::<ie::UE_RAN_ID>()?, UERANID(7));
+    assert_eq!(pdu.ie::<ie::UE_Core_ID>()?, UECoreID(42));
+    assert_eq!(pdu.opt_ie::<ie::UE_RAN_ID>()?, Some(UERANID(7)));
+    assert_eq!(pdu.opt_ie::<ie::UE_IDs>()?, None);
     assert_eq!(read(&pdu)?, (7, Some(b"nas".to_vec())));
     // The message, by the readers and by the macro
     let message: ReleaseRequest = pdu.decode_value()?;
-    assert_eq!(message.ie::<ie::UE_RAN_ID>().unwrap()?, UERANID(7));
+    assert_eq!(message.ie::<ie::UE_RAN_ID>()?, UERANID(7));
+    assert_eq!(message.opt_ie::<ie::UE_RAN_ID>()?, Some(UERANID(7)));
+    assert_eq!(message.opt_ie::<ie::UE_IDs>()?, None);
     let from_message = || -> Result<(u32, Option<Vec<u8>>), Error> {
         extract_toy_ies!(message, ReleaseRequest,
             req ran: u32 = UE_RAN_ID(id),
@@ -101,14 +104,38 @@ fn an_ie_is_read_from_the_pdu_as_from_its_message() -> Result<(), Error> {
     };
     assert_eq!(from_message()?, (7, Some(b"nas".to_vec())));
     // A value borrows from the octets of the PDU.
-    let nas = pdu.ie::<ie::NAS_PDU>().unwrap()?;
+    let nas = pdu.ie::<ie::NAS_PDU>()?;
     assert!(nas.0.is_borrowed());
-    // A reader of the PDU itself
-    let source = Source::__of_pdu(&pdu);
-    assert_eq!(source.ie::<ie::UE_RAN_ID>().unwrap()?, UERANID(7));
     // The name of a message in its errors, from the path of its type.
     let named = oxirush_toy::aper::protocol::__type_name("crate::toy::ReleaseRequest<'a>");
     assert_eq!(named, "ReleaseRequest");
+    Ok(())
+}
+
+#[test]
+fn a_missing_ie_is_an_error_that_names_the_message_and_the_ie() -> Result<(), Error> {
+    // An IE that the message can have: the error has its criticality, and is a deviation.
+    let pdu = request(vec![]);
+    let error = pdu.ie::<ie::UE_RAN_ID>().unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::MissingIe);
+    assert_eq!(error.to_string(), "this ReleaseRequest has no UE-RAN-ID");
+    let missing = Deviation::of(&error).unwrap();
+    assert!(pdu.check()?.contains(&missing));
+
+    // An IE that the message cannot have has no criticality there.
+    let error = pdu.ie::<ie::Areas>().unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::MissingIe);
+    assert_eq!(error.to_string(), "this ReleaseRequest has no Areas");
+    assert_eq!((error.ie(), Deviation::of(&error)), (None, None));
+
+    // A procedure that the protocol does not have
+    let mut unknown = pdu;
+    let TOYPDU::initiatingMessage(message) = &mut unknown else {
+        unreachable!()
+    };
+    message.procedure_code = ProcedureCode(200);
+    let error = unknown.ie::<ie::UE_RAN_ID>().unwrap_err();
+    assert_eq!(error.to_string(), "this message has no UE-RAN-ID");
     Ok(())
 }
 
@@ -126,7 +153,7 @@ fn a_pdu_of_another_message_is_an_error_and_lax_fields_are_none() -> Result<(), 
     assert_eq!(lax(&notification), None);
     assert_eq!(lax(&release(7, b"")), Some(7));
     // The readers of the PDU take any message of protocol IEs.
-    let ids = notification.ie::<ie::UE_IDs>().unwrap()?;
+    let ids = notification.ie::<ie::UE_IDs>()?;
     assert_eq!(ids, UEIDs::uE_Core_ID(UECoreID(42)));
     Ok(())
 }
@@ -138,10 +165,10 @@ fn a_value_in_fragments_is_read_and_kept() -> Result<(), Error> {
     let nas: Vec<u8> = (0..20_000).map(|at| (at % 253) as u8).collect();
     let octets = release(7, &nas).encode()?;
     let pdu = TOYPDU::decode(&octets)?;
-    assert_eq!(pdu.ie::<ie::NAS_PDU>().unwrap()?.0[..], nas[..]);
+    assert_eq!(pdu.ie::<ie::NAS_PDU>()?.0[..], nas[..]);
     assert_eq!(read(&pdu)?, (7, Some(nas.clone())));
     let message: ReleaseRequest = pdu.decode_value()?;
-    assert_eq!(message.ie::<ie::NAS_PDU>().unwrap()?.0[..], nas[..]);
+    assert_eq!(message.ie::<ie::NAS_PDU>()?.0[..], nas[..]);
     assert!(pdu.check()?.is_empty());
     Ok(())
 }
@@ -192,7 +219,7 @@ fn an_ie_that_does_not_decode_is_an_error_of_the_readers_and_of_check_alone() ->
         ErrorKind::UndecodableIe
     );
     assert!(identities.next().is_none());
-    assert_eq!(pdu.ie::<ie::NAS_PDU>().unwrap()?.0[..], *b"nas");
+    assert_eq!(pdu.ie::<ie::NAS_PDU>()?.0[..], *b"nas");
     // `check` decodes the value, and `check_structure` does not: both report the IEs
     // that the message misses.
     let missing = |deviation: &&Deviation| !matches!(deviation, Deviation::MissingIe { .. });
@@ -209,7 +236,6 @@ fn an_ie_that_does_not_decode_is_an_error_of_the_readers_and_of_check_alone() ->
     let long = ie::NAS_PDU::field_of::<ReleaseRequest>(vec![0x61; 20_000])?;
     let error = request(vec![long, spoiled()])
         .ie::<ie::UE_RAN_ID>()
-        .unwrap()
         .unwrap_err();
     assert_eq!(
         error.ie().map(|ie| (ie.id, ie.position)),
@@ -246,7 +272,7 @@ fn octets_after_the_message_are_read_and_noted() -> Result<(), Error> {
     let mut longer = pdu.clone();
     longer.__set_value(Octets::from(octets));
     // The IEs are those of the message without the octet, which the message keeps.
-    assert_eq!(longer.ie::<ie::UE_RAN_ID>().unwrap()?, UERANID(7));
+    assert_eq!(longer.ie::<ie::UE_RAN_ID>()?, UERANID(7));
     let every: Vec<_> = longer.ies::<ie::UE_RAN_ID>().collect::<Result<_, _>>()?;
     assert_eq!(every, [UERANID(7)]);
     assert_eq!(longer.value().len(), pdu.value().len() + 1);
@@ -278,7 +304,7 @@ fn a_message_with_additions_and_lengths_in_two_octets_is_read_as_its_type_reads_
     let message: ReleaseRequest = pdu.decode_value()?;
     let typed = oxirush_toy::decode::<UERANID>(&message.protocol_ies.0[0].value)?;
     assert_eq!(typed, UERANID(0x0102_0304));
-    assert_eq!(pdu.ie::<ie::UE_RAN_ID>().unwrap()?, typed);
+    assert_eq!(pdu.ie::<ie::UE_RAN_ID>()?, typed);
     assert_eq!(read(&pdu)?, (typed.0, None));
     let every: Vec<_> = pdu.ies::<ie::UE_RAN_ID>().collect::<Result<_, _>>()?;
     assert_eq!(every, [typed]);
@@ -293,37 +319,37 @@ fn the_walk_reads_what_is_otherwise_as_the_codec_does() {
     // An IE whose value of one octet is not there
     let pdu = of_octets(&[0x00, 0x00, 0x01, 0x00, 0x1e, 0x00, 0x01]);
     assert_eq!(
-        pdu.ie::<ie::NAS_PDU>().unwrap().unwrap_err().kind(),
+        pdu.ie::<ie::NAS_PDU>().unwrap_err().kind(),
         ErrorKind::Decode
     );
     // A NAS-PDU of the criticality of no value, before the identifier
     let mut octets = vec![0x00, 0x00, 0x02, 0x00, 0x1e, 0xc0, 0x01, 0x00];
     octets.extend(RAN_7);
     let pdu = of_octets(&octets);
-    assert!(pdu.ie::<ie::UE_RAN_ID>().unwrap().is_err());
+    assert!(pdu.opt_ie::<ie::UE_RAN_ID>().is_err());
     // A NAS-PDU that claims sixteen octets of the one that there is, before the
     // identifier
     let mut octets = vec![0x00, 0x00, 0x02, 0x00, 0x1e, 0x00, 0x10, 0x61];
     octets.extend(RAN_7);
     let pdu = of_octets(&octets);
-    let read_ran = pdu.ie::<ie::UE_RAN_ID>().unwrap();
+    let read_ran = pdu.ie::<ie::UE_RAN_ID>();
     assert_eq!(read_ran.unwrap_err().kind(), ErrorKind::Decode);
     // An identifier, then an addition of three octets
     let mut octets = vec![0x80, 0x00, 0x01];
     octets.extend(RAN_7);
     octets.extend([0x01, 0x03, 0x00, 0x00, 0x00]);
     let pdu = of_octets(&octets);
-    assert!(pdu.ie::<ie::NAS_PDU>().is_none());
+    assert_eq!(pdu.opt_ie::<ie::NAS_PDU>(), Ok(None));
     assert_eq!(read(&pdu).ok(), Some((7, None)));
     // The extension bit, and no addition
     let mut octets = vec![0x80, 0x00, 0x01];
     octets.extend(RAN_7);
     let pdu = of_octets(&octets);
-    let read_nas = pdu.ie::<ie::NAS_PDU>().unwrap();
+    let read_nas = pdu.opt_ie::<ie::NAS_PDU>();
     assert_eq!(read_nas.unwrap_err().kind(), ErrorKind::Decode);
     // No octets
     let pdu = of_octets(&[]);
-    let error = pdu.ie::<ie::NAS_PDU>().unwrap().unwrap_err();
+    let error = pdu.ie::<ie::NAS_PDU>().unwrap_err();
     assert!(error.to_string().contains("there are no octets"), "{error}");
 }
 
@@ -438,7 +464,7 @@ fn a_private_message_has_no_ies_to_read() -> Result<(), Error> {
         criticality: Criticality::Ignore,
         value: Octets::owned(oxirush_toy::encode(&message)?),
     });
-    let error = pdu.ie::<ie::UE_RAN_ID>().unwrap().unwrap_err();
+    let error = pdu.ie::<ie::UE_RAN_ID>().unwrap_err();
     assert_eq!(error.kind(), ErrorKind::WrongMessage);
     // Its PDU is checked for its criticality alone.
     assert!(pdu.check()?.is_empty());
@@ -451,7 +477,7 @@ fn the_ies_of_a_procedure_that_the_protocol_does_not_have_are_read_too() -> Resu
     if let TOYPDU::initiatingMessage(message) = &mut pdu {
         message.procedure_code = ProcedureCode(200);
     }
-    assert_eq!(pdu.ie::<ie::UE_RAN_ID>().unwrap()?, UERANID(7));
+    assert_eq!(pdu.ie::<ie::UE_RAN_ID>()?, UERANID(7));
     assert!(matches!(
         pdu.check_structure()?[..],
         [Deviation::UnknownProcedure {

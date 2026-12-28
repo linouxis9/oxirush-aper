@@ -360,7 +360,7 @@ fn check_finds_the_items_around_values_in_fragments() -> Result<(), Error> {
     assert_eq!(said.len(), 2, "{said:?}");
     assert!(said[0].contains("IE 99, at position 0, is not an IE of the list"));
     assert!(said[1].contains("ConnectionItem (IE 46), at position 1, is reject"));
-    let list = pdu.ie::<ie::ConnectionListResAck>().unwrap()?;
+    let list = pdu.ie::<ie::ConnectionListResAck>()?;
     assert_eq!(
         list.items().collect::<Result<Vec<_>, _>>()?,
         [connection(2)]

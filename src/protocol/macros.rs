@@ -212,7 +212,7 @@ macro_rules! __message {
     };
 }
 
-/// Writes `ies`, `ie`, `items`, `set_ie` and `put_ie` of a message or a transfer.
+/// Writes `ies`, `ie`, `opt_ie`, `items`, `set_ie` and `put_ie` of a message or a transfer.
 #[doc(hidden)]
 #[macro_export]
 // The registry of a protocol calls it in its crate, whose items `crate::` names.
@@ -237,17 +237,33 @@ macro_rules! __readers {
             }
 
             #[doc = concat!(
-                "Decodes the first IE `T` of this ", $what, ", or returns `None` if it does \
-                 not have the IE.\n\n\
-                 No other IE is decoded. [`ies`](Self::ies) returns the repeated ones.\n\n\
+                "Decodes the first IE `T` of this ", $what, ".\n\n\
+                 No other IE is decoded. Use [`opt_ie`](Self::opt_ie) for an IE that can be \
+                 absent, and [`ies`](Self::ies) for the repeated ones.\n\n\
                  # Errors\n\n\
-                 `UndecodableIe`: the value does not decode."
+                 - `MissingIe`: the ", $what, " does not have the IE.\n\
+                 - `UndecodableIe`: the value does not decode."
             )]
             #[inline]
             pub fn ie<T: $crate::protocol::Ie<Protocol = $protocol>>(
                 &self,
-            ) -> Option<Result<T::Value<'_>, $crate::Error>> {
-                self.ies::<T>().next()
+            ) -> Result<T::Value<'_>, $crate::Error> {
+                self.opt_ie::<T>()?
+                    .ok_or_else(|| $crate::protocol::__missing_ie::<Self>(T::ID))
+            }
+
+            #[doc = concat!(
+                "Decodes the first IE `T` of this ", $what, ", or returns `None` if it does \
+                 not have the IE.\n\n\
+                 No other IE is decoded.\n\n\
+                 # Errors\n\n\
+                 `UndecodableIe`: the value does not decode."
+            )]
+            #[inline]
+            pub fn opt_ie<T: $crate::protocol::Ie<Protocol = $protocol>>(
+                &self,
+            ) -> Result<Option<T::Value<'_>>, $crate::Error> {
+                self.ies::<T>().next().transpose()
             }
 
             #[doc = concat!(
@@ -955,7 +971,7 @@ macro_rules! __extract_ies {
                         stringify!($msg),
                         " cannot have the IE ",
                         stringify!($ie_name),
-                        ". To read it anyway, call `ie::<ie::",
+                        ". To read it anyway, call `opt_ie::<ie::",
                         stringify!($ie_name),
                         ">()`"
                     ),
@@ -1046,7 +1062,6 @@ macro_rules! __extract_ie {
                 return ::core::result::Result::Err(::core::convert::From::from(
                     $crate::protocol::__missing_ie::<$k::$bindings::$msg<'_>>(
                         <$k::ie::$ie_name as $crate::protocol::Ie>::ID,
-                        stringify!($name),
                     ),
                 ));
             }

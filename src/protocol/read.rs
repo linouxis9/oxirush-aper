@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{Criticality, Decode, Error, Reader};
 
-/// The IEs that `ie`, `ies` and `items` read: the octets of a message, or a decoded
+/// The IEs that `ies` and `items` read: the octets of a message, or a decoded
 /// message or transfer.
 pub struct Source<'s, P: Protocol> {
     // The name in ASN.1, for the errors.
@@ -74,11 +74,6 @@ impl<'s, P: Protocol> Source<'s, P> {
             message,
             ie: PhantomData,
         }
-    }
-
-    /// Decodes the first IE `T`, or returns `None` if there is none.
-    pub fn ie<T: Ie<Protocol = P>>(self) -> Option<Result<T::Value<'s>, Error>> {
-        self.ies::<T>().next()
     }
 
     /// Returns an iterator over the items of the first list `L`. It is empty if there is

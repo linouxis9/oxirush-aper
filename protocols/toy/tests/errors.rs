@@ -305,10 +305,7 @@ fn a_required_ie_that_is_absent_is_missing_and_an_optional_one_is_none() {
 
     let missing = ids(&request(vec![ran])).unwrap_err();
     assert_eq!(missing.kind(), ErrorKind::MissingIe);
-    assert_eq!(
-        missing.to_string(),
-        "this ReleaseRequest has no UE-Core-ID, which the field `core_id` requires"
-    );
+    assert_eq!(missing.to_string(), "this ReleaseRequest has no UE-Core-ID");
     assert_eq!(source(&missing), None);
 }
 

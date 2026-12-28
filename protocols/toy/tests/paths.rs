@@ -817,7 +817,7 @@ fn a_bit_string_of_a_fixed_size_is_its_octets_in_hexadecimal() {
         TOYPDU::from_tree(&setup)
     };
     let pdu = node(tree!({"macro-NodeID": "abcde0"})).unwrap();
-    let id = pdu.ie::<oxirush_toy::ie::NodeID>().unwrap().unwrap();
+    let id = pdu.ie::<oxirush_toy::ie::NodeID>().unwrap();
     let NodeID::macro_NodeID(bits) = &id else {
         panic!("{id:?}");
     };
@@ -843,7 +843,7 @@ fn a_bit_string_of_a_fixed_size_is_its_octets_in_hexadecimal() {
     assert!(node(tree!({"macro-NodeID": "abcd"})).is_err());
     // Beside them, an alternative of the type NULL, which the bindings read by its index.
     let pdu = node(tree!({"unassigned": null})).unwrap();
-    let id = pdu.ie::<oxirush_toy::ie::NodeID>().unwrap().unwrap();
+    let id = pdu.ie::<oxirush_toy::ie::NodeID>().unwrap();
     assert_eq!(id, NodeID::unassigned(()));
     let octets = pdu.encode().unwrap();
     let received = TOYPDU::decode(&octets).unwrap();

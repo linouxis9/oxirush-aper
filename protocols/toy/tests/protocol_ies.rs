@@ -338,7 +338,7 @@ fn the_ies_of_a_transfer_are_read_changed_and_built_by_the_macros() -> Result<()
         Ok(kind)
     };
     assert_eq!(kind()?, TransferKind::ipv4);
-    assert_eq!(read.ie::<ie::TransferKind>().unwrap()?, TransferKind::ipv4);
+    assert_eq!(read.ie::<ie::TransferKind>()?, TransferKind::ipv4);
 
     // Changed in its place
     let changed = written.set_ie::<ie::TransferKind>(TransferKind::ipv6);
@@ -356,12 +356,11 @@ fn the_ies_of_a_transfer_are_read_changed_and_built_by_the_macros() -> Result<()
     };
     let error = missing().unwrap_err();
     assert_eq!(error.kind(), ErrorKind::MissingIe);
-    assert_eq!(
-        error.to_string(),
-        "this SetupTransfer has no Tunnel, which the field `_tunnel` requires"
-    );
+    assert_eq!(error.to_string(), "this SetupTransfer has no Tunnel");
     let assigned = error.ie().map(|ie| (ie.id, ie.criticality));
     assert_eq!(assigned, Some((29, oxirush_toy::Criticality::Reject)));
+    let of_transfer = read.ie::<ie::Tunnel>().unwrap_err();
+    assert_eq!((&of_transfer, of_transfer.ie()), (&error, error.ie()));
     Ok(())
 }
 
@@ -587,7 +586,7 @@ fn an_ie_is_put_in_its_place_with_its_criticality() -> Result<(), Error> {
     pdu.put_ie::<ie::UE_Core_ID>(43u64)?;
     let kept = [(30, reject), (11, reject), (15, ignore), (10, ignore)];
     assert_eq!(ies_of(&pdu)?, kept);
-    assert_eq!(pdu.ie::<ie::UE_Core_ID>().unwrap()?, UECoreID(43));
+    assert_eq!(pdu.ie::<ie::UE_Core_ID>()?, UECoreID(43));
 
     // The same of a message and of a transfer
     let cause_alone = build_toy!(ReleaseRequest, Cause(cause()))?;

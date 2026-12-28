@@ -962,27 +962,33 @@ macro_rules! __pdu {
                 $crate::protocol::Source::__of_pdu(self).ies::<T>()
             }
 
-            /// Decodes the first IE `T`, or returns `None` if the message does not have
-            /// it.
+            /// Decodes the first IE `T`.
             ///
-            /// No other IE is decoded.
+            /// No other IE is decoded. Use [`opt_ie`](Self::opt_ie) for an IE that can be
+            /// absent.
             ///
             /// ```
-            #[doc = concat!("use ", stringify!($name), "::{ie, ", stringify!($bindings), "::*};")]
+            #[doc = concat!("use ", stringify!($name), "::{ErrorKind, ie, ", stringify!($bindings), "::*};")]
             ///
             /// // The Cause of a UE CONTEXT RELEASE REQUEST
             #[doc = concat!("let octets = hex::decode(\"", $release, "\").unwrap();")]
             #[doc = concat!("let pdu = ", stringify!($pdu), "::decode(&octets)?;")]
-            /// let cause = pdu.ie::<ie::Cause>().unwrap()?;
+            /// let cause = pdu.ie::<ie::Cause>()?;
             /// assert!(matches!(cause, Cause::radioNetwork(_)));
             ///
             /// // An IE that the message does not have
-            /// assert!(pdu.ie::<ie::TimeToWait>().is_none());
+            /// let missing = pdu.ie::<ie::TimeToWait>().unwrap_err();
+            /// assert_eq!(missing.kind(), ErrorKind::MissingIe);
+            /// assert_eq!(missing.to_string(), "this UEContextReleaseRequest has no TimeToWait");
             #[doc = concat!("# Ok::<(), ", stringify!($name), "::Error>(())")]
             /// ```
             ///
+            /// `Deviation::of` converts the error into the deviation that
+            /// [`check`](Self::check) reports for the IE, which gives the cause to answer.
+            ///
             /// # Errors
             ///
+            /// - `MissingIe`: the message does not have the IE.
             /// - `UndecodableIe` if the value cannot be decoded.
             /// - `Limit` if the value exceeds the decoder's range.
             /// - `WrongMessage`: the private message, which has no protocol IEs.
@@ -991,8 +997,33 @@ macro_rules! __pdu {
             #[inline]
             pub fn ie<T: $crate::protocol::Ie<Protocol = crate::$protocol>>(
                 &self,
-            ) -> Option<Result<T::Value<'_>, $crate::Error>> {
-                self.ies::<T>().next()
+            ) -> Result<T::Value<'_>, $crate::Error> {
+                self.opt_ie::<T>()?
+                    .ok_or_else(|| $crate::protocol::__missing_ie_of_pdu(self, T::ID))
+            }
+
+            /// Decodes the first IE `T`, or returns `None` if the message does not have
+            /// it.
+            ///
+            /// No other IE is decoded.
+            ///
+            /// ```
+            #[doc = concat!("use ", stringify!($name), "::{ie, ", stringify!($bindings), "::*};")]
+            ///
+            #[doc = concat!("let octets = hex::decode(\"", $release, "\").unwrap();")]
+            #[doc = concat!("let pdu = ", stringify!($pdu), "::decode(&octets)?;")]
+            /// assert_eq!(pdu.opt_ie::<ie::TimeToWait>()?, None);
+            #[doc = concat!("# Ok::<(), ", stringify!($name), "::Error>(())")]
+            /// ```
+            ///
+            /// # Errors
+            ///
+            /// Those of [`ie`](Self::ie), without `MissingIe`.
+            #[inline]
+            pub fn opt_ie<T: $crate::protocol::Ie<Protocol = crate::$protocol>>(
+                &self,
+            ) -> Result<Option<T::Value<'_>>, $crate::Error> {
+                self.ies::<T>().next().transpose()
             }
 
             /// Returns an iterator over the items of the first list `L`.
@@ -1210,18 +1241,18 @@ macro_rules! __pdu {
                     None => write!(formatter, "an unknown message (procedure {code}, {direction})")?,
                 }
                 let (first, second) = (crate::ie::$first::NAME, crate::ie::$second::NAME);
-                if let Some(Ok(id)) = self.ie::<crate::ie::$first>() {
+                if let Ok(Some(id)) = self.opt_ie::<crate::ie::$first>() {
                     write!(formatter, ", {first} {}", id.0)?;
                 }
-                if let Some(Ok(id)) = self.ie::<crate::ie::$second>() {
+                if let Ok(Some(id)) = self.opt_ie::<crate::ie::$second>() {
                     write!(formatter, ", {second} {}", id.0)?;
                 }
-                match self.ie::<crate::ie::$pair>() {
-                    Some(Ok(crate::$bindings::$choice::$both(pair))) => {
+                match self.opt_ie::<crate::ie::$pair>() {
+                    Ok(Some(crate::$bindings::$choice::$both(pair))) => {
                         let (one, other) = (pair.$first_member.0, pair.$second_member.0);
                         write!(formatter, ", {first} {one}, {second} {other}")?;
                     }
-                    Some(Ok(crate::$bindings::$choice::$alone(id))) => {
+                    Ok(Some(crate::$bindings::$choice::$alone(id))) => {
                         write!(formatter, ", {first} {}", id.0)?;
                     }
                     _ => {}

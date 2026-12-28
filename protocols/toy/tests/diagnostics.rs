@@ -165,9 +165,9 @@ fn indication(pdu: &TOYPDU<'_>) -> Result<TOYPDU<'static>, Error> {
 fn answered(answer: &TOYPDU<'_>) -> Result<(Cause, CriticalityDiagnostics), Error> {
     let octets = answer.encode()?;
     let received = TOYPDU::decode(&octets)?;
-    let cause = received.ie::<oxirush_toy::ie::Cause>().unwrap()?;
-    let diagnostics = received.ie::<oxirush_toy::ie::CriticalityDiagnostics>();
-    Ok((cause, diagnostics.unwrap()?))
+    let cause = received.ie::<oxirush_toy::ie::Cause>()?;
+    let diagnostics = received.ie::<oxirush_toy::ie::CriticalityDiagnostics>()?;
+    Ok((cause, diagnostics))
 }
 
 #[test]
@@ -188,8 +188,16 @@ fn the_error_of_a_missing_ie_has_the_criticality_that_is_assigned() -> Result<()
     let pdu = without_areas()?;
     let error = accept(&pdu.decode_value()?).unwrap_err();
     assert_eq!(error.kind(), ErrorKind::MissingIe);
+    assert_eq!(error.to_string(), "this SetupRequest has no Areas");
     let ie = ErrorIe::new(AREAS, aper::Criticality::Reject, None);
     assert_eq!(error.ie(), Some(ie));
+
+    // The PDU and its message give the same error as the macro.
+    let of_pdu = pdu.ie::<oxirush_toy::ie::Areas>().unwrap_err();
+    assert_eq!((&of_pdu, of_pdu.ie()), (&error, Some(ie)));
+    let message: SetupRequest = pdu.decode_value()?;
+    let of_message = message.ie::<oxirush_toy::ie::Areas>().unwrap_err();
+    assert_eq!((&of_message, of_message.ie()), (&error, Some(ie)));
 
     // The deviation of the error is the one that `check` reports.
     let missing = Deviation::MissingIe {
@@ -801,8 +809,7 @@ fn an_extension_integer_of_any_size_is_a_value_of_a_later_version() -> Result<()
             };
             assert_eq!(error.fields().collect::<Vec<_>>(), ["count_dl"]);
             assert_eq!(aper::check::answer(&deviations), cause);
-            let read = request.ie::<oxirush_toy::ie::Counts>().unwrap();
-            let error = read.unwrap_err();
+            let error = request.ie::<oxirush_toy::ie::Counts>().unwrap_err();
             assert_eq!(error.kind(), ErrorKind::UndecodableIe);
             assert!(error.is_of_later_version());
         }

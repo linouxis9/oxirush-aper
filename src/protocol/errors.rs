@@ -4,7 +4,7 @@
 use alloc::format;
 use alloc::string::{String, ToString};
 
-use super::{Container, Direction, Protocol, name, object_set};
+use super::{Container, Direction, Pdu, Presence, Protocol, name, object_set};
 use crate::{Criticality, Error, ErrorIe};
 
 /// The IE of an identifier, as an error names it: the name that ASN.1 gives it after
@@ -24,14 +24,30 @@ pub fn __wrong_message<P: Protocol>(expected: &str, direction: Direction, code: 
     Error::wrong_message(expected, held, direction, code)
 }
 
-/// Creates the error for the mandatory IE `id`, which a message of the type `M` does not
-/// have.
+/// Creates the error for the IE `id`, which a message or a transfer of the type `M` does
+/// not have.
+#[cold]
 #[doc(hidden)]
-pub fn __missing_ie<'a, M: Container<'a>>(id: u16, field: &str) -> Error {
-    let error = Error::missing_ie(M::NAME, &ie_name::<M::Protocol>(id), field);
-    match super::assigned_in(M::__IES, id) {
+pub fn __missing_ie<'a, M: Container<'a>>(id: u16) -> Error {
+    missing_ie::<M::Protocol>(M::NAME, M::__IES, id)
+}
+
+/// Creates the error for the IE `id`, which the message of `pdu` does not have.
+#[cold]
+#[doc(hidden)]
+pub fn __missing_ie_of_pdu<'a, X: Pdu<'a>>(pdu: &X, id: u16) -> Error {
+    match object_set::<X::Protocol>(pdu.direction(), pdu.procedure_code()) {
+        Some(set) => missing_ie::<X::Protocol>(set.name, set.ies.unwrap_or_default(), id),
+        None => missing_ie::<X::Protocol>("message", &[], id),
+    }
+}
+
+// `ies` is the object set of `message`. An IE that it does not have has no criticality to
+// report.
+fn missing_ie<P: Protocol>(message: &str, ies: &[(u16, Criticality, Presence)], id: u16) -> Error {
+    let error = Error::missing_ie(message, &ie_name::<P>(id));
+    match super::assigned_in(ies, id) {
         Some(assigned) => error.about_ie(ErrorIe::new(id, assigned, None)),
-        // An IE that the object set of the message does not have, or of a transfer.
         None => error,
     }
 }

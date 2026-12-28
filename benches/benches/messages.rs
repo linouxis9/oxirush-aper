@@ -49,7 +49,7 @@ fn messages(criterion: &mut Criterion) {
         .unwrap();
         assert!(pdu.check().unwrap().is_empty());
         measure(criterion, "read", size, || {
-            black_box(&pdu).ie::<ie::NAS_PDU>().unwrap().unwrap()
+            black_box(&pdu).ie::<ie::NAS_PDU>().unwrap()
         });
         measure(criterion, "check", size, || {
             black_box(&pdu).check().unwrap()
@@ -74,7 +74,7 @@ fn messages(criterion: &mut Criterion) {
         };
         let truncated = &body[..body.len() - 1];
         let changed = edit(&body).unwrap();
-        assert_eq!(changed.ie::<ie::UE_RAN_ID>().unwrap().unwrap().0, 8);
+        assert_eq!(changed.ie::<ie::UE_RAN_ID>().unwrap().0, 8);
         assert!(changed.value().ends_with(&[1, 1, 0x55]));
         assert_eq!(edit(truncated).unwrap_err().kind(), ErrorKind::Decode);
         measure(criterion, "put", size, || edit(&body).unwrap());
