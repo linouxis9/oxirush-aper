@@ -346,6 +346,11 @@ pub mod toy_containers {
             Self(value)
         }
     }
+    impl<'a, const N: usize> From<[ProtocolIEField<'a>; N]> for ProtocolIEContainer<'a> {
+        fn from(value: [ProtocolIEField<'a>; N]) -> Self {
+            Self(value.into())
+        }
+    }
     impl AsnType for ProtocolIEContainer<'_> {
         const NAME: &'static str = "ProtocolIE-Container";
     }
@@ -445,6 +450,11 @@ pub mod toy_containers {
     impl<'a> From<Vec<ProtocolExtensionField<'a>>> for ProtocolExtensionContainer<'a> {
         fn from(value: Vec<ProtocolExtensionField<'a>>) -> Self {
             Self(value)
+        }
+    }
+    impl<'a, const N: usize> From<[ProtocolExtensionField<'a>; N]> for ProtocolExtensionContainer<'a> {
+        fn from(value: [ProtocolExtensionField<'a>; N]) -> Self {
+            Self(value.into())
         }
     }
     impl AsnType for ProtocolExtensionContainer<'_> {
@@ -610,6 +620,11 @@ pub mod toy_ies {
             Self(value)
         }
     }
+    impl<const N: usize> From<[AreaItem; N]> for Areas {
+        fn from(value: [AreaItem; N]) -> Self {
+            Self(value.into())
+        }
+    }
     impl AsnType for Areas {
         const NAME: &'static str = "Areas";
     }
@@ -646,6 +661,11 @@ pub mod toy_ies {
     impl From<Vec<PLMNIdentity>> for BroadcastPLMNs {
         fn from(value: Vec<PLMNIdentity>) -> Self {
             Self(value)
+        }
+    }
+    impl<const N: usize> From<[PLMNIdentity; N]> for BroadcastPLMNs {
+        fn from(value: [PLMNIdentity; N]) -> Self {
+            Self(value.into())
         }
     }
     impl AsnType for BroadcastPLMNs {
@@ -1080,6 +1100,11 @@ pub mod toy_ies {
             Self(value)
         }
     }
+    impl<'a, const N: usize> From<[ProtocolIEField<'a>; N]> for ConnectionListRes<'a> {
+        fn from(value: [ProtocolIEField<'a>; N]) -> Self {
+            Self(value.into())
+        }
+    }
     impl AsnType for ConnectionListRes<'_> {
         const NAME: &'static str = "ConnectionListRes";
     }
@@ -1128,6 +1153,11 @@ pub mod toy_ies {
             Self(value)
         }
     }
+    impl<'a, const N: usize> From<[ProtocolIEField<'a>; N]> for ConnectionListResAck<'a> {
+        fn from(value: [ProtocolIEField<'a>; N]) -> Self {
+            Self(value.into())
+        }
+    }
     impl AsnType for ConnectionListResAck<'_> {
         const NAME: &'static str = "ConnectionListResAck";
     }
@@ -1167,6 +1197,11 @@ pub mod toy_ies {
     impl From<Vec<ConnectionItem>> for Connections {
         fn from(value: Vec<ConnectionItem>) -> Self {
             Self(value)
+        }
+    }
+    impl<const N: usize> From<[ConnectionItem; N]> for Connections {
+        fn from(value: [ConnectionItem; N]) -> Self {
+            Self(value.into())
         }
     }
     impl AsnType for Connections {
@@ -1673,6 +1708,11 @@ pub mod toy_ies {
             Self(value)
         }
     }
+    impl<const N: usize> From<[CriticalityDiagnosticsIEItem; N]> for CriticalityDiagnosticsIEList {
+        fn from(value: [CriticalityDiagnosticsIEItem; N]) -> Self {
+            Self(value.into())
+        }
+    }
     impl AsnType for CriticalityDiagnosticsIEList {
         const NAME: &'static str = "CriticalityDiagnostics-IE-List";
     }
@@ -2105,6 +2145,11 @@ pub mod toy_ies {
     impl<'a> From<Vec<ProtocolIEField<'a>>> for Items<'a> {
         fn from(value: Vec<ProtocolIEField<'a>>) -> Self {
             Self(value)
+        }
+    }
+    impl<'a, const N: usize> From<[ProtocolIEField<'a>; N]> for Items<'a> {
+        fn from(value: [ProtocolIEField<'a>; N]) -> Self {
+            Self(value.into())
         }
     }
     impl AsnType for Items<'_> {
@@ -3264,6 +3309,11 @@ pub mod toy_ies {
             Self(value)
         }
     }
+    impl<'a, const N: usize> From<[TransferItem<'a>; N]> for TransferList<'a> {
+        fn from(value: [TransferItem<'a>; N]) -> Self {
+            Self(value.into())
+        }
+    }
     impl AsnType for TransferList<'_> {
         const NAME: &'static str = "TransferList";
     }
@@ -3781,6 +3831,13 @@ pub mod toy_pdu_contents {
     impl<'a> From<Vec<AnonymousPrivateMessagePrivateIEs<'a>>> for PrivateMessagePrivateIEs<'a> {
         fn from(value: Vec<AnonymousPrivateMessagePrivateIEs<'a>>) -> Self {
             Self(value)
+        }
+    }
+    impl<'a, const N: usize> From<[AnonymousPrivateMessagePrivateIEs<'a>; N]>
+        for PrivateMessagePrivateIEs<'a>
+    {
+        fn from(value: [AnonymousPrivateMessagePrivateIEs<'a>; N]) -> Self {
+            Self(value.into())
         }
     }
     impl AsnType for PrivateMessagePrivateIEs<'_> {

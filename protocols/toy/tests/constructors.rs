@@ -46,6 +46,13 @@ fn a_constructor_converts_the_mandatory_members() {
 }
 
 #[test]
+fn a_list_converts_from_an_array() {
+    let plmn = PLMNIdentity([0x02, 0xf8, 0x39]);
+    let area = AreaItem::new([0, 0, 1], [plmn]);
+    assert_eq!(area.broadcast_plmns, BroadcastPLMNs(vec![plmn]));
+}
+
+#[test]
 fn a_well_known_number_converts_from_and_to_a_number() {
     let teid = GTPTEID::from(0x2001);
     assert_eq!(teid, GTPTEID([0, 0, 0x20, 0x01]));

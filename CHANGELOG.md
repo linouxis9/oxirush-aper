@@ -40,6 +40,7 @@ Regenerate the protocol bindings when updating the generator.
 - A generated struct with an optional field has `new()`, which takes the mandatory fields.
   Write `GTPTunnel::new(address, 1)` instead of a literal with `ie_extensions: None`,
   and `X { field: Some(value), ..X::new(mandatory) }` to set an optional field.
+  A list takes an array, a `Vec` or its own type.
   Two arguments that take the same values, such as two numbers, take only their own types. A struct with
   two mandatory fields of one type, or with two plain numbers, has no `new()`.
 - The errors of `oxirush_utils::identity` convert to `Error`, of the kind `Argument`: `Plmn::new(mcc, mnc)?`

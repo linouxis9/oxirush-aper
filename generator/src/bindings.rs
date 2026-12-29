@@ -1668,6 +1668,16 @@ impl Bindings {
                     from(out, &ty, "value")?;
                 }
                 match kind {
+                    // A list is written with a fixed number of items as an array.
+                    Kind::List { of, .. } => {
+                        let generics = if borrows { "'a, " } else { "" };
+                        let of = self.ty(of, "'a");
+                        writeln!(
+                            out,
+                            "impl<{generics}const N: usize> From<[{of}; N]> for {declared} {{ \
+                             fn from(value: [{of}; N]) -> Self {{ Self(value.into()) }} }}"
+                        )?;
+                    }
                     Kind::Octets(_) | Kind::Open => {
                         from(out, "Vec<u8>", "Octets::from(value)")?;
                         from(out, "&'a [u8]", "Octets::from(value)")?;
